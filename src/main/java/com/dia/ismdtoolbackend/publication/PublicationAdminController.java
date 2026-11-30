@@ -71,7 +71,7 @@ public class PublicationAdminController {
         return ResponseEntity.ok(ApiResponseDto.success(archive.history(page, size), "Historie publikací"));
     }
 
-    @Operation(summary = "Stažení souboru dřívější publikace",
+    @Operation(operationId = "getPublicationFile", summary = "Stažení souboru dřívější publikace",
             description = "Vrací uložený slovniky.jsonld nebo diagramy.jsonld publikace podle jejího id: s "
                     + "Accept-Encoding: gzip komprimovaně (Content-Encoding: gzip), jinak nekomprimovaně; "
                     + "s format=gzip jako soubor .gz. 410, pokud je obsah starší než uchovávané publikace. "
