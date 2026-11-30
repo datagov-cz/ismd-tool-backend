@@ -20,6 +20,7 @@ import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -130,6 +131,8 @@ class ConceptEditOperation {
 
         ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model, graphName);
         ConceptNamespaceRule.requireInVocabulary(editResult.newConceptIRI, graphName);
+        StoredLengthRule.requireConceptFits(editResult.newConceptIRI,
+                ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
 
         // Reconcile NKD links and union the resulting link delta with the editor's, so a dropped link's
         // edge removal rides the same owner-keyed aggregate as the edit. The snapshot service reads

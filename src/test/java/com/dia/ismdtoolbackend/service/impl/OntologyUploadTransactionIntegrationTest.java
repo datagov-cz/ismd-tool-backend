@@ -16,6 +16,7 @@ import com.dia.ismdtoolbackend.exception.OntologyUploadInProgressException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadMetadataException;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
+import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
@@ -123,6 +124,47 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
 
         assertThat(ontologyRepository.findByGraphName(VOCABULARY)).isPresent();
         assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
+    }
+
+    @Test
+    void upload_rejectsAConceptWhoseIriIsTooLongAndKeepsTheRest() throws Exception {
+        String tooLong = VOCABULARY + "/pojem/" + "a".repeat(230);
+        String turtle = TURTLE + " <" + tooLong + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <"
+                + VOCABULARY + "> .";
+
+        var result = uploadService.uploadFromFile(file(turtle), "user", null, null);
+
+        assertThat(result.rejectedConcepts()).singleElement().satisfies(rejected -> {
+            assertThat(rejected.iri()).isEqualTo(tooLong);
+            assertThat(rejected.reason()).contains("příliš dlouhé");
+        });
+        assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
+        assertThat(conceptRepository.findByConceptIri(tooLong)).isEmpty();
+    }
+
+    /** A renamed vocabulary keeps its slug, so only its graph name says the uploaded IRI is taken. */
+    @Test
+    void upload_refusesAnIriARenamedVocabularyHoldsBeforeWritingTheGraph() {
+        OntologyMetadataEntity renamed = new OntologyMetadataEntity();
+        renamed.setSlug("puvodni-nazev");
+        renamed.setGraphName(VOCABULARY);
+        renamed.setUserId("owner");
+        renamed.setIsPublished(false);
+        ontologyRepository.saveAndFlush(renamed);
+
+        assertThatThrownBy(() -> uploadService.uploadFromFile(file(), "user", null, null))
+                .isInstanceOf(OntologyAlreadyExistsException.class);
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any());
+    }
+
+    @Test
+    void upload_refusesAVocabularyWhoseIriIsTooLongBeforeWritingTheGraph() {
+        String turtle = TURTLE.replace(VOCABULARY, VOCABULARY + "b".repeat(230));
+
+        assertThatThrownBy(() -> uploadService.uploadFromFile(file(turtle), "user", null, null))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining("příliš dlouhé");
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any());
     }
 
     @Test
@@ -285,7 +327,11 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
     }
 
     private static MockMultipartFile file() {
-        return new MockMultipartFile("file", "slovnik.ttl", "text/turtle", TURTLE.getBytes(StandardCharsets.UTF_8));
+        return file(TURTLE);
+    }
+
+    private static MockMultipartFile file(String turtle) {
+        return new MockMultipartFile("file", "slovnik.ttl", "text/turtle", turtle.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Polls for a value the validation thread produces; {@code null} if it never arrives. */

@@ -46,7 +46,7 @@ public class PublicationAdminController {
     private final PublicationService service;
     private final PublicationArchive archive;
 
-    @Operation(summary = "Publikovat slovníky a diagramy jako otevřená data",
+    @Operation(operationId = "runPublication", summary = "Publikovat slovníky a diagramy jako otevřená data",
             description = "Spustí sestavení slovniky.jsonld a diagramy.jsonld na pozadí a vrátí 202 s během ve stavu "
                     + "RUNNING; průběh ukazuje historie. S wait=true čeká na dokončení a vrátí 200. "
                     + "Jen pro administrátory.")

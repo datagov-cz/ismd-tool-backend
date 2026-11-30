@@ -1,6 +1,7 @@
 package com.dia.ismdtoolbackend.service.impl;
 
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.RdfDataMissingException;
 import com.dia.ismdtoolbackend.exception.OntologyNotFoundException;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.List;
 import java.util.Optional;
@@ -145,6 +148,34 @@ class OntologyEditOperationTest {
             });
         }
 
+        /** Saving a graph replaces it, so another vocabulary's IRI must be refused before any write. */
+        @Test
+        void anIriAnotherVocabularyHolds_isRefusedBeforeAnyWrite() {
+            givenEditResult(NEW_GRAPH, true);
+            when(ontologyMetadataRepository.findByGraphName(NEW_GRAPH))
+                    .thenReturn(Optional.of(new OntologyMetadataEntity()));
+
+            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
+                    .isInstanceOf(OntologyAlreadyExistsException.class)
+                    .hasMessageContaining(NEW_GRAPH);
+            verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any());
+            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
+        }
+
+        /** Losing the IRI to a concurrent rename must not touch the winner's graph. */
+        @Test
+        void aRowRefusedOnFlush_touchesNoGraph() {
+            givenEditResult(NEW_GRAPH, true);
+            when(conceptMetadataRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of());
+            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
+            doThrow(new DataIntegrityViolationException("refused")).when(ontologyMetadataRepository).flush();
+
+            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
+                    .isInstanceOf(OntologyProcessingException.class);
+            verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any());
+            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
+        }
+
         @Test
         void failedSaveOfTheNewGraph_throws() {
             givenEditResult(NEW_GRAPH, true);
@@ -155,7 +186,8 @@ class OntologyEditOperationTest {
                     .isInstanceOf(OntologyProcessingException.class)
                     .hasMessage("Nepodařilo se uložit nový graf do Fuseki.")
                     .hasRootCauseMessage("Save error");
-            verify(ontologyMetadataRepository, never()).save(any());
+            // The rows roll back with the transaction.
+            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
         }
     }
 

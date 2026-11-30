@@ -13,6 +13,7 @@ import com.dia.ismdtoolbackend.service.snapshot.NkdLinkDetector;
 import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputView;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -102,6 +103,7 @@ class UploadConceptGate {
         List<RejectedConceptDto> rejected = new ArrayList<>();
         concepts.forEach((iri, type) -> {
             List<String> problems = new ArrayList<>();
+            StoredLengthRule.conceptIriProblem(iri).ifPresent(problems::add);
 
             OntologyDetailModel.ConceptDetailModel detail = details.get(iri);
             if (detail != null) {

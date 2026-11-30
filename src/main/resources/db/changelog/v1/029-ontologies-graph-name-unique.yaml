@@ -1,0 +1,46 @@
+databaseChangeLog:
+  # One vocabulary per graph: two rows on one graph_name would edit and delete each other's data. The
+  # constraint's index replaces idx_ontologies_graph_name.
+  - changeSet:
+      id: 029-ontologies-graph-name-unique
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - uniqueConstraintExists:
+                schemaName: ismd_schema
+                tableName: ontologies
+                constraintName: uq_ontologies_graph_name
+      changes:
+        - addUniqueConstraint:
+            schemaName: ismd_schema
+            tableName: ontologies
+            columnNames: graph_name
+            constraintName: uq_ontologies_graph_name
+      rollback:
+        - dropUniqueConstraint:
+            schemaName: ismd_schema
+            tableName: ontologies
+            constraintName: uq_ontologies_graph_name
+
+  - changeSet:
+      id: 029-ontologies-drop-graph-name-index
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - indexExists:
+            schemaName: ismd_schema
+            indexName: idx_ontologies_graph_name
+      changes:
+        - dropIndex:
+            schemaName: ismd_schema
+            tableName: ontologies
+            indexName: idx_ontologies_graph_name
+      rollback:
+        - createIndex:
+            schemaName: ismd_schema
+            tableName: ontologies
+            indexName: idx_ontologies_graph_name
+            columns:
+              - column:
+                  name: graph_name

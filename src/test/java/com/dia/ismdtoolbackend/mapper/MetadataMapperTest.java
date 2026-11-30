@@ -8,6 +8,7 @@ import com.dia.ismdtoolbackend.controller.dto.OntologyDetailMetadataDto;
 import com.dia.ismdtoolbackend.models.OntologyRef;
 import com.dia.ismdtoolbackend.models.UserModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptMetadataModel;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -54,7 +55,7 @@ class MetadataMapperTest {
             assertThat(model.getId()).isEqualTo(3L);
             assertThat(model.getUserId()).isEqualTo("user-1");
             assertThat(model.getComment()).isEqualTo("Chybí definice.");
-            assertThat(model.getPostedTime()).isEqualTo(POSTED);
+            assertThat(model.getPostedTime()).isEqualTo(StoredTimestamps.toInstant(POSTED));
             assertThat(model.getOntologyIRI()).isEqualTo(GRAPH);
             assertThat(model.getConceptIRI()).isEqualTo(CONCEPT);
         });

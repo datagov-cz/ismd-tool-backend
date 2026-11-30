@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.enums.SearchSource;
 import com.dia.ismdtoolbackend.enums.SearchType;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -60,7 +61,7 @@ class IsmdOntologySearchTest {
                 assertThat(row.getType()).isEqualTo(SearchType.ONTOLOGY);
                 assertThat(row.getSource()).isEqualTo(SearchSource.ISMD);
                 assertThat(row.getIsPublished()).isTrue();
-                assertThat(row.getLastModified()).isEqualTo(UPDATED.toString());
+                assertThat(row.getLastModified()).isEqualTo(StoredTimestamps.format(UPDATED));
             });
         }
 
@@ -136,7 +137,7 @@ class IsmdOntologySearchTest {
             assertThat(byLabel.getId()).isEqualTo(1L);
             assertThat(byLabel.getSlug()).isEqualTo("adresy");
             assertThat(byLabel.getIsPublished()).isTrue();
-            assertThat(byLabel.getLastModified()).isEqualTo(UPDATED.toString());
+            assertThat(byLabel.getLastModified()).isEqualTo(StoredTimestamps.format(UPDATED));
         }
 
         @Test

@@ -37,6 +37,8 @@ import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.*;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
+import com.dia.ismdtoolbackend.utility.UniqueViolation;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -75,6 +77,7 @@ class OntologyCreateOperation {
             log.error("ontologyIRI {} not valid", ontologyCreateModel.getNameModel().getName());
             throw new OntologyInputException("IRI slovníku " + ontologyIRI + " není platné.");
         }
+        StoredLengthRule.requireVocabularyFits(ontologyIRI);
 
         Optional<OntologyMetadataEntity> ontologyMetadataOpt = findLocalCollision(ontologyIRI);
         if (ontologyMetadataOpt.isPresent() && ontologyIRI.equals(ontologyMetadataOpt.get().getGraphName())) {
@@ -163,11 +166,14 @@ class OntologyCreateOperation {
         if (userId == null || userId.isBlank()) throw new OntologyValidationException("ID uživatele je povinné.");
         String graph = generateOntologyIri(request.ontology().getNameModel(), request.ontology().getNamespace());
         if (!UtilityMethods.isValidIRI(graph)) throw new OntologyValidationException("Neplatné IRI slovníku: " + graph);
+        StoredLengthRule.requireVocabularyFits(graph);
         if (findLocalCollision(graph).isPresent()) {
             throw new OntologyCreationConflictException("Slovník s tímto IRI nebo identifikátorem již existuje: " + graph);
         }
 
         var prepared = VocabularyConceptBuilder.prepare(request, graph, userId);
+        prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
+                ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
         for (String iri : prepared.conceptIris().values()) {
             if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
                 throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);
@@ -195,7 +201,10 @@ class OntologyCreateOperation {
                 conceptMetadataRepository.flush();
                 saved.forEach(concept -> nkdLinkReconciler.takeNkdCopies(concept, graphModel, nkd));
             } catch (DataIntegrityViolationException e) {
-                throw new OntologyCreationConflictException("IRI nebo identifikátor slovníku či pojmu již existuje.");
+                if (UniqueViolation.is(e)) {
+                    throw new OntologyCreationConflictException("IRI nebo identifikátor slovníku či pojmu již existuje.");
+                }
+                throw new OntologyProcessingException("Nepodařilo se uložit metadata slovníku.", e);
             }
 
             OntologySummaryDto result = ontologyMetadataMapper.toSummary(ontology);

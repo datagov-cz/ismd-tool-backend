@@ -73,6 +73,14 @@ class OpenApiErrorResponsesSchemaTest {
         assertThat(conflict.toString()).doesNotContain("ApiErrorResponse");
     }
 
+    /** springdoc adds {@code _1} to a repeated method name, on whichever operation it meets second. */
+    @Test
+    void noOperationIdCarriesAnAutomaticSuffix() throws Exception {
+        assertThat(spec().path("paths").findValuesAsString("operationId"))
+                .contains("runPublication", "runReconciliation")
+                .noneMatch(id -> id.matches(".*_\\d+"));
+    }
+
     @Test
     void theOntologyListIsAPage() throws Exception {
         JsonNode list = spec().path("paths").path("/api/ontology/list").path("get");
