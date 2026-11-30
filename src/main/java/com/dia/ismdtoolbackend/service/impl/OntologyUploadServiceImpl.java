@@ -46,7 +46,7 @@ import java.util.stream.Collectors;
 public class OntologyUploadServiceImpl implements OntologyUploadService {
 
     private final UploadFileReader fileReader;
-    private final UploadVocabularyLock vocabularyLock;
+    private final VocabularyLock vocabularyLock;
     private final UploadConceptRoleResolver roleResolver;
     private final UploadConceptGate uploadConceptGate;
     private final PublishedResourceUtil deviationChecker;
@@ -69,7 +69,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
                                                   NormalizeMode normalizeMode,
                                                   List<String> conceptsToNormalize) throws IOException, OntologyUploadException {
         OntModel finalModel = fileReader.read(file);
-        UploadVocabularyLock.Claim claim = null;
+        VocabularyLock.Claim claim = null;
         try {
             // The upload is stored as uploaded. Each step below is one class; nothing else repairs data.
             // 1. Trailing slashes off IRIs, so every later step sees the corrected ones.

@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Edits a vocabulary, including the graph move and concept IRI rewrite when its IRI changes. */
 @Slf4j
@@ -42,6 +44,7 @@ class OntologyEditOperation {
     private final OntologyMetadataEnricher metadataEnricher;
     private final InitialGraphGuard initialGraphGuard;
     private final OfnWriteGate ofnWriteGate;
+    private final VocabularyLock vocabularyLock;
 
     OntologySummaryDto editOntology(Long id, OntologyEditModel ontologyEditModel) {
         if (ontologyEditModel == null) {
@@ -100,6 +103,8 @@ class OntologyEditOperation {
 
     OntologyMetadataEntity handleOntologyIRIChange(String oldOntologyIRI, String newOntologyIRI,
                                                            Model model, OntologyMetadataEntity metadataEntity) {
+        // The old IRI too: an upload may take it only once its graph is deleted.
+        vocabularyLock.claimUntilCompletion(oldOntologyIRI, newOntologyIRI);
         initialGraphGuard.requireInitialGraphApplied(newOntologyIRI);
         requireFreeAndStorable(metadataEntity, oldOntologyIRI, newOntologyIRI);
         log.info("Starting ontology IRI change: {} -> {}", oldOntologyIRI, newOntologyIRI);
@@ -116,14 +121,41 @@ class OntologyEditOperation {
             throw new OntologyProcessingException("Nepodařilo se uložit nový graf do Fuseki.", e);
         }
 
-        try {
-            deleteOntologyGraph(oldOntologyIRI);
-            log.info("Successfully deleted old graph: {}", oldOntologyIRI);
-        } catch (Exception e) {
-            log.warn("Failed to delete old graph {}, but operation succeeded. Manual cleanup may be needed: {}",
-                    oldOntologyIRI, e.getMessage());
-        }
+        deleteLeftGraphAfterCompletion(oldOntologyIRI, newOntologyIRI);
         return updatedEntity;
+    }
+
+    /** The graph the rows end up not pointing at: the old one after a commit, the new one after a rollback. */
+    private void deleteLeftGraphAfterCompletion(String oldOntologyIRI, String newOntologyIRI) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** Ahead of the claims' release. */
+            @Override
+            public int getOrder() {
+                return 0;
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) {
+                    deleteLeftGraph(oldOntologyIRI);
+                } else if (status == STATUS_ROLLED_BACK) {
+                    deleteLeftGraph(newOntologyIRI);
+                } else {
+                    log.error("Rename {} -> {} ended in an unknown state; both graphs are kept", oldOntologyIRI,
+                            newOntologyIRI);
+                }
+            }
+        });
+    }
+
+    private void deleteLeftGraph(String graphName) {
+        try {
+            deleteOntologyGraph(graphName);
+            log.info("Deleted graph {} left by a vocabulary rename", graphName);
+        } catch (Exception e) {
+            log.warn("Failed to delete graph {} left by a vocabulary rename. Manual cleanup may be needed: {}",
+                    graphName, e.getMessage());
+        }
     }
 
     private OntologyMetadataEntity moveMetadata(String oldOntologyIRI, String newOntologyIRI,

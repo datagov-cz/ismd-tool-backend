@@ -368,7 +368,13 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
         }
 
         @Bean
-        OntologyServiceImpl nkdOntologyService(OntologyMetadataRepository ontologyRepository,
+        VocabularyLock vocabularyLock() {
+            return new VocabularyLock();
+        }
+
+        @Bean
+        OntologyServiceImpl nkdOntologyService(VocabularyLock vocabularyLock,
+                                               OntologyMetadataRepository ontologyRepository,
                                                MetadataTouchService touchService,
                                                ConceptMetadataRepository conceptRepository, InMemoryTdb2 tdb2,
                                                OutboxWriter writer, OutboxEntryRepository outboxRepository,
@@ -376,6 +382,7 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                NkdSnapshotService snapshotService,
                                                PlatformTransactionManager txManager) {
             return new OntologyServiceFixture()
+                    .vocabularyLock(vocabularyLock)
                     .writeTransaction(new ConceptWriteTransaction(txManager))
                     .ontologyMetadataRepository(ontologyRepository)
                     .metadataTouchService(touchService)

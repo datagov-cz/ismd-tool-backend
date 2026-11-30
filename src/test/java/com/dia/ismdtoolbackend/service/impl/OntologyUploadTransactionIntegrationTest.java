@@ -83,7 +83,7 @@ import static org.mockito.Mockito.when;
 @EntityScan(basePackageClasses = ConceptMetadataEntity.class)
 @EnableJpaRepositories(basePackageClasses = ConceptMetadataRepository.class)
 @Import({JpaAuditingConfig.class, TransactionTemplateConfig.class, AsyncConfig.class,
-        OntologyUploadServiceImpl.class, UploadFileReader.class, UploadVocabularyLock.class,
+        OntologyUploadServiceImpl.class, UploadFileReader.class, VocabularyLock.class,
         OfnConfiguration.class, OfnWriteGate.class,
         UploadConceptRoleResolver.class, UploadConceptGate.class, UploadMetadataWriter.class,
         UploadValidationRunner.class, OntologyUploadTransactions.class, UploadGraphGuard.class,

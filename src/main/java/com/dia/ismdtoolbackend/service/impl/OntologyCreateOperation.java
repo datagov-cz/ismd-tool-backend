@@ -67,6 +67,7 @@ class OntologyCreateOperation {
     private final OntologyMetadataEnricher metadataEnricher;
     private final OfnWriteGate ofnWriteGate;
     private final NkdLinkReconciler nkdLinkReconciler;
+    private final VocabularyLock vocabularyLock;
 
     OntologySummaryDto createOntology(OntologyCreateModel ontologyCreateModel, String userId) {
         validateOntologyCreateModel(ontologyCreateModel);
@@ -78,6 +79,7 @@ class OntologyCreateOperation {
             throw new OntologyInputException("IRI slovníku " + ontologyIRI + " není platné.");
         }
         StoredLengthRule.requireVocabularyFits(ontologyIRI);
+        vocabularyLock.claimUntilCompletion(ontologyIRI);
 
         Optional<OntologyMetadataEntity> ontologyMetadataOpt = findLocalCollision(ontologyIRI);
         if (ontologyMetadataOpt.isPresent() && ontologyIRI.equals(ontologyMetadataOpt.get().getGraphName())) {
@@ -167,6 +169,7 @@ class OntologyCreateOperation {
         String graph = generateOntologyIri(request.ontology().getNameModel(), request.ontology().getNamespace());
         if (!UtilityMethods.isValidIRI(graph)) throw new OntologyValidationException("Neplatné IRI slovníku: " + graph);
         StoredLengthRule.requireVocabularyFits(graph);
+        vocabularyLock.claimUntilCompletion(graph);
         if (findLocalCollision(graph).isPresent()) {
             throw new OntologyCreationConflictException("Slovník s tímto IRI nebo identifikátorem již existuje: " + graph);
         }
