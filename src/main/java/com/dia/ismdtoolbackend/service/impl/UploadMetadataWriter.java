@@ -37,11 +37,12 @@ class UploadMetadataWriter {
     private final ConceptMetadataRepository conceptMetadataRepository;
     private final UploadConceptRoleResolver roleResolver;
 
-    void checkSlugUniqueness(String graphName) {
+    void requireNotStored(String graphName) {
         String slug = UtilityMethods.extractNameFromIRI(graphName);
         Optional<OntologyMetadataEntity> existingBySlug = ontologyMetadataRepository.findBySlug(slug);
-        if (existingBySlug.isPresent()) {
-            log.info("Ontology already exists with slug: {} (graph name: {})", slug, graphName);
+        // A renamed vocabulary keeps its slug, so its current IRI is found only by graph name.
+        if (existingBySlug.isPresent() || graphHasMetadata(graphName)) {
+            log.info("Ontology already exists with slug: {} or graph name: {}", slug, graphName);
             throw new OntologyAlreadyExistsException(
                     "Slovník se stejným IRI již v Nástroji existuje: " + graphName);
         }

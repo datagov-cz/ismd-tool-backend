@@ -8,11 +8,12 @@ import com.dia.ismdtoolbackend.enums.ConceptSourceTag;
 import com.dia.ismdtoolbackend.models.CommentModel;
 import com.dia.ismdtoolbackend.models.OntologyRef;
 import com.dia.ismdtoolbackend.models.UserModel;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import org.mapstruct.*;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = StoredTimestamps.class)
 public interface OntologyMetadataMapper {
 
     @Mapping(target = "name", ignore = true)

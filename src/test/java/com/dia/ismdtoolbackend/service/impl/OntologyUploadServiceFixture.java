@@ -71,7 +71,7 @@ public final class OntologyUploadServiceFixture {
                 ontologyMetadataRepository, validationReportRepository, metadataWriter);
         return new OntologyUploadServiceImpl(
                 new UploadFileReader(MAX_FILE_SIZE, PARSE_TIMEOUT_SECONDS),
-                new UploadVocabularyLock(),
+                new VocabularyLock(),
                 roleResolver,
                 gate,
                 publishedResourceUtil,

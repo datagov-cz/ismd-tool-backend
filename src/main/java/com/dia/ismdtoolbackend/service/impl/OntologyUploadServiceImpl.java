@@ -18,6 +18,7 @@ import com.dia.ismdtoolbackend.utility.upload.ExcludedConceptPruning;
 import com.dia.ismdtoolbackend.utility.upload.InSchemeStamping;
 import com.dia.ismdtoolbackend.utility.upload.UploadGraphNameResolver;
 import com.dia.ismdtoolbackend.utility.upload.UploadIriNormalizer;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntModel;
@@ -45,7 +46,7 @@ import java.util.stream.Collectors;
 public class OntologyUploadServiceImpl implements OntologyUploadService {
 
     private final UploadFileReader fileReader;
-    private final UploadVocabularyLock vocabularyLock;
+    private final VocabularyLock vocabularyLock;
     private final UploadConceptRoleResolver roleResolver;
     private final UploadConceptGate uploadConceptGate;
     private final PublishedResourceUtil deviationChecker;
@@ -68,7 +69,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
                                                   NormalizeMode normalizeMode,
                                                   List<String> conceptsToNormalize) throws IOException, OntologyUploadException {
         OntModel finalModel = fileReader.read(file);
-        UploadVocabularyLock.Claim claim = null;
+        VocabularyLock.Claim claim = null;
         try {
             // The upload is stored as uploaded. Each step below is one class; nothing else repairs data.
             // 1. Trailing slashes off IRIs, so every later step sees the corrected ones.
@@ -81,9 +82,11 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             String graphName = UploadGraphNameResolver.resolve(finalModel);
             log.info("Uploading final model with {} statements to graph: {}", finalModel.size(), graphName);
 
+            StoredLengthRule.requireVocabularyFits(graphName);
+
             // One upload per vocabulary at a time, so the existence check below is reliable.
             claim = vocabularyLock.claim(graphName);
-            metadataWriter.checkSlugUniqueness(graphName);
+            metadataWriter.requireNotStored(graphName);
             graphGuard.requireNoUnappliedWrites(graphName);
 
             // 3. skos:inScheme for owned concepts lacking it, only as the user decided (asks when undecided).
@@ -149,7 +152,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
                     }
                 }
                 // Reports a vocabulary created meanwhile as the duplicate it is.
-                metadataWriter.checkSlugUniqueness(graphName);
+                metadataWriter.requireNotStored(graphName);
                 throw new OntologyUploadMetadataException(
                         "Uložení metadat slovníku selhalo: " + e.getMessage(), e);
             }

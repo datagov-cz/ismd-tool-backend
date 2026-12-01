@@ -4,7 +4,7 @@ import com.dia.ismdtoolbackend.controller.dto.OntologySummaryDto;
 import com.dia.ismdtoolbackend.models.OntologyListSort;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -62,12 +62,12 @@ class OntologyListOrderingTest {
     @Test
     void updatedOrderIsNewestFirstWithUndatedLast() {
         OntologySummaryDto old = row(1, null, "a");
-        old.setUpdatedAt(LocalDateTime.of(2026, 1, 1, 0, 0));
+        old.setUpdatedAt(Instant.parse("2026-01-01T00:00:00Z"));
         OntologySummaryDto recent = row(2, null, "b");
-        recent.setUpdatedAt(LocalDateTime.of(2026, 11, 1, 0, 0));
+        recent.setUpdatedAt(Instant.parse("2026-11-01T00:00:00Z"));
         OntologySummaryDto undated = row(3, null, "c");
         OntologySummaryDto sameInstant = row(4, null, "d");
-        sameInstant.setUpdatedAt(LocalDateTime.of(2026, 11, 1, 0, 0));
+        sameInstant.setUpdatedAt(Instant.parse("2026-11-01T00:00:00Z"));
 
         assertThat(ids(OntologyListOrdering.filterAndSort(List.of(old, recent, undated, sameInstant), null,
                 OntologyListSort.UPDATED))).containsExactly(4L, 2L, 1L, 3L);

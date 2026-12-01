@@ -5,6 +5,7 @@ import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import com.dia.ismdtoolbackend.enums.SearchSource;
 import com.dia.ismdtoolbackend.enums.SearchType;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,7 +77,7 @@ public class DiagramSearchLookup {
                 .source(SearchSource.ISMD)
                 .ontologyIri(graphName)
                 .isPublished(d.getIsPublished())
-                .lastModified(d.getUpdatedAt() != null ? d.getUpdatedAt().toString() : null)
+                .lastModified(StoredTimestamps.format(d.getUpdatedAt()))
                 .build();
     }
 

@@ -78,3 +78,5 @@ databaseChangeLog:
       file: db/changelog/v1/027-diagram-iri-id.yaml
   - include:
       file: db/changelog/v1/028-create-delete-audit.yaml
+  - include:
+      file: db/changelog/v1/029-ontologies-graph-name-unique.yaml

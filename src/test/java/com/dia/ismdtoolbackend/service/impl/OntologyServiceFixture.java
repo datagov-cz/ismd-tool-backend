@@ -64,6 +64,8 @@ public final class OntologyServiceFixture {
     private NkdConfig nkdConfig = new NkdConfig();
     /** Real: pure, so every create and edit test also passes the OFN safety net. */
     private OfnWriteGate ofnWriteGate = OntologyUploadServiceFixture.ofnWriteGate();
+    /** A mock: the real one needs a transaction. */
+    private VocabularyLock vocabularyLock = mock(VocabularyLock.class);
     private NkdSparqlClient nkdSparqlClient = mock(NkdSparqlClient.class);
     /** Over a mock manager the write runs without a transaction; PG tests pass one over the real manager. */
     private ConceptWriteTransaction writeTransaction =
@@ -81,7 +83,7 @@ public final class OntologyServiceFixture {
     OntologyCreateOperation createOperation() {
         return new OntologyCreateOperation(ontologyMetadataRepository, conceptMetadataRepository,
                 ontologyMetadataMapper, outboxWriter, outboxRepository, outboxRelayTrigger, metadataEnricher(), ofnWriteGate,
-                nkdLinkReconciler());
+                nkdLinkReconciler(), vocabularyLock);
     }
 
     NkdLinkReconciler nkdLinkReconciler() {
@@ -92,7 +94,7 @@ public final class OntologyServiceFixture {
     OntologyEditOperation editOperation() {
         return new OntologyEditOperation(ontologyMetadataRepository, conceptMetadataRepository, jenaTDB2Repository,
                 ontologyEditor, metadataTouchService, ontologyMetadataMapper, metadataEnricher(),
-                new InitialGraphGuard(outboxRepository), ofnWriteGate);
+                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock);
     }
 
     OntologyDeleteOperation deleteOperation() {

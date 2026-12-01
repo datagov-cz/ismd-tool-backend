@@ -5,7 +5,7 @@ import com.dia.ismdtoolbackend.models.OntologyListSort;
 
 import java.text.Collator;
 import java.text.Normalizer;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -56,7 +56,7 @@ final class OntologyListOrdering {
                 Comparator.nullsLast(Comparator.naturalOrder()));
         if (sort == OntologyListSort.UPDATED) {
             return Comparator.comparing(OntologySummaryDto::getUpdatedAt,
-                            Comparator.nullsLast(Comparator.<LocalDateTime>reverseOrder()))
+                            Comparator.nullsLast(Comparator.<Instant>reverseOrder()))
                     .thenComparing(byId.reversed());
         }
         Collator collator = Collator.getInstance(CZECH);
