@@ -156,6 +156,8 @@ Scoped to the **diagram**, with `ontology_metadata_id` kept alongside it. Each c
 
 The overlay content model (`DiagramPendingEdit`) is **structural-only**: `domain`, `range`, `broaderConcept` (`subClassOf`, TRIDA), `exactMatch`, a `convertToHierarchy` marker for op 6, and `baseUpdatedAt` (the stale-base fingerprint, server-stamped, never accepted on write). It deliberately excludes **label/name editing** — a name change renames the concept's IRI (relocating all its triples), which would strand the diagram node's IRI reference. Label editing stays in the normal concept editor, outside the diagram.
 
+**A vocabulary rename** moves the concept IRIs in nodes, edges and staged edits of every diagram (`DiagramIriMover`). A staged edit that was current keeps a current `baseUpdatedAt`. A changed diagram gets a new `version`, so a canvas opened before the rename gets the version conflict instead of saving the old IRIs.
+
 ## Save-time reconciliation
 
 `DiagramLayoutReconciler` applies one Save as **three independent halves**:

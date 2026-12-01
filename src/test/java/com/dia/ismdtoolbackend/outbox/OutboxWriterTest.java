@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.outbox;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.dia.ismdtoolbackend.testsupport.pg.PgTestData;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowIT;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowTestBase;
 import org.apache.jena.rdf.model.Model;
@@ -59,6 +61,15 @@ class OutboxWriterTest extends OutboxFlowTestBase {
         Resource subj = m.createResource(OutboxWriterTest.IRI);
         Property pred = m.createProperty(OutboxWriterTest.RDF_TYPE);
         return m.createStatement(subj, pred, m.createResource("http://www.w3.org/2004/02/skos/core#Concept"));
+    }
+
+    @Autowired
+    private PgTestData data;
+
+    /** A write is queued only for a graph some vocabulary owns. */
+    @BeforeEach
+    void createVocabulary() {
+        data.createOntology("g", GRAPH);
     }
 
     @Test

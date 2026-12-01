@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
@@ -111,6 +113,7 @@ class OntologyEditOperationTest {
     private void givenEditResult(String newIri, boolean iriChanged) {
         when(ontologyMetadataRepository.findById(ONTOLOGY_ID)).thenReturn(Optional.of(ontologyEntity()));
         when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(graph);
+        when(ontologyMetadataRepository.existsByIdAndGraphName(ONTOLOGY_ID, GRAPH)).thenReturn(true);
         when(ontologyEditor.editOntology(eq(editModel), any(Model.class), anyString(), anyString()))
                 .thenReturn(new OntologyEditor.EditResult(newIri, iriChanged));
     }
@@ -213,21 +216,44 @@ class OntologyEditOperationTest {
         }
 
         @Test
-        void rewritesEveryConceptIriIntoTheNewNamespace() {
+        void movesTheRowsOfConceptsInTheOldNamespace() {
             givenEditResult(NEW_GRAPH, true);
             when(conceptMetadataRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of(
                     concept(GRAPH + "/pojem/concept1", "concept1"),
-                    concept(GRAPH + "/pojem/concept2", "concept2")));
+                    concept(GRAPH + "/Vozidlo", "Jiný název"),
+                    concept(GRAPH + "-2/pojem/cizí", "cizí")));
             when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
 
             OntologySummaryDto result = operation.editOntology(ONTOLOGY_ID, editModel);
 
             assertThat(result.getGraphName()).isEqualTo(NEW_GRAPH);
             verify(conceptMetadataRepository).saveAll(conceptsCaptor.capture());
-            assertThat(conceptsCaptor.getValue()).hasSize(2).allSatisfy(concept -> {
-                assertThat(concept.getGraphName()).isEqualTo(NEW_GRAPH);
-                assertThat(concept.getConceptIri()).startsWith(NEW_GRAPH);
-            });
+            assertThat(conceptsCaptor.getValue())
+                    .allSatisfy(concept -> assertThat(concept.getGraphName()).isEqualTo(NEW_GRAPH))
+                    .extracting(ConceptMetadataEntity::getConceptIri)
+                    .containsExactly(NEW_GRAPH + "/pojem/concept1", NEW_GRAPH + "/Vozidlo", GRAPH + "-2/pojem/cizí");
+        }
+
+        /** A canvas holding the moved concepts was saved between the read and the write of its diagram. */
+        @Test
+        void aDiagramSavedMeanwhile_isReportedAsAConflict() {
+            givenEditResult(NEW_GRAPH, true);
+            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
+            doThrow(new OptimisticLockingFailureException("diagram")).when(ontologyMetadataRepository).flush();
+
+            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
+                    .isInstanceOf(OntologyCreationConflictException.class);
+            verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any());
+        }
+
+        /** The row read before the claim names a graph the vocabulary has left. */
+        @Test
+        void aVocabularyRenamedMeanwhile_isRefusedBeforeItsGraphIsRead() {
+            when(ontologyMetadataRepository.findById(ONTOLOGY_ID)).thenReturn(Optional.of(ontologyEntity()));
+
+            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
+                    .isInstanceOf(OntologyCreationConflictException.class);
+            verify(jenaTDB2Repository, never()).fetchGraph(anyString());
         }
 
         /** Saving a graph replaces it, so another vocabulary's IRI must be refused before any write. */
@@ -379,6 +405,7 @@ class OntologyEditOperationTest {
         @Test
         void emptyGraph() {
             when(ontologyMetadataRepository.findById(ONTOLOGY_ID)).thenReturn(Optional.of(ontologyEntity()));
+            when(ontologyMetadataRepository.existsByIdAndGraphName(ONTOLOGY_ID, GRAPH)).thenReturn(true);
             when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(ModelFactory.createDefaultModel());
 
             assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))

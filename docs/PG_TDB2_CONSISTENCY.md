@@ -70,6 +70,20 @@ does not reach Fuseki. Two guards keep upload safe against this:
 
 Data placed in Fuseki outside the application is **not** protected: see the runbook below.
 
+### Vocabulary edit and rename
+
+A vocabulary edit reads the whole graph and replaces it directly; a rename also moves it. Two guards keep it apart
+from the outbox, both answering `409 ONTOLOGY_CREATION_CONFLICT`:
+
+- **Unapplied outbox row for the graph** (pending or `FAILED`; on a rename the new IRI too): the edit is refused. A queued
+  concept write would otherwise be applied to the graph the rename left, or be overwritten.
+- **`GraphWriteLock`**: `OutboxWriter` enters it for every concept write and graph delete, a vocabulary edit claims it
+  alone. Whoever comes second is refused. A write prepared against a graph the vocabulary has meanwhile left is refused
+  too. The lock lives in this instance, as `VocabularyLock` does.
+
+A rename moves, in one transaction, the concept rows (same rule as the graph: `OntologyEditor.movedIri`), the local copies'
+`graph_name` and the IRIs in diagrams. Working copies become drafts, the vocabulary itself included.
+
 ## Row lifecycle
 
 ```

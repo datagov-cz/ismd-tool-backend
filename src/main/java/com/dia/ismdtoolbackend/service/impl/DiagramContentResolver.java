@@ -123,11 +123,6 @@ class DiagramContentResolver {
         this.tombstones = tombstones != null ? tombstones : Map.of();
     }
 
-    /** True when the user has placed this edge on the canvas. */
-    private boolean placed(String edgeId) {
-        return onCanvasEdges.contains(edgeId);
-    }
-
     /**
      * Every edge the canvas renders, driven by membership rather than by the graph: each placed row is
      * resolved in turn, and {@code live ⊕ overlay} supplies only what the row cannot say for itself.

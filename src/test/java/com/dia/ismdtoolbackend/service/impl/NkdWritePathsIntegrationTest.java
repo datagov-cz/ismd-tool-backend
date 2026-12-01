@@ -20,7 +20,9 @@ import com.dia.ismdtoolbackend.models.diagram.DiagramPendingEdit;
 import com.dia.ismdtoolbackend.outbox.InMemoryTdb2;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
+import com.dia.ismdtoolbackend.repository.DiagramNodeRepository;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
 import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
@@ -380,8 +382,16 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                OutboxWriter writer, OutboxEntryRepository outboxRepository,
                                                OutboxRelayTrigger trigger, NkdSparqlClient nkdSparqlClient,
                                                NkdSnapshotService snapshotService,
-                                               PlatformTransactionManager txManager) {
+                                               PlatformTransactionManager txManager, GraphWriteLock graphWriteLock,
+                                               NkdConceptSnapshotRepository snapshots, DiagramNodeRepository nodes,
+                                               DiagramEdgeRepository diagramEdges,
+                                               DiagramPendingEditRepository diagramPendingEdits) {
             return new OntologyServiceFixture()
+                    .graphWriteLock(graphWriteLock)
+                    .nkdSnapshotRepository(snapshots)
+                    .diagramNodeRepository(nodes)
+                    .diagramEdgeRepository(diagramEdges)
+                    .diagramPendingEditRepository(diagramPendingEdits)
                     .vocabularyLock(vocabularyLock)
                     .writeTransaction(new ConceptWriteTransaction(txManager))
                     .ontologyMetadataRepository(ontologyRepository)

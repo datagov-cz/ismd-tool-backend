@@ -79,7 +79,8 @@ class NkdSnapshotEndpointServiceImplTest {
 
         snapshot = new NkdConceptSnapshotEntity();
         snapshot.setNkdIri(NKD_IRI);
-        snapshot.setGraphName(GRAPH);
+        // A row left behind by an earlier vocabulary rename: the owner says where the concept is.
+        snapshot.setGraphName("https://example.org/slovnik/stary-nazev");
         snapshot.setOrigin(SnapshotOrigin.LINK_TARGET);
         snapshot.setLinkPredicate(SnapshotLinkType.BROADER_CLASS.value());
         snapshot.setOwningConcept(owner);

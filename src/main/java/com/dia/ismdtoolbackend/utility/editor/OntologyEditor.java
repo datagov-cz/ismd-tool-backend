@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
@@ -215,18 +216,24 @@ public class OntologyEditor {
         }
     }
 
+    /**
+     * The IRI of a concept after its vocabulary moves: the part below the namespace is kept. Empty for an IRI
+     * outside the namespace, which does not move. The graph and the metadata rows both follow this rule.
+     */
+    public static Optional<String> movedIri(String iri, String oldNamespace, String newNamespace) {
+        return iri.startsWith(oldNamespace)
+                ? Optional.of(newNamespace + iri.substring(oldNamespace.length()))
+                : Optional.empty();
+    }
+
     private Map<Resource, Resource> conceptRenames(Model model, String oldNamespace, String newNamespace) {
-        String oldOntologyIRI = oldNamespace.replaceAll("[/#]$", "");
         Map<Resource, Resource> renames = new HashMap<>();
         ResIterator resIter = model.listSubjects();
         while (resIter.hasNext()) {
             Resource resource = resIter.next();
-            if (resource.isURIResource()
-                && resource.getURI().startsWith(oldNamespace)
-                && !resource.getURI().equals(oldOntologyIRI)
-                && resource.hasProperty(RDF.type, SKOS.Concept)) {
-                String localPart = resource.getURI().substring(oldNamespace.length());
-                renames.put(resource, model.getResource(newNamespace + localPart));
+            if (resource.isURIResource() && resource.hasProperty(RDF.type, SKOS.Concept)) {
+                movedIri(resource.getURI(), oldNamespace, newNamespace)
+                        .ifPresent(iri -> renames.put(resource, model.getResource(iri)));
             }
         }
         return renames;

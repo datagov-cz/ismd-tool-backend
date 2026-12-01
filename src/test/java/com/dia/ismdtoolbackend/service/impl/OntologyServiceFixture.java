@@ -10,7 +10,11 @@ import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
+import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
+import com.dia.ismdtoolbackend.repository.DiagramNodeRepository;
+import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
 import com.dia.ismdtoolbackend.repository.CommentRepository;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
@@ -66,6 +70,11 @@ public final class OntologyServiceFixture {
     private OfnWriteGate ofnWriteGate = OntologyUploadServiceFixture.ofnWriteGate();
     /** A mock: the real one needs a transaction. */
     private VocabularyLock vocabularyLock = mock(VocabularyLock.class);
+    /** A mock: the real one needs a transaction. */
+    private GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
+    private DiagramNodeRepository diagramNodeRepository = mock(DiagramNodeRepository.class);
+    private DiagramEdgeRepository diagramEdgeRepository = mock(DiagramEdgeRepository.class);
+    private DiagramPendingEditRepository diagramPendingEditRepository = mock(DiagramPendingEditRepository.class);
     private NkdSparqlClient nkdSparqlClient = mock(NkdSparqlClient.class);
     /** Over a mock manager the write runs without a transaction; PG tests pass one over the real manager. */
     private ConceptWriteTransaction writeTransaction =
@@ -94,7 +103,12 @@ public final class OntologyServiceFixture {
     OntologyEditOperation editOperation() {
         return new OntologyEditOperation(ontologyMetadataRepository, conceptMetadataRepository, jenaTDB2Repository,
                 ontologyEditor, metadataTouchService, ontologyMetadataMapper, metadataEnricher(),
-                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock);
+                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock, graphWriteLock, renameRows());
+    }
+
+    VocabularyRenameRows renameRows() {
+        return new VocabularyRenameRows(ontologyMetadataRepository, conceptMetadataRepository, nkdSnapshotRepository,
+                new DiagramIriMover(diagramNodeRepository, diagramEdgeRepository, diagramPendingEditRepository));
     }
 
     OntologyDeleteOperation deleteOperation() {

@@ -69,7 +69,7 @@ public class NkdSnapshotEndpointServiceImpl implements NkdSnapshotEndpointServic
     private LinkSnapshotDto refresh(Long conceptId, Long snapshotId, NkdLookup nkd) {
         NkdConceptSnapshotEntity snapshot = loadOwnedSnapshot(conceptId, snapshotId);
         ConceptMetadataEntity owner = snapshot.getOwningConcept();
-        String graphName = snapshot.getGraphName();
+        String graphName = owner.getGraphName();
         String nkdIri = snapshot.getNkdIri();
 
         OwnerChangeSet cs = new OwnerChangeSet();
@@ -101,7 +101,7 @@ public class NkdSnapshotEndpointServiceImpl implements NkdSnapshotEndpointServic
     public void removeSnapshot(Long conceptId, Long snapshotId) {
         NkdConceptSnapshotEntity snapshot = loadOwnedSnapshot(conceptId, snapshotId);
         ConceptMetadataEntity owner = snapshot.getOwningConcept();
-        String graphName = snapshot.getGraphName();
+        String graphName = owner.getGraphName();
 
         OwnerChangeSet cs = new OwnerChangeSet();
         Set<Statement> ownerOutgoing = ownerOutgoingStatements(graphName, owner.getConceptIri());
