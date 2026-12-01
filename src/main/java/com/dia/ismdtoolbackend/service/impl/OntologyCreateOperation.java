@@ -167,7 +167,7 @@ class OntologyCreateOperation {
             throw new OntologyCreationConflictException("Slovník s tímto IRI nebo identifikátorem již existuje: " + graph);
         }
 
-        var prepared = VocabularyConceptBuilder.prepare(request, graph, userId);
+        var prepared = VocabularyConceptBuilder.prepare(request, graph);
         for (String iri : prepared.conceptIris().values()) {
             if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
                 throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);

@@ -14,7 +14,7 @@ import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
-import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
@@ -27,7 +27,7 @@ import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
-import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -150,7 +150,7 @@ class ConceptEditOperation {
         // Enqueue the merged change set (editor delta ∪ NKD copy delta), NOT a whole-graph PUT,
         // committed atomically with the metadata update below.
         outboxWriter.enqueueUpsert(graphName, aggregateIri, toRemove, toAdd);
-        updateMetadataFromEditResult(metadata, conceptEditModel, editResult, severWorkingCopyOnRename);
+        updateMetadataFromEditResult(metadata, conceptEditModel, editResult, model, severWorkingCopyOnRename);
         outboxRelayTrigger.nudgeAfterCommit();
         return saveAndReturnMetadata(metadata, editResult.newConceptIRI,
                 contentChanged(toRemove, toAdd));
@@ -214,7 +214,8 @@ class ConceptEditOperation {
     }
 
     void updateMetadataFromEditResult(ConceptMetadataEntity metadata, ConceptEditModel conceptEditModel,
-                                              ConceptEditor.EditResult editResult, boolean severWorkingCopyOnRename) {
+                                              ConceptEditor.EditResult editResult, Model editedModel,
+                                              boolean severWorkingCopyOnRename) {
         if (editResult.iriChanged) {
             metadata.setConceptIri(editResult.newConceptIRI);
 
@@ -230,7 +231,8 @@ class ConceptEditOperation {
         }
 
         if (conceptEditModel.getNameModel() != null && conceptEditModel.getNameModel().getName() != null) {
-            metadata.setConceptName(ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
+            metadata.setConceptName(RdfLangValues.preferredName(RdfLangValues.byLanguage(
+                    editedModel.getResource(editResult.newConceptIRI), SKOS.prefLabel)));
         }
 
         if (conceptEditModel.getInTezaurus() != null) {

@@ -97,7 +97,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
             + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
             + " @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> ."
             + " <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ."
-            + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY + "> .";
+            + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel \"Osoba\"@cs ; skos:inScheme <" + VOCABULARY + "> .";
 
     @Autowired private OntologyUploadServiceImpl uploadService;
     @Autowired private OntologyMetadataRepository ontologyRepository;

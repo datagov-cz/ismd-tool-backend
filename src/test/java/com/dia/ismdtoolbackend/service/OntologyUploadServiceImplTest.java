@@ -416,8 +416,8 @@ class OntologyUploadServiceImplTest {
         String ttl = String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
-                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ."
-                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class .",
+                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs ."
+                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs .",
                 ontologyIRI, ownedConcept, pojem, alienConcept, pojem);
 
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(ttl.getBytes()));
@@ -469,8 +469,8 @@ class OntologyUploadServiceImplTest {
         return String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
-                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ."
-                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class .",
+                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs ."
+                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs .",
                 DECISION_ONTOLOGY, DECISION_C1, DECISION_POJEM, DECISION_C2, DECISION_POJEM
         ).getBytes();
     }
@@ -788,7 +788,7 @@ class OntologyUploadServiceImplTest {
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
                         + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
                         + " <%s> a <%s> ; skos:inScheme <%s> ."
-                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; skos:inScheme <%s> .",
+                        + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; skos:prefLabel \"N\"@cs ; skos:inScheme <%s> .",
                 DECISION_ONTOLOGY,
                 DECISION_C1, DECISION_POJEM, DECISION_ONTOLOGY,
                 DECISION_C2, DECISION_POJEM, DECISION_ONTOLOGY);
@@ -915,8 +915,8 @@ class OntologyUploadServiceImplTest {
                 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
                 @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> .
                 <%1$s> a owl:Ontology, skos:ConceptScheme, ofn:slovník .
-                <%2$s> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <%1$s> .
-                <%3$s> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <%1$s> .
+                <%2$s> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel "N"@cs ; skos:inScheme <%1$s> .
+                <%3$s> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel "N"@cs ; skos:inScheme <%1$s> .
                 """.formatted(graphName, published, draft)).getBytes()));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
         when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(List.of(published));

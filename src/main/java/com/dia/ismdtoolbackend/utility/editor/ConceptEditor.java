@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.enums.ConceptType;
@@ -14,9 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
-import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
 @Component
 @RequiredArgsConstructor
@@ -53,22 +52,18 @@ public class ConceptEditor {
             throw new IllegalArgumentException("Concept with IRI " + conceptIri + " not found in the model");
         }
 
-        // Pre-flight validation: reject the whole edit (HTTP 400) before any model
-        // mutation if any supplied value is invalid. Atomic — nothing is written on
-        // rejection. Mirrors the validity checks the field updaters apply.
-        List<ConceptInputValidator.InvalidInput> invalid = ConceptInputValidator.validate(editModel, existingConcept);
-        if (!invalid.isEmpty()) {
-            String detail = invalid.stream()
-                    .map(ConceptInputValidator.InvalidInput::toString)
-                    .collect(Collectors.joining("; "));
-            throw new ConceptValidationException("Neplatné hodnoty v úpravě pojmu: " + detail);
-        }
+        // Rejects the whole edit (HTTP 400) before any model mutation.
+        ConceptInputValidator.requireValid(editModel, existingConcept);
 
         iriFactory.useEffectiveNamespace(graphName);
 
-        String newName = getNameForUriGeneration(editModel.getNameModel());
-        String oldName = getNameForUriGeneration(existingConcept);
-        boolean nameChanged = newName != null && !newName.isEmpty() && !newName.equals(oldName);
+        // The IRI follows the name as it will be stored, not the languages the payload happens to carry.
+        Map<String, String> oldNames = RdfLangValues.byLanguage(existingConcept, SKOS.prefLabel);
+        Map<String, String> newNames = editModel.getNameModel() == null || editModel.getNameModel().getName() == null
+                ? oldNames : RdfLangValues.merged(oldNames, editModel.getNameModel().getName());
+        String oldName = RdfLangValues.preferredName(oldNames);
+        String newName = RdfLangValues.preferredName(newNames);
+        boolean nameChanged = !newNames.equals(oldNames) && !newName.isEmpty() && !newName.equals(oldName);
 
         String newConceptIRI = conceptIri;
         if (nameChanged) {
@@ -164,34 +159,6 @@ public class ConceptEditor {
             toRemove.add(stmt);
             toAdd.add(model.createStatement(stmt.getSubject(), stmt.getPredicate(), newConcept));
         }
-    }
-
-    private String getNameForUriGeneration(com.dia.ismdtoolbackend.models.NameModel nameModel) {
-        if (nameModel == null || nameModel.getName() == null || nameModel.getName().isEmpty()) {
-            return "";
-        }
-        Map<String, String> names = nameModel.getName();
-        if (names.containsKey("cs")) {
-            return names.get("cs");
-        }
-        if (names.containsKey(DEFAULT_LANG)) {
-            return names.get(DEFAULT_LANG);
-        }
-        return names.values().iterator().next();
-    }
-
-    private String getNameForUriGeneration(Resource resource) {
-        Map<String, String> existingNames = RdfLangValues.byLanguage(resource, SKOS.prefLabel);
-        if (existingNames.isEmpty()) {
-            return "";
-        }
-        if (existingNames.containsKey("cs")) {
-            return existingNames.get("cs");
-        }
-        if (existingNames.containsKey(DEFAULT_LANG)) {
-            return existingNames.get(DEFAULT_LANG);
-        }
-        return existingNames.values().iterator().next();
     }
 
     static class EditContext {

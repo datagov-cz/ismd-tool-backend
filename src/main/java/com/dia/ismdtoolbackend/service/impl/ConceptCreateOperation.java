@@ -19,7 +19,7 @@ import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
-import com.dia.ismdtoolbackend.utility.validation.ConceptCreateValidator;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
 import lombok.RequiredArgsConstructor;
@@ -100,6 +100,13 @@ class ConceptCreateOperation {
         return referenced;
     }
 
+    /** The creates of one request, checked against each other first. */
+    List<ConceptMetadataModel> createConcepts(List<? extends ConceptCreateModel> createModels, String userId,
+                                              NkdLookup nkd) {
+        ConceptInputValidator.requireOneDatasetPerCodeList(createModels);
+        return createModels.stream().map(createModel -> createConcept(createModel, userId, nkd)).toList();
+    }
+
     /** The create, reading NKD only through {@code nkd}. */
     ConceptMetadataModel createConcept(ConceptCreateModel createModel, String userId, NkdLookup nkd) {
         log.info("Creating concept: type={}, name={}, namespace={}, userId={}",
@@ -107,7 +114,9 @@ class ConceptCreateOperation {
                 createModel.getNamespace(), userId);
 
         ConceptIriNormalizer.normalize(createModel);
-        ConceptCreateValidator.validate(createModel, userId);
+        if (userId == null || userId.isBlank()) {
+            throw new OntologyInputException("ID uživatele je povinné");
+        }
 
         Resource conceptResource = createConceptResource(createModel);
         String conceptUri = conceptResource.getURI();
@@ -152,7 +161,7 @@ class ConceptCreateOperation {
             Resource conceptResource = conceptCreator.createSingleConcept(createModel);
             log.debug("Successfully transformed concept to Jena Resource: {}", conceptResource.getURI());
             return conceptResource;
-        } catch (OntologyInputException e) {
+        } catch (ConceptValidationException | OntologyInputException e) {
             throw e;
         } catch (Exception e) {
             log.error("Failed to transform concept to Jena Resource", e);

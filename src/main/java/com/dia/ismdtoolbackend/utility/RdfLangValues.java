@@ -1,4 +1,4 @@
-package com.dia.ismdtoolbackend.utility.editor;
+package com.dia.ismdtoolbackend.utility;
 
 import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Property;
@@ -15,8 +15,8 @@ import java.util.Set;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
-/** Small RDF read / staging helpers shared by the concept and ontology editors. */
-final class RdfLangValues {
+/** Small RDF read / staging helpers shared by the editors and the concept validation. */
+public final class RdfLangValues {
 
     private RdfLangValues() {
     }
@@ -26,7 +26,7 @@ final class RdfLangValues {
      * {@code resource} as a {@code lang -> value} map. Literals with no language
      * tag are keyed under {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG}.
      */
-    static Map<String, String> byLanguage(Resource resource, Property property) {
+    public static Map<String, String> byLanguage(Resource resource, Property property) {
         Map<String, String> valuesWithLang = new HashMap<>();
         StmtIterator iter = resource.listProperties(property);
         while (iter.hasNext()) {
@@ -49,7 +49,7 @@ final class RdfLangValues {
      * {@link #byLanguage} collapses those to one. Values within a language are sorted so the
      * result is order-stable for equality comparison.
      */
-    static Map<String, List<String>> allByLanguage(Resource resource) {
+    public static Map<String, List<String>> allByLanguage(Resource resource) {
         Map<String, List<String>> valuesWithLang = new HashMap<>();
         StmtIterator iter = resource.listProperties(org.apache.jena.vocabulary.SKOS.altLabel);
         while (iter.hasNext()) {
@@ -67,11 +67,27 @@ final class RdfLangValues {
     }
 
     /**
+     * The values after an edit: {@code incoming} applied to {@code existing}. A language the edit does not
+     * name keeps its value; a blank incoming value deletes its language.
+     */
+    public static Map<String, String> merged(Map<String, String> existing, Map<String, String> incoming) {
+        Map<String, String> merged = new HashMap<>(existing);
+        for (Map.Entry<String, String> entry : incoming.entrySet()) {
+            if (entry.getValue() == null || entry.getValue().trim().isEmpty()) {
+                merged.remove(entry.getKey());
+            } else {
+                merged.put(entry.getKey(), entry.getValue().trim());
+            }
+        }
+        return merged;
+    }
+
+    /**
      * Picks the name used for IRI generation from a {@code lang -> value} map,
      * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
      * then any value. Returns {@code ""} for a null/empty map.
      */
-    static String preferredName(Map<String, String> names) {
+    public static String preferredName(Map<String, String> names) {
         if (names == null || names.isEmpty()) {
             return "";
         }
@@ -89,7 +105,7 @@ final class RdfLangValues {
      * cancels any matching additions already staged in {@code toAdd}, so a
      * remove-then-rewrite leaves only the intended new values.
      */
-    static void removeAllByPredicate(Resource resource, Property property,
+    public static void removeAllByPredicate(Resource resource, Property property,
                                      Set<Statement> toRemove, Set<Statement> toAdd) {
         StmtIterator iter = resource.listProperties(property);
         while (iter.hasNext()) {

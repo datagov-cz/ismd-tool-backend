@@ -32,6 +32,8 @@ import java.util.Map;
  * @param codeListIri     class-only — OFN scopes "má instance definované číselníkem" to Třída;
  *                        null for property and relationship payloads
  * @param codeListDataset class-only, as above
+ * @param dataType        a Vlastnost's datatype; null elsewhere and for uploaded concepts, whose
+ *                        ranges {@link ConceptInputValidator#validateUploadedDataTypes} checks
  * @param references      the concept-reference fields by name (domain, range, broader, super-property or
  *                        -relation); each value must be an IRI. A Vlastnost's datatype range is not one.
  */
@@ -52,7 +54,8 @@ public record ConceptInputView(
         String codeListDataset,
         String entityName,
         String genderSuffix,
-        Map<String, List<String>> references) {
+        Map<String, List<String>> references,
+        String dataType) {
 
     /** Adapts a create payload; returns null when the concrete type is unrecognized. */
     public static ConceptInputView of(ConceptCreateModel m) {
@@ -60,20 +63,20 @@ public record ConceptInputView(
             return build(m, c.getPrivacyProvisions(), c.getIsPublic(), c.getAgendaCode(),
                     c.getAgendaSystemCode(), c.getSharingMethod(), c.getAcquisitionMethod(),
                     c.getContentType(), c.getCodeListIri(), c.getCodeListDataset(), "Třída", "á",
-                    references("broaderConcept", c.getBroaderConcept()));
+                    references("broaderConcept", c.getBroaderConcept()), null);
         }
         if (m instanceof PropertyConceptModel p) {
             return build(m, p.getPrivacyProvisions(), p.getIsPublic(), p.getAgendaCode(),
                     p.getAgendaSystemCode(), p.getSharingMethod(), p.getAcquisitionMethod(),
                     p.getContentType(), null, null, "Vlastnost", "á",
-                    references("domain", one(p.getDomain()), "superProperty", p.getSuperProperty()));
+                    references("domain", one(p.getDomain()), "superProperty", p.getSuperProperty()), p.getDataType());
         }
         if (m instanceof RelationshipConceptModel r) {
             return build(m, r.getPrivacyProvisions(), r.getIsPublic(), r.getAgendaCode(),
                     r.getAgendaSystemCode(), r.getSharingMethod(), r.getAcquisitionMethod(),
                     r.getContentType(), null, null, "Vztah", "ý",
                     references("domain", one(r.getDomain()), "range", one(r.getRange()),
-                            "superRelation", r.getSuperRelation()));
+                            "superRelation", r.getSuperRelation()), null);
         }
         return null;
     }
@@ -106,7 +109,7 @@ public record ConceptInputView(
                         "range", type == ConceptType.VZTAH ? one(d.getRange()) : null,
                         "broaderConcept", d.getBroaderClasses(),
                         "superProperty", d.getBroaderProperties(),
-                        "superRelation", d.getBroaderRelations()));
+                        "superRelation", d.getBroaderRelations()), null);
     }
 
     /** A stored digital object may have no URL; only a URL that is present is validated. */
@@ -125,20 +128,20 @@ public record ConceptInputView(
             return build(m, c.getPrivacyProvisions(), c.getIsPublic(), c.getAgendaCode(),
                     c.getAgendaSystemCode(), c.getSharingMethod(), c.getAcquisitionMethod(),
                     c.getContentType(), c.getCodeListIri(), c.getCodeListDataset(), "Třída", "á",
-                    references("broaderConcept", c.getBroaderConcept()));
+                    references("broaderConcept", c.getBroaderConcept()), null);
         }
         if (m instanceof PropertyConceptEditModel p) {
             return build(m, p.getPrivacyProvisions(), p.getIsPublic(), p.getAgendaCode(),
                     p.getAgendaSystemCode(), p.getSharingMethod(), p.getAcquisitionMethod(),
                     p.getContentType(), null, null, "Vlastnost", "á",
-                    references("domain", one(p.getDomain()), "superProperty", p.getSuperProperty()));
+                    references("domain", one(p.getDomain()), "superProperty", p.getSuperProperty()), p.getDataType());
         }
         if (m instanceof RelationshipConceptEditModel r) {
             return build(m, r.getPrivacyProvisions(), r.getIsPublic(), r.getAgendaCode(),
                     r.getAgendaSystemCode(), r.getSharingMethod(), r.getAcquisitionMethod(),
                     r.getContentType(), null, null, "Vztah", "ý",
                     references("domain", one(r.getDomain()), "range", one(r.getRange()),
-                            "superRelation", r.getSuperRelation()));
+                            "superRelation", r.getSuperRelation()), null);
         }
         return null;
     }
@@ -149,13 +152,13 @@ public record ConceptInputView(
                                           List<String> sharingMethod, String acquisitionMethod,
                                           String contentType, String codeListIri, String codeListDataset,
                                           String entityName, String genderSuffix,
-                                          Map<String, List<String>> references) {
+                                          Map<String, List<String>> references, String dataType) {
         return new ConceptInputView(
                 base.getDefiningLegalSource(), base.getRelatedLegalSource(),
                 base.getDefiningNonLegalSource(), base.getRelatedNonLegalSource(),
                 base.getExactMatch(), privacyProvisions, isPublic,
                 agendaCode, agendaSystemCode, sharingMethod, acquisitionMethod, contentType,
-                codeListIri, codeListDataset, entityName, genderSuffix, references);
+                codeListIri, codeListDataset, entityName, genderSuffix, references, dataType);
     }
 
     private static ConceptInputView build(ConceptEditModel base,
@@ -164,13 +167,13 @@ public record ConceptInputView(
                                           List<String> sharingMethod, String acquisitionMethod,
                                           String contentType, String codeListIri, String codeListDataset,
                                           String entityName, String genderSuffix,
-                                          Map<String, List<String>> references) {
+                                          Map<String, List<String>> references, String dataType) {
         return new ConceptInputView(
                 base.getDefiningLegalSource(), base.getRelatedLegalSource(),
                 base.getDefiningNonLegalSource(), base.getRelatedNonLegalSource(),
                 base.getExactMatch(), privacyProvisions, isPublic,
                 agendaCode, agendaSystemCode, sharingMethod, acquisitionMethod, contentType,
-                codeListIri, codeListDataset, entityName, genderSuffix, references);
+                codeListIri, codeListDataset, entityName, genderSuffix, references, dataType);
     }
 
     private static List<String> one(String value) {

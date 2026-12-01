@@ -23,6 +23,16 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import com.dia.ismdtoolbackend.exception.ConceptValidationException;
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels;
+import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
+import org.apache.jena.vocabulary.DCTerms;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.NullSource;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -41,7 +51,7 @@ class ConceptInputValidatorTest {
     private static final String BAD_ELI = "http://example.org/not-eli";
 
     private static ClassConceptModel createModel() {
-        ClassConceptModel m = new ClassConceptModel();
+        ClassConceptModel m = ConceptModels.trida("Pojem");
         m.setConceptType("TRIDA");
         return m;
     }
@@ -50,6 +60,12 @@ class ConceptInputValidatorTest {
         ClassConceptEditModel m = new ClassConceptEditModel();
         m.setConceptType("TRIDA");
         return m;
+    }
+
+    /** Validates an edit of a stored concept that has no values of its own. */
+    private static List<InvalidInput> validateEdit(ConceptEditModel m) {
+        return ConceptInputValidator.validate(m,
+                ModelFactory.createDefaultModel().createResource("https://slovník.gov.cz/test/pojem/a"));
     }
 
     private static List<String> fields(List<InvalidInput> problems) {
@@ -72,7 +88,7 @@ class ConceptInputValidatorTest {
 
         @Test
         void iriReferencesAreAcceptedOnEveryTypeAndVerb() {
-            RelationshipConceptModel rel = new RelationshipConceptModel();
+            RelationshipConceptModel rel = ConceptModels.vztah("Pojem");
             rel.setConceptType("VZTAH");
             rel.setDomain(CLASS);
             rel.setRange(CLASS);
@@ -85,7 +101,7 @@ class ConceptInputValidatorTest {
             cls.setBroaderConcept(List.of(CLASS));
 
             assertThat(ConceptInputValidator.validate(rel)).isEmpty();
-            assertThat(ConceptInputValidator.validate(prop)).isEmpty();
+            assertThat(validateEdit(prop)).isEmpty();
             assertThat(ConceptInputValidator.validate(cls)).isEmpty();
         }
 
@@ -98,19 +114,19 @@ class ConceptInputValidatorTest {
             rel.setSuperRelation(List.of("vlastní"));
             ClassConceptEditModel cls = editModel();
             cls.setBroaderConcept(List.of("Osoba"));
-            PropertyConceptModel prop = new PropertyConceptModel();
+            PropertyConceptModel prop = ConceptModels.vlastnost("Pojem");
             prop.setConceptType("VLASTNOST");
             prop.setDomain("Osoba");
             prop.setSuperProperty(List.of("jméno"));
 
-            assertThat(fields(ConceptInputValidator.validate(rel))).containsExactly("domain", "range", "superRelation");
-            assertThat(fields(ConceptInputValidator.validate(cls))).containsExactly("broaderConcept");
+            assertThat(fields(validateEdit(rel))).containsExactly("domain", "range", "superRelation");
+            assertThat(fields(validateEdit(cls))).containsExactly("broaderConcept");
             assertThat(fields(ConceptInputValidator.validate(prop))).containsExactly("domain", "superProperty");
         }
 
         @Test
         void anIriThatCouldBreakOutOfASparqlTokenIsRejected() {
-            RelationshipConceptModel rel = new RelationshipConceptModel();
+            RelationshipConceptModel rel = ConceptModels.vztah("Pojem");
             rel.setConceptType("VZTAH");
             rel.setDomain(CLASS + "> ?p ?o } #");
             ClassConceptModel cls = createModel();
@@ -128,7 +144,7 @@ class ConceptInputValidatorTest {
             rel.setRange("");
             rel.setSuperRelation(List.of());
 
-            assertThat(ConceptInputValidator.validate(rel)).isEmpty();
+            assertThat(validateEdit(rel)).isEmpty();
         }
     }
 
@@ -284,7 +300,7 @@ class ConceptInputValidatorTest {
             ClassConceptEditModel e = editModel();
             e.setDefiningLegalSource(List.of(BAD_ELI));
 
-            assertThat(fields(ConceptInputValidator.validate(c))).isEqualTo(fields(ConceptInputValidator.validate(e)));
+            assertThat(fields(ConceptInputValidator.validate(c))).isEqualTo(fields(validateEdit(e)));
         }
 
         @Test
@@ -296,7 +312,7 @@ class ConceptInputValidatorTest {
             e.setIsPublic(true);
             e.setPrivacyProvisions(List.of(VALID_FRAGMENT));
 
-            assertThat(fields(ConceptInputValidator.validate(c))).isEqualTo(fields(ConceptInputValidator.validate(e)));
+            assertThat(fields(ConceptInputValidator.validate(c))).isEqualTo(fields(validateEdit(e)));
         }
 
         @Test
@@ -306,7 +322,7 @@ class ConceptInputValidatorTest {
             ClassConceptEditModel e = editModel();
             e.setAcquisitionMethod("vymyšlený způsob");
 
-            assertThat(fields(ConceptInputValidator.validate(c))).isEqualTo(fields(ConceptInputValidator.validate(e)));
+            assertThat(fields(ConceptInputValidator.validate(c))).isEqualTo(fields(validateEdit(e)));
         }
 
         @Test
@@ -319,7 +335,7 @@ class ConceptInputValidatorTest {
             e.setContentType("provozní");
 
             assertThat(ConceptInputValidator.validate(c)).isEmpty();
-            assertThat(ConceptInputValidator.validate(e)).isEmpty();
+            assertThat(validateEdit(e)).isEmpty();
         }
     }
 
@@ -328,7 +344,7 @@ class ConceptInputValidatorTest {
 
         @Test
         void validatesPrivacyProvisionsOnPropertyConcept() {
-            PropertyConceptModel m = new PropertyConceptModel();
+            PropertyConceptModel m = ConceptModels.vlastnost("Pojem");
             m.setConceptType("VLASTNOST");
             m.setPrivacyProvisions(List.of(BAD_ELI));
 
@@ -337,7 +353,7 @@ class ConceptInputValidatorTest {
 
         @Test
         void validatesPrivacyProvisionsOnRelationshipConcept() {
-            RelationshipConceptModel m = new RelationshipConceptModel();
+            RelationshipConceptModel m = ConceptModels.vztah("Pojem");
             m.setConceptType("VZTAH");
             m.setPrivacyProvisions(List.of(BAD_ELI));
 
@@ -347,7 +363,7 @@ class ConceptInputValidatorTest {
         @Test
         void codeListRulesAreClassOnly() {
             // Property/relationship views carry null code-list fields, so the rules are no-ops.
-            PropertyConceptModel p = new PropertyConceptModel();
+            PropertyConceptModel p = ConceptModels.vlastnost("Pojem");
             p.setConceptType("VLASTNOST");
 
             assertThat(ConceptInputValidator.validate(p)).isEmpty();
@@ -388,9 +404,21 @@ class ConceptInputValidatorTest {
         }
 
         @Test
-        void nullModelYieldsNoProblems() {
-            assertThat(ConceptInputValidator.validate((ClassConceptModel) null)).isEmpty();
-            assertThat(ConceptInputValidator.validate((ClassConceptEditModel) null)).isEmpty();
+        void theMessageNamesTheConceptAndEveryProblem() {
+            ClassConceptModel m = ConceptModels.trida("Auto");
+            m.setDescriptionModel(Texts.description("en", "Car"));
+            m.setAgendaCode("bogus");
+
+            assertThatThrownBy(() -> ConceptInputValidator.requireValid(m))
+                    .isInstanceOf(ConceptValidationException.class)
+                    .hasMessage("Neplatné hodnoty při vytváření pojmu „Auto“: Popis pojmu musí obsahovat českou"
+                            + " variantu (cs).; agendaCode='bogus' (neplatný kód agendy)");
+        }
+
+        @Test
+        void aMissingPayloadIsRejected() {
+            assertThatThrownBy(() -> ConceptInputValidator.requireValid((ClassConceptModel) null))
+                    .isInstanceOf(OntologyInputException.class);
         }
     }
 
@@ -442,6 +470,124 @@ class ConceptInputValidatorTest {
             assertThat(ConceptInputValidator.validate(editModel(), stored())).isEmpty();
             assertThat(ConceptInputValidator.validate(editModel(),
                     stored(OWL2.DatatypeProperty, OWL2.ObjectProperty))).isEmpty();
+        }
+    }
+
+    /** Labels are judged as they will be stored, not as the payload carries them. */
+    @Nested
+    class EditedLabels {
+
+        private static Resource stored(String... nameLangs) {
+            Resource concept = ModelFactory.createDefaultModel().createResource("https://slovník.gov.cz/test/pojem/a");
+            for (String lang : nameLangs) {
+                concept.addProperty(SKOS.prefLabel, "název", lang);
+                concept.addProperty(DCTerms.description, "popis", lang);
+                concept.addProperty(SKOS.definition, "definice", lang);
+            }
+            return concept;
+        }
+
+        private static List<String> problems(Resource stored, Map<String, String> name, Map<String, String> text) {
+            return fields(ConceptInputValidator.validate(EditModels.trida(m -> {
+                if (name != null) m.setNameModel(Texts.name(name));
+                if (text != null) {
+                    m.setDescriptionModel(Texts.description(text));
+                    m.setDefinitionModel(Texts.definition(text));
+                }
+            }), stored));
+        }
+
+        @Test
+        void removingCzechIsRejected() {
+            assertThat(problems(stored("cs", "en"), Map.of("cs", " "), Map.of("cs", "")))
+                    .containsExactly("nameModel", "descriptionModel", "definitionModel");
+        }
+
+        @Test
+        void removingTheOnlyNameIsRejectedButClearingATextIsNot() {
+            assertThat(problems(stored("cs"), Map.of("cs", ""), Map.of("cs", ""))).containsExactly("nameModel");
+        }
+
+        @Test
+        void anEnglishOnlyTextIsRejectedWhereNothingCzechIsStored() {
+            assertThat(problems(stored(), null, Map.of("en", "text")))
+                    .containsExactly("descriptionModel", "definitionModel");
+        }
+
+        @Test
+        void anEnglishOnlyPayloadIsAcceptedWhereCzechIsStored() {
+            assertThat(problems(stored("cs"), Map.of("en", "name"), Map.of("en", "text"))).isEmpty();
+        }
+
+        @Test
+        void storedLabelsWithoutCzechNeedCzechOnTheNextEditThatCarriesThem() {
+            assertThat(problems(stored("en"), Map.of("en", "název"), Map.of("en", "text")))
+                    .containsExactly("nameModel", "descriptionModel", "definitionModel");
+            assertThat(problems(stored("en"), Map.of("cs", "nový"), Map.of("cs", "nový"))).isEmpty();
+            assertThat(problems(stored("en"), null, null)).isEmpty();
+        }
+
+        @Test
+        void aBlankLanguageTagCountsAsCzechBecauseItIsStoredAsCzech() {
+            assertThat(problems(stored("en"), Map.of("", "název"), Map.of(" ", "text"))).isEmpty();
+        }
+
+        @Test
+        void anEmptyMapLeavesTheNameAndClearsTheTexts() {
+            assertThat(problems(stored("cs", "en"), Map.of(), Map.of())).isEmpty();
+        }
+    }
+
+    @Nested
+    class DataType {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"to není typ", "xsd:decimal", "https://example.org/typ"})
+        void anUnknownDataTypeIsRejectedOnBothVerbs(String dataType) {
+            assertThat(fields(ConceptInputValidator.validate(
+                    ConceptModels.vlastnost("V", m -> m.setDataType(dataType))))).containsExactly("dataType");
+            assertThat(fields(validateEdit(EditModels.vlastnost(m -> m.setDataType(dataType)))))
+                    .containsExactly("dataType");
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = {" ", "double", "xsd:string", "http://www.w3.org/2001/XMLSchema#date", "Datum"})
+        void aKnownOrBlankDataTypeIsAccepted(String dataType) {
+            assertThat(ConceptInputValidator.validate(
+                    ConceptModels.vlastnost("V", m -> m.setDataType(dataType)))).isEmpty();
+            assertThat(validateEdit(EditModels.vlastnost(m -> m.setDataType(dataType)))).isEmpty();
+        }
+    }
+
+    @Nested
+    class CodeListsOfOneRequest {
+
+        private static ClassConceptModel withCodeList(String graph, String iri, String dataset) {
+            return ConceptModels.trida("T", m -> {
+                m.setOntologyGraphName(graph);
+                m.setCodeListIri(iri);
+                m.setCodeListDataset(dataset);
+            });
+        }
+
+        @Test
+        void oneCodeListWithTwoDatasetsIsRejected() {
+            assertThatThrownBy(() -> ConceptInputValidator.requireOneDatasetPerCodeList(List.of(
+                    withCodeList("g", "https://a.cz/c", "https://data.gov.cz/zdroj/datové-sady/1"),
+                    withCodeList("g", " https://a.cz/c ", "https://data.gov.cz/zdroj/datové-sady/2"))))
+                    .isInstanceOf(ConceptValidationException.class)
+                    .hasMessageContaining("https://a.cz/c má v požadavku více datových sad");
+        }
+
+        @Test
+        void theSameDatasetOtherVocabulariesAndConceptsWithoutACodeListAreAccepted() {
+            assertThatCode(() -> ConceptInputValidator.requireOneDatasetPerCodeList(List.of(
+                    withCodeList("g", "https://a.cz/c", "https://data.gov.cz/zdroj/datové-sady/1"),
+                    withCodeList("g", "https://a.cz/c", "https://data.gov.cz/zdroj/datov%C3%A9-sady/1"),
+                    withCodeList("h", "https://a.cz/c", "https://data.gov.cz/zdroj/datové-sady/2"),
+                    withCodeList("g", null, null), withCodeList("g", "https://a.cz/c", " "),
+                    ConceptModels.vztah("V")))).doesNotThrowAnyException();
         }
     }
 

@@ -21,8 +21,9 @@ import java.util.*;
  *       (e.g. a non-IRI where the context says {@code @id}), are dropped. Shapes that only differ
  *       in wrapping (single value vs. {@code @set}) are normalised instead.</li>
  *   <li><b>Concepts:</b> each concept is checked against the schema variant of each of its types.
- *       A concept that fails is excluded, unless the only failures are missing required fields: such a
- *       concept is incomplete (a draft), kept and reported.</li>
+ *       A concept that fails is excluded, unless it only lacks fields its type requires (e.g. a range):
+ *       such a concept is incomplete (a draft), kept and reported. A field the schema requires of every
+ *       concept (a Czech name) is never left to a draft.</li>
  *   <li><b>Cascade:</b> references to excluded concepts are removed from the remaining ones, which
  *       are then checked again (e.g. a Vlastnost whose {@code definiční-obor} was excluded).</li>
  *   <li><b>Vocabulary:</b> the vocabulary's own fields are checked against the schema; missing
@@ -302,7 +303,7 @@ public class OfnConformanceGate {
         document.set(OfnSpecification.CONCEPTS_KEY, result);
     }
 
-    /** Schema errors split into missing required fields (completeness) and every other failure. */
+    /** Schema errors split into missing fields a draft may lack (completeness) and every other failure. */
     private record SchemaErrors(List<String> missing, List<String> invalid) {
         List<String> all() {
             List<String> all = new ArrayList<>(invalid);
@@ -311,12 +312,12 @@ public class OfnConformanceGate {
         }
     }
 
-    private static SchemaErrors split(Collection<ValidationMessage> messages) {
+    private static SchemaErrors split(Collection<ValidationMessage> messages, Set<List<String>> mandatory) {
         Set<String> missing = new TreeSet<>();
         Set<String> invalid = new TreeSet<>();
         for (ValidationMessage message : messages) {
             if (REQUIRED.equals(message.getType())) {
-                missing.add(missingField(message));
+                (mandatory.contains(path(message)) ? invalid : missing).add(missingField(message));
             } else {
                 invalid.add(message.getMessage());
             }
@@ -324,10 +325,24 @@ public class OfnConformanceGate {
         return new SchemaErrors(List.copyOf(missing), List.copyOf(invalid));
     }
 
+    /** The path of the missing field in the validated object. */
+    private static List<String> path(ValidationMessage message) {
+        List<String> path = new ArrayList<>();
+        for (int i = 0; i < message.getInstanceLocation().getNameCount(); i++) {
+            path.add(String.valueOf(message.getInstanceLocation().getElement(i)));
+        }
+        path.add(fieldName(message));
+        return path;
+    }
+
+    private static String fieldName(ValidationMessage message) {
+        return message.getProperty() != null ? message.getProperty() : String.valueOf(message.getArguments()[0]);
+    }
+
     /** "chybí povinné pole X", with the parent path when the field is nested. */
     private static String missingField(ValidationMessage message) {
         String parent = message.getInstanceLocation() == null ? "" : message.getInstanceLocation().toString();
-        String field = message.getProperty() != null ? message.getProperty() : String.valueOf(message.getArguments()[0]);
+        String field = fieldName(message);
         String where = parent.equals("$") || parent.isEmpty() ? "" : " v " + parent.replaceFirst("^\\$\\.?", "");
         return "chybí povinné pole " + field + where;
     }
@@ -352,7 +367,7 @@ public class OfnConformanceGate {
         for (JsonSchema variant : variants) {
             messages.addAll(variant.validate(concept));
         }
-        return split(messages);
+        return split(messages, specification.requiredOfEveryConcept());
     }
 
     /**
@@ -410,7 +425,7 @@ public class OfnConformanceGate {
     private void checkVocabulary(ObjectNode document, List<ConformanceIssue> issues) {
         ObjectNode vocabularyOnly = document.deepCopy();
         vocabularyOnly.set(OfnSpecification.CONCEPTS_KEY, JsonNodeFactory.instance.arrayNode());
-        SchemaErrors errors = split(specification.schema().validate(vocabularyOnly));
+        SchemaErrors errors = split(specification.schema().validate(vocabularyOnly), Set.of());
         errors.invalid().forEach(message -> issues.add(new ConformanceIssue(Kind.VOCABULARY_INVALID, null, "", message)));
         errors.missing().forEach(message -> issues.add(new ConformanceIssue(Kind.VOCABULARY_INCOMPLETE, null, "", message)));
     }
