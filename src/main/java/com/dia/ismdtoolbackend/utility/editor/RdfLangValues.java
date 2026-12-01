@@ -67,7 +67,7 @@ final class RdfLangValues {
     }
 
     /**
-     * Picks the name used for IRI generation from a {@code lang -> value} map,
+     * Picks one name from a {@code lang -> value} map,
      * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
      * then any value. Returns {@code ""} for a null/empty map.
      */

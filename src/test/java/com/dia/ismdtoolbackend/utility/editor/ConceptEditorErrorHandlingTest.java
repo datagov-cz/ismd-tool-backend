@@ -8,74 +8,58 @@ import org.apache.jena.rdf.model.ModelFactory;
 import org.junit.jupiter.api.Test;
 
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
-import static com.dia.ismdtoolbackend.testsupport.rdf.Ttl.literals;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Rejections and namespace resolution of {@link ConceptEditor#editConcept}. */
+/** Rejections of {@link ConceptEditor#editConcept}. */
 class ConceptEditorErrorHandlingTest extends ConceptEditorTestBase {
 
     private static final String OLD_IRI = "https://slovnik.gov.cz/pojem/old-class";
-    private static final String RENAMED_IRI = DEFAULT_NS + "pojem/id-1";
-
-    private void seedOldClass() {
-        Ttl.add(model, "<" + OLD_IRI + "> a owl:Class ; skos:prefLabel \"Old name\"@cs .");
-        classConceptEditModel.setNameModel(Texts.name("cs", "New name"));
-        classConceptEditModel.setIdentifier("ID-1");
-    }
-
     @Test
     void conceptMissingFromTheModelIsRejected() {
         String missingIri = DEFAULT_NS + "missing-concept";
 
-        assertThatThrownBy(() -> conceptEditor.editConcept(missingIri, classConceptEditModel, model, null))
+        assertThatThrownBy(() -> conceptEditor.editConcept(missingIri, classConceptEditModel, model))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Concept with IRI " + missingIri + " not found in the model");
     }
 
-    @Test
-    void renameOntoAnIriClaimedByAnotherOwnedConceptIsRejectedWithoutAWrite() {
-        seedOldClass();
-        Model before = ModelFactory.createDefaultModel().add(model);
+    private static final String SCHEME = "https://example.org/slovník";
 
-        assertThatThrownBy(() -> conceptEditor.editConcept(OLD_IRI, classConceptEditModel, model, null,
-                RENAMED_IRI::equals))
+    private void seedTwoClasses(String otherScheme, String firstName, String secondName) {
+        Ttl.add(model, """
+                <%1$s> a owl:Class ; skos:inScheme <%2$s> ; skos:prefLabel "%4$s"@cs .
+                <https://example.org/jiný> a owl:Class ; skos:inScheme <%3$s> ; skos:prefLabel "%5$s"@cs .
+                """.formatted(OLD_IRI, SCHEME, otherScheme, firstName, secondName));
+    }
+
+    @Test
+    void theNameOfAnotherConceptOfTheVocabularyIsRejectedWithoutAWrite() {
+        seedTwoClasses(SCHEME, "Pes", "Kočka");
+        Model before = ModelFactory.createDefaultModel().add(model);
+        classConceptEditModel.setNameModel(Texts.name("cs", " kočka "));
+
+        assertThatThrownBy(() -> conceptEditor.editConcept(OLD_IRI, classConceptEditModel, model))
                 .isExactlyInstanceOf(ConceptValidationException.class)
-                .hasMessage("Pojem se stejným názvem již v ontologii existuje: " + RENAMED_IRI);
+                .hasMessageContaining("https://example.org/jiný");
         assertThat(model.isIsomorphicWith(before)).isTrue();
     }
 
     @Test
-    void renameOntoAnIriThatIsOnlyReferencedInTheGraphIsAllowed() {
-        seedOldClass();
-        Ttl.add(model, "<" + RENAMED_IRI + "> a skos:Concept .");
+    void theNameOfAConceptOfAnotherVocabularyIsAllowed() {
+        seedTwoClasses("https://example.org/cizí", "Pes", "Kočka");
+        classConceptEditModel.setNameModel(Texts.name("cs", "Kočka"));
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(
-                OLD_IRI, classConceptEditModel, model, null, iri -> false);
-
-        assertThat(result.newConceptIRI).isEqualTo(RENAMED_IRI);
+        assertThat(conceptEditor.editConcept(OLD_IRI, classConceptEditModel, model).name).isEqualTo("Kočka");
     }
 
+    /** An uploaded vocabulary may hold two equal names; saving a full form must still work. */
     @Test
-    void validGraphNameIsTheNamespaceOfGeneratedConceptIris() {
-        String conceptIri = DEFAULT_NS + "pojem/třída";
-        Ttl.add(model, "<" + conceptIri + "> a owl:Class ; skos:prefLabel \"Třída\"@cs .");
-        classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
+    void anUnchangedEqualNameIsAllowed() {
+        seedTwoClasses(SCHEME, "Pes", "Pes");
+        classConceptEditModel.setNameModel(Texts.name("cs", "Pes"));
+        classConceptEditModel.setDefinitionModel(Texts.definition("cs", "Zvíře"));
 
-        ConceptEditor.EditResult result =
-                conceptEditor.editConcept(conceptIri, classConceptEditModel, model, "https://custom.cz/vocab/");
-
-        assertThat(result.newConceptIRI).isEqualTo("https://custom.cz/vocab/pojem/nová-třída");
-    }
-
-    @Test
-    void invalidGraphNameFallsBackToTheDefaultNamespace() {
-        String conceptIri = DEFAULT_NS + "pojem/třída";
-        Ttl.add(model, "<" + conceptIri + "> a owl:Class ; skos:prefLabel \"Třída\"@cs .");
-        classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
-
-        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, classConceptEditModel, model, "not an iri");
-
-        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nová-třída");
+        assertThat(conceptEditor.editConcept(OLD_IRI, classConceptEditModel, model).changesCount).isEqualTo(1);
     }
 }

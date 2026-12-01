@@ -386,7 +386,7 @@ class ConceptCreateOperationTest {
 
             assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
                     .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
-                    .hasMessage("Pojem se stejným názvem již v ontologii existuje: " + CONCEPT_IRI);
+                    .hasMessage("IRI " + CONCEPT_IRI + " již používá jiný pojem. Zvolte jiný název.");
             verify(outboxRelayTrigger, never()).nudgeAfterCommit();
         }
 

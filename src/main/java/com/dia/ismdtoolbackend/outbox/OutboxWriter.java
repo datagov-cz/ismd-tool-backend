@@ -32,15 +32,17 @@ public class OutboxWriter {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final OutboxEntryRepository repository;
+    private final GraphWriteLock graphWriteLock;
 
     /**
      * Enqueues a concept upsert: remove {@code statementsToRemove}, add {@code statementsToAdd}.
-     * Covers create (empty remove set) and edit/rename (the editor's exact change sets). The
+     * Covers create (empty remove set) and edit (the editor's exact change sets). The
      * triples are serialized to N-Triples so the relay applies precisely these and nothing else —
      * NOT a whole-graph replace.
      */
     public OutboxEntry enqueueUpsert(String graphName, String aggregateIri,
                                      Set<Statement> statementsToRemove, Set<Statement> statementsToAdd) {
+        enterGraph(graphName);
         OutboxEntry entry = newEntry(graphName, aggregateIri, OutboxOperation.UPSERT_CONCEPT);
         entry.setDeleteTriples(OutboxTriples.toNTriples(statementsToRemove));
         entry.setInsertTriples(OutboxTriples.toNTriples(statementsToAdd));
@@ -58,6 +60,7 @@ public class OutboxWriter {
      * Enqueues deletion of a set of concept IRIs (and their related triples) from a graph.
      */
     public void enqueueDeleteConcepts(String graphName, String aggregateIri, List<String> conceptIris) {
+        enterGraph(graphName);
         OutboxEntry entry = newEntry(graphName, aggregateIri, OutboxOperation.DELETE_CONCEPTS);
         entry.setTargetIris(writeIriListJson(conceptIris));
         persist(entry);
@@ -67,7 +70,14 @@ public class OutboxWriter {
      * Enqueues deletion of an entire named graph (aggregate = the graph itself; no payload).
      */
     public void enqueueDeleteGraph(String graphName) {
+        enterGraph(graphName);
         persist(newEntry(graphName, graphName, OutboxOperation.DELETE_GRAPH));
+    }
+
+    /** Keeps a vocabulary edit from running beside this write. */
+    private void enterGraph(String graphName) {
+        requireTransaction();
+        graphWriteLock.enterUntilCompletion(graphName);
     }
 
     private OutboxEntry newEntry(String graphName, String aggregateIri, OutboxOperation operation) {
@@ -82,16 +92,20 @@ public class OutboxWriter {
     }
 
     private OutboxEntry persist(OutboxEntry entry) {
+        requireTransaction();
+        OutboxEntry saved = repository.save(entry);
+        log.debug("Outbox enqueued: op={} aggregate={} graph={} seq={}",
+                saved.getOperation(), saved.getAggregateIri(), saved.getGraphName(), saved.getSeq());
+        return saved;
+    }
+
+    private static void requireTransaction() {
         // Enforce the atomicity invariant: this MUST run inside the caller's transaction so the row
         // commits with the metadata change. With no active tx, repository.save() would auto-commit
         // the row independently — a silent atomicity hole. Fail loudly instead.
         Assert.state(TransactionSynchronizationManager.isActualTransactionActive(),
                 "OutboxWriter must be called within an active transaction (the caller's business "
                         + "tx) so the outbox row commits atomically with the metadata change.");
-        OutboxEntry saved = repository.save(entry);
-        log.debug("Outbox enqueued: op={} aggregate={} graph={} seq={}",
-                saved.getOperation(), saved.getAggregateIri(), saved.getGraphName(), saved.getSeq());
-        return saved;
     }
 
     private String writeIriListJson(List<String> conceptIris) {

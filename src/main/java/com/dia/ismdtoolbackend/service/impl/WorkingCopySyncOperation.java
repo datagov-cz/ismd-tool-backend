@@ -23,8 +23,11 @@ import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.StmtIterator;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.LinkedHashSet;
@@ -32,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.NEVEREJNY_UDAJ;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.OFN_NAMESPACE_LEGAL;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.USTANOVENI_NEVEREJNOST;
@@ -120,12 +124,8 @@ class WorkingCopySyncOperation {
             throw new OntologyValidationException(
                     "Pojem byl mezitím upraven. Načtěte jej znovu a synchronizaci zopakujte.");
         }
-        // false: a name/identifier sync relocates the IRI too, but sync owns the sever decision below —
-        // accepting ALL deviating fields must leave the concept a faithful, still-tracked working copy.
-        editOperation.editConcept(conceptId, plan.editModel(), false, plan.nkd());
+        editOperation.editConcept(conceptId, plan.editModel(), plan.nkd());
 
-        // Re-read after the edit: editConcept may have relocated the IRI (a name/identifier sync renames),
-        // and this must flip the flag on the post-edit row, in the same transaction as the RDF delta.
         if (plan.sever()) {
             ConceptMetadataEntity postEdit = accessGuard.fetchAndValidateMetadata(conceptId);
             postEdit.setIsPublished(false);
@@ -223,7 +223,24 @@ class WorkingCopySyncOperation {
 
         carryCurrentDataClassification(editModel, metadata);
         accepted.forEach(key -> syncFields.apply(key, editModel, nkd));
+        if (accepted.contains(WorkingCopySyncFields.NAME_KEY)) {
+            clearNamesTheTwinLacks(editModel, metadata);
+        }
         return editModel;
+    }
+
+    /** An edit merges names by language: without this, a language only the local copy has would keep deviating. */
+    private void clearNamesTheTwinLacks(ConceptEditModel editModel, ConceptMetadataEntity metadata) {
+        Map<String, String> names = editModel.getNameModel().getName();
+        if (names == null || names.get(DEFAULT_LANG) == null || names.get(DEFAULT_LANG).isBlank()) {
+            return;   // a concept keeps a Czech name
+        }
+        Map<String, String> complete = new HashMap<>(names);
+        jenaTDB2Repository.fetchGraph(metadata.getGraphName()).getResource(metadata.getConceptIri())
+                .listProperties(SKOS.prefLabel)
+                .forEachRemaining(label -> complete.putIfAbsent(
+                        label.getLanguage().isEmpty() ? DEFAULT_LANG : label.getLanguage(), ""));
+        editModel.getNameModel().setName(complete);
     }
 
     ConceptEditModel newEditModelFor(ConceptType conceptType) {

@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
-import com.dia.ismdtoolbackend.models.NameModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -36,7 +35,7 @@ class ConceptEditorChangeSetTest extends ConceptEditorTestBase {
                 .isTrue();
     }
 
-    // Field-only edit (no rename): the delta must reproduce the mutation and touch only changed triples.
+    // Field-only edit : the delta must reproduce the mutation and touch only changed triples.
     @Test
     void changeSets_ReproduceEdit_OnFieldOnlyEdit() {
         String conceptIri = DEFAULT_NS + "class-1";
@@ -49,9 +48,8 @@ class ConceptEditorChangeSetTest extends ConceptEditorTestBase {
 
         classConceptEditModel.setDefinitionModel(createDefinitionModel("cs", "New definition"));
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, classConceptEditModel, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, classConceptEditModel, model);
 
-        assertThat(result.iriChanged).isFalse();
         assertThat(result.statementsToRemove.isEmpty() && result.statementsToAdd.isEmpty())
                 .as("A real field change must produce a non-empty delta")
                 .isFalse();
@@ -59,39 +57,36 @@ class ConceptEditorChangeSetTest extends ConceptEditorTestBase {
         assertDeltaReproducesEdit(preEdit, model, result);
     }
 
-    // Rename: the delta is concept-PAIR-scoped — it must also relocate an INCOMING edge from another
-    // concept (rdfs:domain → old IRI) onto the new IRI. This is the case the outbox op must carry as
-    // exact serialized triples, never a `<iri> ?p ?o` wildcard.
+    // The IRI is permanent: a name edit replaces the label and touches no link, whatever the identifier says.
     @Test
-    void changeSets_ReproduceEdit_OnRename_IncludingIncomingEdges() {
-        String oldIri = "https://slovnik.gov.cz/pojem/old-class";
-        Resource existing = model.createResource(oldIri);
+    void changeSets_OfANameEdit_HoldOnlyTheLabel() {
+        String iri = "https://slovnik.gov.cz/pojem/old-class";
+        Resource existing = model.createResource(iri);
         existing.addProperty(SKOS.prefLabel, model.createLiteral("Old name", "cs"));
         existing.addProperty(RDF.type, OWL2.Class);
-
-        // An incoming edge: another concept points at the one being renamed.
-        Resource other = model.createResource("https://slovnik.gov.cz/pojem/other");
-        other.addProperty(RDFS.domain, existing);
-
+        model.createResource("https://slovnik.gov.cz/pojem/other").addProperty(RDFS.domain, existing);
         Model preEdit = ModelFactory.createDefaultModel().add(model);
+        classConceptEditModel.setNameModel(createNameModel("cs", "New name"));
+        classConceptEditModel.setIdentifier("https://slovnik.gov.cz/pojem/new-class");
+        classConceptEditModel.setNamespace("https://example.org/");
 
-        NameModel newName = createNameModel("cs", "New name");
-        classConceptEditModel.setNameModel(newName);
-        classConceptEditModel.setIdentifier("ID-1");
+        ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model);
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
-
-        assertThat(result.iriChanged).isTrue();
-        // The incoming edge's relocation must be captured in the delta (it's an add onto the new IRI
-        // and a remove of the old-IRI-targeting triple), proving the delta covers incoming edges.
-        Resource renamed = model.getResource(result.newConceptIRI);
-        boolean addsIncomingRelocation = result.statementsToAdd.stream()
-                .anyMatch(s -> s.getPredicate().equals(RDFS.domain) && renamed.equals(s.getObject()));
-        assertThat(addsIncomingRelocation)
-                .as("Rename delta must relocate the incoming rdfs:domain edge onto the new IRI")
-                .isTrue();
-
+        assertThat(result.statementsToRemove).containsExactly(
+                model.createStatement(existing, SKOS.prefLabel, model.createLiteral("Old name", "cs")));
+        assertThat(result.statementsToAdd).containsExactly(
+                model.createStatement(existing, SKOS.prefLabel, model.createLiteral("New name", "cs")));
         assertDeltaReproducesEdit(preEdit, model, result);
+    }
+
+    @Test
+    void theResultNameIsTheCzechOneOfTheMergedLabels() {
+        Resource existing = model.createResource("https://slovnik.gov.cz/pojem/osoba");
+        existing.addProperty(RDF.type, OWL2.Class);
+        existing.addProperty(SKOS.prefLabel, model.createLiteral("Osoba", "cs"));
+        classConceptEditModel.setNameModel(createNameModel("en", "Person"));
+
+        assertThat(conceptEditor.editConcept(existing.getURI(), classConceptEditModel, model).name).isEqualTo("Osoba");
     }
 
     // No-op edit (nothing changes): delta is empty and reproduces (trivially) the unchanged graph.
@@ -104,9 +99,8 @@ class ConceptEditorChangeSetTest extends ConceptEditorTestBase {
 
         Model preEdit = ModelFactory.createDefaultModel().add(model);
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, classConceptEditModel, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, classConceptEditModel, model);
 
-        assertThat(result.iriChanged).isFalse();
         assertThat(result.statementsToRemove).isEmpty();
         assertThat(result.statementsToAdd).isEmpty();
         assertThat(result.changesCount).isEqualTo(0);

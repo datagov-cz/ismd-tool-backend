@@ -8,9 +8,8 @@ public enum OutboxOperation {
 
     /**
      * Concept-scoped delta: remove {@code delete_triples}, add {@code insert_triples}, applied as
-     * one {@code DELETE DATA; INSERT DATA} request. Covers create (empty delete set) and edit
-     * (incl. rename, whose sets relocate the old IRI's outgoing AND incoming edges onto the new
-     * IRI). Deliberately NOT a whole-graph PUT — that would lost-update concurrent edits to other
+     * one {@code DELETE DATA; INSERT DATA} request. Covers create (empty delete set) and edit.
+     * Deliberately NOT a whole-graph PUT — that would lost-update concurrent edits to other
      * concepts in the same graph under an async relay.
      */
     UPSERT_CONCEPT,

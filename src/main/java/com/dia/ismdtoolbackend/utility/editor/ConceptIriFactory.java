@@ -1,51 +1,12 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
 import com.dia.ismdtoolbackend.utility.DataTypeConverter;
-import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 
-/**
- * Owns all IRI / namespace generation for the concept editor.
- *
- * <p>Deliberately a plain class (NOT a Spring {@code @Component}) holding its own
- * {@link URIGenerator}. {@link ConceptEditor} instantiates it as a {@code new}
- * field exactly as it previously held {@code new URIGenerator()}. Making this an
- * injected bean would cause Mockito's {@code @InjectMocks ConceptEditor} in the
- * test base to inject a mock here, replacing the real URI generation and breaking
- * the URI-generation assertions.
- *
- * <p>The effective namespace is per-edit mutable state set once at the start of
- * each {@code editConcept}, mirroring the previous behavior.
- */
+/** IRIs of the code-list values the concept editor writes. */
 class ConceptIriFactory {
-
-    private final URIGenerator uriGenerator = new URIGenerator();
-
-    /**
-     * Resolves and sets the effective namespace for the current edit. Falls back
-     * to {@link com.dia.ismdtoolbackend.constants.VocabularyConstants#DEFAULT_NS} when the supplied
-     * namespace is blank or not a valid IRI.
-     */
-    void useEffectiveNamespace(String namespace) {
-        uriGenerator.setEffectiveNamespace(determineEffectiveNamespace(namespace));
-    }
-
-    String getEffectiveNamespace() {
-        return uriGenerator.getEffectiveNamespace();
-    }
-
-    String generateConceptURI(String name, String identifier) {
-        return uriGenerator.generateConceptURI(name, identifier);
-    }
-
-    private String determineEffectiveNamespace(String namespace) {
-        if (namespace != null && !namespace.trim().isEmpty() && UtilityMethods.isValidIRI(namespace)) {
-            return UtilityMethods.ensureNamespaceEndsWithDelimiter(namespace);
-        }
-        return DEFAULT_NS;
-    }
 
     /**
      * Maps a governance code-list value to its canonical číselník položka IRI.

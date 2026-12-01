@@ -171,42 +171,29 @@ class ConceptOutboxFlowIntegrationTest extends OutboxFlowTestBase {
     }
 
     @Test
-    void createThenRename_throughRealService_ordersCorrectly_noLostConcept() {
-        // CREATE: the synchronous after-commit nudge drains, so the concept lands in TDB2.
+    void createThenNameEdit_keepsTheIriAndOneAggregate() {
         service.createConcept(classModel("Alpha"), USER);
         ConceptMetadataEntity row = conceptMetadataRepository.findAll().get(0);
-        Long id = row.getId();
-        String oldIri = row.getConceptIri();
-        Model afterCreate = tdb2.dataset().getNamedModel(GRAPH);
-        assertThat(afterCreate.containsResource(afterCreate.getResource(oldIri)))
-                .as("create's nudge drained the concept into TDB2").isTrue();
-
-        // RENAME: rename to a new IRI. The outbox row keys on the PRE-EDIT (old) IRI — same
-        // aggregate as the create — so ordering holds and the rename relocates old→new in TDB2.
-        com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel rename =
+        String iri = row.getConceptIri();
+        com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel edit =
                 new com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel();
-        rename.setConceptType("třída");
-        NameModel nm = new NameModel();
-        Map<String, String> names = new HashMap<>();
-        names.put("cs", "Beta");
-        nm.setName(names);
-        rename.setNameModel(nm);
+        edit.setConceptType("třída");
+        NameModel name = new NameModel();
+        name.setName(Map.of("cs", "Beta"));
+        edit.setNameModel(name);
 
-        service.editConcept(id, rename);
+        service.editConcept(row.getId(), edit);
 
-        String newIri = conceptMetadataRepository.findById(id).orElseThrow().getConceptIri();
-        assertThat(newIri).as("rename changed the IRI").isNotEqualTo(oldIri);
-
+        ConceptMetadataEntity edited = conceptMetadataRepository.findById(row.getId()).orElseThrow();
+        assertThat(edited.getConceptIri()).isEqualTo(iri);
+        assertThat(edited.getSlug()).isEqualTo(row.getSlug());
+        assertThat(edited.getConceptName()).isEqualTo("Beta");
         Model g = tdb2.dataset().getNamedModel(GRAPH);
-        assertThat(g.containsResource(g.getResource(newIri))).as("new IRI present in TDB2").isTrue();
-        assertThat(g.listStatements(g.getResource(oldIri), null, (RDFNode) null).hasNext())
-                .as("old IRI fully relocated, not left behind").isFalse();
-        assertThat(g.size()).as("concept survived the rename").isGreaterThan(0);
-
-        // Both outbox rows applied (DONE) and keyed on the SAME aggregate (the old IRI) — the #4 fix.
+        assertThat(g.listObjectsOfProperty(g.getResource(iri), org.apache.jena.vocabulary.SKOS.prefLabel).toList())
+                .containsExactly(g.createLiteral("Beta", "cs"));
         assertThat(outboxRows()).containsExactly(
-                tuple(OutboxOperation.UPSERT_CONCEPT, oldIri, OutboxStatus.DONE),
-                tuple(OutboxOperation.UPSERT_CONCEPT, oldIri, OutboxStatus.DONE));
+                tuple(OutboxOperation.UPSERT_CONCEPT, iri, OutboxStatus.DONE),
+                tuple(OutboxOperation.UPSERT_CONCEPT, iri, OutboxStatus.DONE));
     }
 
     /** Every outbox row as (operation, aggregate, status), in enqueue order. */

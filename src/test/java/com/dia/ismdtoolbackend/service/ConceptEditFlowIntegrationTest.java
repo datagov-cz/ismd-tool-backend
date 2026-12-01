@@ -153,7 +153,7 @@ class ConceptEditFlowIntegrationTest {
     }
 
     @Test
-    void nameChangeEdit_renamesIriEndToEnd() {
+    void nameChangeEdit_keepsTheIriEndToEnd() {
         ClassConceptEditModel m = editModel();
         NameModel newName = new NameModel();
         newName.setName(Map.of("cs", "Nový název"));
@@ -162,30 +162,16 @@ class ConceptEditFlowIntegrationTest {
 
         conceptService.editConcept(CONCEPT_ID, m);
 
-        // the row is keyed on the pre-edit IRI
         ArgumentCaptor<Set<Statement>> removed = statements();
         ArgumentCaptor<Set<Statement>> added = statements();
         verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), removed.capture(), added.capture());
-
-        // the old IRI no longer carries the prefLabel (it moved to the new IRI)
-        assertThat(removed.getValue().stream().anyMatch(st ->
-                        st.getSubject().isURIResource() && CONCEPT_IRI.equals(st.getSubject().getURI())
-                                && SKOS.prefLabel.equals(st.getPredicate())))
-                .as("after rename, the old IRI's prefLabel must be removed")
-                .isTrue();
-        assertThat(added.getValue().stream().noneMatch(st ->
-                        st.getSubject().isURIResource() && CONCEPT_IRI.equals(st.getSubject().getURI())))
-                .as("after rename, nothing may be re-added under the old IRI")
-                .isTrue();
-        // The metadata row and the RDF agree on the IRI derived from the new name.
+        assertThat(removed.getValue()).extracting(st -> st.getSubject().getURI(), Statement::getPredicate)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(CONCEPT_IRI, SKOS.prefLabel));
+        assertThat(added.getValue()).extracting(st -> st.getSubject().getURI(), st -> st.getObject().asLiteral().getString())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(CONCEPT_IRI, "Nový název"));
         ArgumentCaptor<ConceptMetadataEntity> saved = ArgumentCaptor.forClass(ConceptMetadataEntity.class);
         verify(conceptMetadataRepository).save(saved.capture());
-        String newIri = saved.getValue().getConceptIri();
-        assertThat(newIri).as(newIri).endsWith("/nový-název");
-        Model addedModel = ModelFactory.createDefaultModel().add(List.copyOf(added.getValue()));
-        assertThat(addedModel.contains(addedModel.createResource(newIri),
-                        SKOS.prefLabel, addedModel.createLiteral("Nový název", "cs")))
-                .as("the new name must be added under the new IRI")
-                .isTrue();
+        assertThat(saved.getValue().getConceptIri()).isEqualTo(CONCEPT_IRI);
+        assertThat(saved.getValue().getConceptName()).isEqualTo("Nový název");
     }
 }

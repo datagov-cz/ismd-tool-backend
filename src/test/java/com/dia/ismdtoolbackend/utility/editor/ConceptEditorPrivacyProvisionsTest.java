@@ -50,7 +50,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
         propertyConceptEditModel.setPrivacyProvisions(List.of(VALID_ELI));
         propertyConceptEditModel.setIsPublic(Boolean.FALSE);
 
-        conceptEditor.editConcept(iri, propertyConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, propertyConceptEditModel, model);
 
         Resource updated = model.getResource(iri);
         assertThat(updated.hasProperty(provisionProp(), model.createResource(VALID_ELI)))
@@ -66,7 +66,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
         relationshipConceptEditModel.setPrivacyProvisions(List.of(VALID_ELI));
         relationshipConceptEditModel.setIsPublic(Boolean.FALSE);
 
-        conceptEditor.editConcept(iri, relationshipConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, relationshipConceptEditModel, model);
 
         Resource updated = model.getResource(iri);
         assertThat(updated.hasProperty(provisionProp(), model.createResource(VALID_ELI)))
@@ -84,7 +84,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
 
         ConceptValidationException ex = assertThatExceptionOfType(ConceptValidationException.class)
                 .isThrownBy(() ->
-                conceptEditor.editConcept(iri, propertyConceptEditModel, model, null))
+                conceptEditor.editConcept(iri, propertyConceptEditModel, model))
                 .actual();
         assertThat(ex).as(ex.getMessage()).hasMessageContaining("privacyProvisions");
         assertThat(model.size()).as("rejected edit must not mutate the model").isEqualTo(sizeBefore);
@@ -100,7 +100,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
 
         ConceptValidationException ex = assertThatExceptionOfType(ConceptValidationException.class)
                 .isThrownBy(() ->
-                conceptEditor.editConcept(iri, relationshipConceptEditModel, model, null))
+                conceptEditor.editConcept(iri, relationshipConceptEditModel, model))
                 .actual();
         assertThat(ex).as(ex.getMessage()).hasMessageContaining("privacyProvisions");
         assertThat(model.size()).as("rejected edit must not mutate the model").isEqualTo(sizeBefore);
@@ -116,7 +116,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
     private void editProvisions(String iri, List<String> provisions) {
         propertyConceptEditModel.setPrivacyProvisions(provisions);
         propertyConceptEditModel.setIsPublic(Boolean.FALSE);
-        lastResult = conceptEditor.editConcept(iri, propertyConceptEditModel, model, null);
+        lastResult = conceptEditor.editConcept(iri, propertyConceptEditModel, model);
     }
 
     private ConceptEditor.EditResult lastResult;
@@ -214,7 +214,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
         concept.addProperty(provisionProp(), model.createResource(OTHER_ELI));
         propertyConceptEditModel.setIsPublic(Boolean.TRUE);
 
-        conceptEditor.editConcept(iri, propertyConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, propertyConceptEditModel, model);
 
         Resource updated = model.getResource(iri);
         assertThat(updated.hasProperty(provisionProp())).isFalse();
@@ -228,7 +228,7 @@ class ConceptEditorPrivacyProvisionsTest extends ConceptEditorTestBase {
         concept.addProperty(type, model.getResource(OFN_NAMESPACE_LEGAL + VEREJNY_UDAJ));
         propertyConceptEditModel.setIsPublic(Boolean.TRUE);
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(iri, propertyConceptEditModel, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(iri, propertyConceptEditModel, model);
 
         assertThat(result.statementsToRemove).isEmpty();
         assertThat(result.statementsToAdd).isEmpty();

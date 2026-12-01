@@ -138,7 +138,7 @@ Vázáno na **diagram**, s `ontology_metadata_id` ponechaným vedle. Každé pl�
 
 **`diagram_edges`** — `edge_key` (id projektované hrany, ke které tento řádek patří: IRI pojmu VZTAH, nebo složené `edge|KIND|source|target` u hierarchického odkazu) a `segments_json`, unikátní na `(diagram_id, edge_key)`. **Členství plus zlomové body** — žádné konce, žádný druh, žádný obsah. Řádek, jehož hrana se už neprojektuje, při čtení nenajde protějšek a příští Uložit ho smaže; nic nemusí dohledávat sirotky.
 
-Obsahový model overlaye (`DiagramPendingEdit`) je **čistě strukturální**: `domain`, `range`, `broaderConcept` (`subClassOf`, TRIDA), `exactMatch`, marker `convertToHierarchy` pro op 6 a `baseUpdatedAt` (otisk pro detekci zastaralého základu, razítkuje server, na zápisu se nikdy nepřijímá). Záměrně vynechává **editaci názvu/labelu** — změna názvu přejmenuje IRI pojmu (přesune všechny jeho triples), což by osiřelo IRI odkaz uzlu diagramu. Editace labelu zůstává v běžném editoru pojmů, mimo diagram.
+Obsahový model overlaye (`DiagramPendingEdit`) je **čistě strukturální**: `domain`, `range`, `broaderConcept` (`subClassOf`, TRIDA), `exactMatch`, marker `convertToHierarchy` pro op 6 a `baseUpdatedAt` (otisk pro detekci zastaralého základu, razítkuje server, na zápisu se nikdy nepřijímá). Záměrně vynechává **editaci názvu/labelu**. Editace labelu zůstává v běžném editoru pojmů, mimo diagram.
 
 ## Rekonciliace při Uložit
 

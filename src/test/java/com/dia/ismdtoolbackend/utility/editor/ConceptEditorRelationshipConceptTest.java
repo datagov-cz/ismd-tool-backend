@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
-import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
 import org.apache.jena.vocabulary.RDFS;
 import org.junit.jupiter.api.Test;
@@ -40,10 +39,8 @@ class ConceptEditorRelationshipConceptTest extends ConceptEditorTestBase {
         relationshipConceptEditModel.setAcquisitionMethod("jiných agend");
         relationshipConceptEditModel.setSharingMethod(List.of("poskytované na žádost"));
 
-        ConceptEditor.EditResult result =
-                conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model, null);
+        conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model);
 
-        assertThat(result.iriChanged).isFalse();
         assertThat(model.isIsomorphicWith(Ttl.parse("""
                 <%s> a owl:ObjectProperty ; skos:prefLabel "Vztah"@cs ;
                     rdfs:domain <https://example.com/new-domain> ;
@@ -58,26 +55,12 @@ class ConceptEditorRelationshipConceptTest extends ConceptEditorTestBase {
     }
 
     @Test
-    void renameCarriesDomainAndRangeToTheNewIri() {
-        seedRelationship("; rdfs:domain <https://example.com/domain> ; rdfs:range <https://example.com/range>");
-        relationshipConceptEditModel.setNameModel(Texts.name("cs", "Nový vztah"));
-
-        ConceptEditor.EditResult result =
-                conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model, null);
-
-        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nový-vztah");
-        assertThat(iris(model, result.newConceptIRI, RDFS.domain)).containsExactly("https://example.com/domain");
-        assertThat(iris(model, result.newConceptIRI, RDFS.range)).containsExactly("https://example.com/range");
-        assertThat(model.containsResource(model.getResource(CONCEPT))).isFalse();
-    }
-
-    @Test
     void blankDomainAndRangeClearThem() {
         seedRelationship("; rdfs:domain <https://example.com/domain> ; rdfs:range <https://example.com/range>");
         relationshipConceptEditModel.setDomain("");
         relationshipConceptEditModel.setRange("  ");
 
-        conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model, null);
+        conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model);
 
         assertThat(model.getResource(CONCEPT).hasProperty(RDFS.domain)).isFalse();
         assertThat(model.getResource(CONCEPT).hasProperty(RDFS.range)).isFalse();
@@ -89,7 +72,7 @@ class ConceptEditorRelationshipConceptTest extends ConceptEditorTestBase {
         relationshipConceptEditModel.setRange("Adresa");
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model, null))
+                        () -> conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model))
                 .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
                 .hasMessageContaining("range='Adresa'");
         assertThat(iris(model, CONCEPT, RDFS.range)).isEmpty();
@@ -101,7 +84,7 @@ class ConceptEditorRelationshipConceptTest extends ConceptEditorTestBase {
         relationshipConceptEditModel.setSuperRelation(List.of("Nadřazený vztah", " "));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model, null))
+                        () -> conceptEditor.editConcept(CONCEPT, relationshipConceptEditModel, model))
                 .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
                 .hasMessageContaining("superRelation='Nadřazený vztah'");
         assertThat(iris(model, CONCEPT, RDFS.subPropertyOf)).containsExactly("https://example.com/old-super");

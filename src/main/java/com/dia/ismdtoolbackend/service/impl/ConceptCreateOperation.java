@@ -174,11 +174,12 @@ class ConceptCreateOperation {
      * referenced NKD concept never triggers a collision.
      */
     void rejectIfConceptIriTaken(String conceptUri, String graphName) {
-        if (conceptMetadataRepository.findByConceptIri(conceptUri).isPresent()) {
+        conceptMetadataRepository.findByConceptIri(conceptUri).ifPresent(holder -> {
             log.info("Rejecting concept creation, IRI already exists: {}", conceptUri);
-            throw new ConceptValidationException(
-                    "Pojem se stejným názvem již v ontologii existuje: " + conceptUri);
-        }
+            // The holder may have another name now: an IRI does not follow a name edit.
+            throw new ConceptValidationException("IRI " + conceptUri + " již používá pojem „"
+                    + holder.getConceptName() + "“. Zvolte jiný název.");
+        });
         if (jenaTDB2Repository.conceptFoundInGraph(conceptUri, graphName)) {
             log.info("Rejecting concept creation, graph {} already holds triples of {}", graphName, conceptUri);
             throw new ConceptValidationException("Slovník již obsahuje data pojmu " + conceptUri
@@ -198,7 +199,7 @@ class ConceptCreateOperation {
                 // A concurrent create took the IRI or slug between rejectIfConceptIriTaken and this insert.
                 log.info("Rejecting concept creation, IRI or slug taken concurrently: {}", conceptUri);
                 throw new ConceptValidationException(
-                        "Pojem se stejným názvem již v ontologii existuje: " + conceptUri);
+                        "IRI " + conceptUri + " již používá jiný pojem. Zvolte jiný název.");
             }
             log.error("Failed to save concept metadata for {}", conceptUri, e);
             throw new OntologyProcessingException("Nepodařilo se uložit metadata pojmu.", e);

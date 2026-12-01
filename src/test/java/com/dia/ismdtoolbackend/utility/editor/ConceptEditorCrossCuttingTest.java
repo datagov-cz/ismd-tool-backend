@@ -12,10 +12,10 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 
-/** Edit behavior shared by every concept type: IRI stability and null-means-unchanged. */
+/** Edit behavior shared by every concept type: type change and null-means-unchanged. */
 class ConceptEditorCrossCuttingTest extends ConceptEditorTestBase {
     @Test
-    void editConcept_ShouldNotChangeIRI_WhenNameStaysTheSame() {
+    void editConcept_ShouldChangeType_WhenNameStaysTheSame() {
         String conceptIri = DEFAULT_NS + "class-d1";
         Resource existing = model.createResource(conceptIri);
         existing.addProperty(SKOS.prefLabel, model.createLiteral("Same name", "cs"));
@@ -26,11 +26,7 @@ class ConceptEditorCrossCuttingTest extends ConceptEditorTestBase {
         classConceptEditModel.setNameModel(sameName);
         classConceptEditModel.setType("subjekt");
 
-        ConceptEditor.EditResult result =
-                conceptEditor.editConcept(conceptIri, classConceptEditModel, model, null);
-
-        assertThat(result.iriChanged).isFalse();
-        assertThat(result.newConceptIRI).isEqualTo(conceptIri);
+        conceptEditor.editConcept(conceptIri, classConceptEditModel, model);
 
         Resource updated = model.getResource(conceptIri);
         Resource tspType = model.getResource(OfnIris.TYP_SUBJEKTU_PRAVA);
@@ -38,25 +34,7 @@ class ConceptEditorCrossCuttingTest extends ConceptEditorTestBase {
         assertThat(updated.hasProperty(RDF.type, tspType)).isTrue();
         assertThat(updated.hasProperty(RDF.type, topType)).isFalse();
     }
-    @Test
-    void editConcept_ShouldUseIdentifier_WhenIdentifierIsNonNull() {
-        String oldIri = DEFAULT_NS + "class-d1b";
-        Resource existing = model.createResource(oldIri);
-        existing.addProperty(SKOS.prefLabel, model.createLiteral("Old name", "cs"));
-        existing.addProperty(RDF.type, OWL2.Class);
 
-        NameModel newName = createNameModel("cs", "New name d1b");
-        classConceptEditModel.setNameModel(newName);
-        classConceptEditModel.setIdentifier("CUSTOM-ID-123");
-
-        String expectedIri = DEFAULT_NS + "pojem/custom-id-123";
-
-        ConceptEditor.EditResult result =
-                conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
-
-        assertThat(result.iriChanged).isTrue();
-        assertThat(result.newConceptIRI).isEqualTo(expectedIri);
-    }
     @Test
     void editConcept_ShouldNotRemoveExistingData_WhenEditFieldsAreNull() {
         String conceptIri = DEFAULT_NS + "class-d2";
@@ -79,9 +57,8 @@ class ConceptEditorCrossCuttingTest extends ConceptEditorTestBase {
         long originalStatementCount = model.size();
 
         ConceptEditor.EditResult result =
-                conceptEditor.editConcept(conceptIri, classConceptEditModel, model, null);
+                conceptEditor.editConcept(conceptIri, classConceptEditModel, model);
 
-        assertThat(result.iriChanged).isFalse();
         assertThat(result.changesCount).isEqualTo(0);
 
         Resource updated = model.getResource(conceptIri);

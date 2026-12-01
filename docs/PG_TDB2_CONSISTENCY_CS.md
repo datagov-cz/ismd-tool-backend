@@ -50,7 +50,7 @@ auditní stopa a po `outbox.done-retention` se automaticky promažou.
 Outbox je pro pokrytá místa zápisu jedinou cestou — neexistuje žádný vypínač ani návrat k přímému
 zápisu.
 
-**Pokrytá místa zápisu (4):** vytvoření pojmu, editace pojmu (vč. přejmenování), smazání pojmu,
+**Pokrytá místa zápisu (4):** vytvoření pojmu, editace pojmu, smazání pojmu,
 smazání slovníku. **Nepokryto:** **upload** slovníku (stále přímý zápis — tuto cestu jistí
 rekonciliátor a existující **best effort** revert).
 
@@ -252,12 +252,22 @@ Klíčové vlastnosti očekávaného stavu:
   dřívější neaplikovaný řádek téhož agregátu. Na cestě zápisu přes outbox je řádek pojmu zamčen
   (`findWithLockById`, `PESSIMISTIC_WRITE`), takže dvě souběžné editace téhož pojmu nemohou zařadit
   prohozené řádky.
-- **Přejmenování klíčuje na IRI před editací.** Outbox řádek editace používá IRI pojmu *před* editací,
-  takže vytvoření-a-přejmenování sdílejí jeden agregát a řadí se správně.
+- **IRI se nikdy nemění.** Úprava názvu mění jen popisky, takže vytvoření a každá pozdější editace sdílejí
+  jeden agregát a řadí se správně.
 - **Idempotentní aplikace.** Aplikace řádku je smazání + vložení omezené na pojem, takže opakovaná
   aplikace je bezpečná.
 - **Atomické selhání.** Vadná data (např. poškozené N-Triples) označí jako FAILED **jen ten řádek** —
   neodvolá stavy DONE dřívějších řádků ani tiše nezasekne frontu.
+
+### Úprava slovníku
+
+Úprava slovníku přečte celý graf a přímo jej nahradí. Od outboxu ji oddělují dvě kontroly, obě odpovídají
+`409 ONTOLOGY_CREATION_CONFLICT`:
+
+- **Neaplikovaný záznam outboxu pro graf** (čekající, nebo `FAILED`, dokud jej správce nezopakuje): úprava se odmítne.
+  Zápis aplikovaný mezi přečtením a nahrazením by se ztratil.
+- **`GraphWriteLock`**: `OutboxWriter` do něj vstupuje při každém zápisu pojmu a smazání grafu, úprava slovníku si jej
+  bere výhradně. Kdo přijde druhý, je odmítnut. Zámek platí v rámci instance, stejně jako `VocabularyLock`.
 
 ## Detekční model rekonciliátoru
 

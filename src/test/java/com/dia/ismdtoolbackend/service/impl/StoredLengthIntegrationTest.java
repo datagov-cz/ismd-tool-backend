@@ -144,11 +144,11 @@ class StoredLengthIntegrationTest extends OutboxFlowTestBase {
     }
 
     @Test
-    void conceptRename() {
+    void conceptNameEdit() {
         Long id = conceptService.createConcept(clazz("Auto"), USER).getId();
         ClassConceptEditModel edit = new ClassConceptEditModel();
         edit.setConceptType("třída");
-        edit.setNameModel(name(LONG_NAME));
+        edit.setNameModel(name("a".repeat(256)));
 
         assertThatThrownBy(() -> conceptService.editConcept(id, edit))
                 .isInstanceOf(ConceptValidationException.class).hasMessageContaining(TOO_LONG);
@@ -170,18 +170,14 @@ class StoredLengthIntegrationTest extends OutboxFlowTestBase {
                 .isInstanceOf(ConceptValidationException.class).hasMessageContaining(TOO_LONG);
     }
 
-    /** The new vocabulary IRI fits, one of its concepts' new IRIs doesn't: nothing may be written or deleted. */
+    /** A vocabulary's name is no part of any IRI after its creation, so a long one is stored. */
     @Test
-    void vocabularyRenameThatOverflowsAConceptIriKeepsTheGraph() {
+    void aLongVocabularyNameMovesNoIri() {
         conceptService.createConcept(clazz("c".repeat(60)), USER);
-        long stored = tdb2.fetchGraph(graph).size();
-        assertThat(stored).isPositive();
         OntologyEditModel edit = new OntologyEditModel();
         edit.setNameModel(name("d".repeat(200)));
 
-        assertThatThrownBy(() -> ontologyService.editOntology(ontologyId, edit))
-                .isInstanceOf(OntologyValidationException.class).hasMessageContaining(TOO_LONG);
-        assertThat(ontologies.findById(ontologyId).orElseThrow().getGraphName()).isEqualTo(graph);
-        assertThat(tdb2.fetchGraph(graph).size()).isEqualTo(stored);
+        assertThat(ontologyService.editOntology(ontologyId, edit).getGraphName()).isEqualTo(graph);
+        assertThat(concepts.findByGraphName(graph)).hasSize(1);
     }
 }

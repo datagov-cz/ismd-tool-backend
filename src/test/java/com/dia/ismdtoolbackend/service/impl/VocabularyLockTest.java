@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -41,38 +42,26 @@ class VocabularyLockTest {
     void aTransactionClaimBlocksAnUploadUntilCompletion() {
         TransactionSynchronizationManager.initSynchronization();
         try {
-            lock.claimUntilCompletion(VOCABULARY, OTHER_VOCABULARY);
-            assertThatThrownBy(() -> lock.claim(OTHER_VOCABULARY))
+            lock.claimUntilCompletion(VOCABULARY);
+            assertThatThrownBy(() -> lock.claim(VOCABULARY))
                     .isInstanceOf(OntologyUploadInProgressException.class);
 
             TransactionSynchronizationManager.getSynchronizations().forEach(
                     s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
             assertThatCode(() -> lock.claim(VOCABULARY)).doesNotThrowAnyException();
-            assertThatCode(() -> lock.claim(OTHER_VOCABULARY)).doesNotThrowAnyException();
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
     }
 
     @Test
-    void aRefusedTransactionClaimKeepsNothing() {
-        lock.claim(OTHER_VOCABULARY);
+    void aTransactionClaimOfAClaimedVocabularyIsRefused() {
+        lock.claim(VOCABULARY);
         TransactionSynchronizationManager.initSynchronization();
         try {
-            assertThatThrownBy(() -> lock.claimUntilCompletion(VOCABULARY, OTHER_VOCABULARY))
+            assertThatThrownBy(() -> lock.claimUntilCompletion(VOCABULARY))
                     .isInstanceOf(OntologyCreationConflictException.class);
-            assertThatCode(() -> lock.claim(VOCABULARY)).doesNotThrowAnyException();
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    void aTransactionClaimMayNameOneSlugTwice() {
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            assertThatCode(() -> lock.claimUntilCompletion(VOCABULARY, "https://jiný.example/100"))
-                    .doesNotThrowAnyException();
+            assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }

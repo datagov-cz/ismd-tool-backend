@@ -28,7 +28,7 @@ class ConceptEditorLabelsTest extends ConceptEditorTestBase {
     }
 
     private ConceptEditor.EditResult edit() {
-        return conceptEditor.editConcept(CONCEPT, classConceptEditModel, model, null);
+        return conceptEditor.editConcept(CONCEPT, classConceptEditModel, model);
     }
 
     private void assertModelIs(String predicates) {
@@ -61,18 +61,17 @@ class ConceptEditorLabelsTest extends ConceptEditorTestBase {
         seed("; skos:prefLabel \"Class\"@en");
         classConceptEditModel.setNameModel(Texts.name(byLang("cs", "Třída", "en", " ")));
 
-        ConceptEditor.EditResult result = edit();
+        edit();
 
-        assertThat(result.iriChanged).isFalse();
         assertModelIs("");
     }
 
     @Test
-    void englishNameIsAddedWithoutARename() {
+    void englishNameIsAddedNextToTheCzechOne() {
         seed("");
         classConceptEditModel.setNameModel(Texts.name(byLang("cs", "Třída", "en", " Class ")));
 
-        assertThat(edit().iriChanged).isFalse();
+        edit();
         assertModelIs("; skos:prefLabel \"Class\"@en");
     }
 

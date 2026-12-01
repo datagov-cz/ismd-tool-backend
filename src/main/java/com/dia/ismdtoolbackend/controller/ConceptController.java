@@ -96,7 +96,7 @@ public class ConceptController {
 
     @Operation(
             summary = "Úprava pojmu",
-            description = "Umožňuje upravit existující pojem včetně jeho názvu, definice, vztahů a dalších vlastností. Vyžaduje oprávnění vlastníka slovníku nebo administrátora."
+            description = "Umožňuje upravit existující pojem včetně jeho názvu, definice, vztahů a dalších vlastností. IRI pojmu se nemění, pole identifier a namespace nemají vliv. Vyžaduje oprávnění vlastníka slovníku nebo administrátora."
     )
     @PatchMapping("/{conceptId}/edit")
     @PreAuthorize("@ontologySecurityService.canModifyConcept(#conceptId)")

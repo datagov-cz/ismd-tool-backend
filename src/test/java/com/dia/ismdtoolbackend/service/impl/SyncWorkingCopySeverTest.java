@@ -27,7 +27,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -106,8 +105,6 @@ class SyncWorkingCopySeverTest {
      * stayed invisible to the suite.
      */
     private void deviatingOn(String... fields) {
-        // "název" is not a comparable/syncable field (the IRI is derived from it), so the sever arithmetic
-        // is exercised with popis + definice instead — both are real syncable fields.
         Set<String> differing = Set.of(fields);
         OntologyDetailModel.ConceptDetailModel local = detail(
                 differing.contains("popis") ? "Místní popis" : "Popis",
@@ -150,7 +147,7 @@ class SyncWorkingCopySeverTest {
         assertThat(slug).isEqualTo(SLUG);
         InOrder inOrder = inOrder(detailReader, editOperation);
         inOrder.verify(detailReader).getConceptDetail(SLUG);
-        inOrder.verify(editOperation).editConcept(eq(CONCEPT_ID), any(), eq(false), any());
+        inOrder.verify(editOperation).editConcept(eq(CONCEPT_ID), any(), any());
         inOrder.verifyNoMoreInteractions();
     }
 
@@ -178,7 +175,7 @@ class SyncWorkingCopySeverTest {
         assertThatThrownBy(() -> service.applySync(CONCEPT_ID, plan))
                 .isInstanceOf(OntologyValidationException.class)
                 .hasMessageContaining("mezitím upraven");
-        verify(editOperation, never()).editConcept(anyLong(), any(), anyBoolean(), any());
+        verify(editOperation, never()).editConcept(anyLong(), any(), any());
     }
 
     @Test
@@ -189,7 +186,7 @@ class SyncWorkingCopySeverTest {
 
         assertThatThrownBy(() -> service.applySync(CONCEPT_ID, plan))
                 .isInstanceOf(OntologyValidationException.class);
-        verify(editOperation, never()).editConcept(anyLong(), any(), anyBoolean(), any());
+        verify(editOperation, never()).editConcept(anyLong(), any(), any());
     }
 
     /** The write reads NKD only through the plan's prefetched answers. */
@@ -202,7 +199,43 @@ class SyncWorkingCopySeverTest {
 
         sync(CONCEPT_ID, List.of("definice"));
 
-        verify(editOperation).editConcept(eq(CONCEPT_ID), any(), eq(false), eq(nkd));
+        verify(editOperation).editConcept(eq(CONCEPT_ID), any(), eq(nkd));
+    }
+
+    /** Edits merge names by language: a language the twin lacks is sent blank, so the copy ends up equal to it. */
+    @Test
+    void acceptingTheNameClearsTheLanguagesTheTwinLacks() {
+        var graph = ModelFactory.createDefaultModel();
+        graph.createResource(IRI).addProperty(org.apache.jena.vocabulary.SKOS.prefLabel, "Město", "cs")
+                .addProperty(org.apache.jena.vocabulary.SKOS.prefLabel, "Town", "en");
+        when(jenaTDB2Repository.fetchGraph(anyString())).thenReturn(graph);
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(OntologyDetailModel.ConceptDetailModel.builder()
+                .name(Map.of("cs", "Město", "en", "Town")).build());
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(
+                OntologyDetailModel.ConceptDetailModel.builder().name(Map.of("cs", "Obec")).build()));
+
+        WorkingCopySyncOperation.SyncPlan plan = service.planSync(CONCEPT_ID, List.of("název"));
+
+        assertThat(plan.editModel().getNameModel().getName()).isEqualTo(Map.of("cs", "Obec", "en", ""));
+        assertThat(plan.sever()).isFalse();
+    }
+
+    /** A twin without a Czech name must not cost the copy its own. */
+    @Test
+    void acceptingANameWithoutCzechClearsNothing() {
+        var graph = ModelFactory.createDefaultModel();
+        graph.createResource(IRI).addProperty(org.apache.jena.vocabulary.SKOS.prefLabel, "Město", "cs");
+        when(jenaTDB2Repository.fetchGraph(anyString())).thenReturn(graph);
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(OntologyDetailModel.ConceptDetailModel.builder().name(Map.of("cs", "Město")).build());
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(
+                OntologyDetailModel.ConceptDetailModel.builder().name(Map.of("en", "Town")).build()));
+
+        assertThat(service.planSync(CONCEPT_ID, List.of("název")).editModel().getNameModel().getName())
+                .isEqualTo(Map.of("en", "Town"));
     }
 
     @Test
@@ -331,7 +364,7 @@ class SyncWorkingCopySeverTest {
                 .actual();
 
         assertThat(e).hasMessageContaining("neveřejnost");
-        verify(editOperation, never()).editConcept(anyLong(), any(), anyBoolean(), any());
+        verify(editOperation, never()).editConcept(anyLong(), any(), any());
     }
 
     @Test
@@ -342,7 +375,7 @@ class SyncWorkingCopySeverTest {
 
         ArgumentCaptor<com.dia.ismdtoolbackend.models.concept.ConceptEditModel> edit =
                 ArgumentCaptor.forClass(com.dia.ismdtoolbackend.models.concept.ConceptEditModel.class);
-        verify(editOperation).editConcept(anyLong(), edit.capture(), anyBoolean(), any());
+        verify(editOperation).editConcept(anyLong(), edit.capture(), any());
         var klass = (com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel) edit.getValue();
         assertThat(klass.getIsPublic()).isFalse();
         assertThat(klass.getPrivacyProvisions())

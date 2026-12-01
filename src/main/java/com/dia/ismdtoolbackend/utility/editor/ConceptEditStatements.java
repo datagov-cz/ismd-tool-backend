@@ -38,10 +38,7 @@ final class ConceptEditStatements {
     }
 
     /**
-     * Removes a specific {@code rdf:type} value from the concept. Stages removal
-     * of the statement under the old IRI (still present in the model) AND strips
-     * any copy of it staged under the new IRI by {@code renameConceptIRI} — so a
-     * type that's being dropped does not survive a rename via the copy-all pass.
+     * Removes a specific {@code rdf:type} value from the concept, also when the edit has staged adding it.
      */
     static void removeTypeStatement(Resource newConcept, Resource oldConcept, Resource typeValue,
                                     Model model, Set<Statement> toRemove, Set<Statement> toAdd) {

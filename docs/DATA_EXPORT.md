@@ -300,7 +300,7 @@ Row ids, the optimistic-lock `version` and internal edge bookkeeping columns are
 ### Diagram IRI
 
 Today a diagram is identified by its vocabulary and name. Neither is stable: a diagram can be renamed
-and renaming a vocabulary changes its IRI. Publication therefore gives every diagram its own IRI:
+and so can its vocabulary. Publication therefore gives every diagram its own IRI:
 
 - Column `diagrams.iri_id` (`UUID`, `NOT NULL`, unique `uq_diagrams_iri_id`, default
   `gen_random_uuid()`), Liquibase `027-diagram-iri-id.yaml`. The default gave every existing row its
@@ -309,7 +309,7 @@ and renaming a vocabulary changes its IRI. Publication therefore gives every dia
   insert.
 - IRI = `ismd.publication.iri-base` + `diagramy/` + `iri_id`. The default base
   `https://data.dia.gov.cz/zdroj/ismd/` follows the pattern of DIA resource IRIs in LKOD DIA.
-- The IRI survives renaming the diagram and renaming or moving its vocabulary. It is not reused after
+- The IRI survives renaming the diagram and its vocabulary. It is not reused after
   the diagram is deleted. Treat the base as fixed once published.
 
 ## Drafts

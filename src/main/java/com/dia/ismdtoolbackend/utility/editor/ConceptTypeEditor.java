@@ -10,7 +10,7 @@ import java.util.Set;
  * Applies the type-specific edit sequence (class / property / relationship) for a
  * concept. Each implementation stages its changes into {@code toRemove}/{@code toAdd}
  * using the shared {@link ConceptFieldUpdaters} toolkit; the orchestration
- * (rename, transaction, model apply) stays in {@link ConceptEditor}.
+ * (validation, transaction, model apply) stays in {@link ConceptEditor}.
  */
 interface ConceptTypeEditor {
 

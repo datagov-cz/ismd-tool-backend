@@ -11,6 +11,8 @@ superseded_by: -
 
 # 0001 — Ontology rename leaves concept `skos:inScheme` on the old scheme
 
+> Since 2026-12-01 a name edit never changes an IRI, so the code fixed here no longer exists.
+
 ## Summary
 
 An ontology rename updated each concept's IRI and the ontology graph name but **copied every

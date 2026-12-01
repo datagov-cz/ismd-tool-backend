@@ -166,7 +166,7 @@ public class OntologyController {
 
     @Operation(
             summary = "Vytvoření nového slovníku",
-            description = "Vytvoří nový prázdný slovník s definovaným jmenným prostorem, názvem a popisem. Slovník je uložen do RDF úložiště. Vyžaduje autentizaci."
+            description = "Vytvoří nový prázdný slovník s definovaným jmenným prostorem, názvem a popisem. Slovník je uložen do RDF úložiště. Obsazené IRI slovníku vrací 409. Vyžaduje autentizaci."
     )
     @PostMapping("/create")
     public ResponseEntity<ApiResponseDto<OntologySummaryDto>> createOntology(
@@ -199,7 +199,7 @@ public class OntologyController {
 
     @Operation(
             summary = "Úprava slovníku",
-            description = "Umožňuje upravit metadata slovníku (název, popis) v různých jazycích. Vyžaduje oprávnění vlastníka nebo administrátora."
+            description = "Umožňuje upravit metadata slovníku (název, popis) v různých jazycích. IRI slovníku se nemění. Vyžaduje oprávnění vlastníka nebo administrátora."
     )
     @PatchMapping("/{ontologyId}/edit")
     @PreAuthorize("@ontologySecurityService.canModify(#ontologyId)")

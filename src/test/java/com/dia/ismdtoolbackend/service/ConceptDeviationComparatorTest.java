@@ -104,47 +104,25 @@ class ConceptDeviationComparatorTest {
         }
     }
 
-    @Nested
-    class NameIsNotCompared {
+    /** A name edit keeps the IRI, so a working copy and its twin may differ in name. */
+    @Test
+    void differentNames_areADeviation() {
+        PublishedConceptDeviationModel result = comparator.compareConceptDetails(
+                minimalConcept().name(Map.of("cs", "Místní název")).build(),
+                minimalConcept().name(Map.of("cs", "Publikovaný název")).build());
 
-        // An OFN concept's IRI is derived from its name, so an IRI-matched pair shares a name by
-        // construction. A name difference is therefore never emitted — it could only be NKD stale-IRI
-        // corruption, and syncing it would rewrite our IRI and break the twin match.
+        assertThat(result.getStatus()).isEqualTo(PublishedConceptDeviationModel.DeviationStatus.HAS_DEVIATIONS);
+        assertThat(result.getName().getLocalValue()).isEqualTo(Map.of("cs", "Místní název"));
+        assertThat(result.getName().getPublishedValue()).isEqualTo(Map.of("cs", "Publikovaný název"));
+    }
 
-        @Test
-        void differentNames_produceNoNameDeviation_andNoOverallDeviation() {
-            OntologyDetailModel.ConceptDetailModel local = minimalConcept()
-                    .name(Map.of("cs", "Místní název"))
-                    .build();
-            OntologyDetailModel.ConceptDetailModel published = minimalConcept()
-                    .name(Map.of("cs", "Publikovaný název"))
-                    .build();
+    @Test
+    void aNameMissingInOneLanguage_isADeviation() {
+        PublishedConceptDeviationModel result = comparator.compareConceptDetails(
+                minimalConcept().name(Map.of("cs", "Osoba", "en", "Person")).build(),
+                minimalConcept().name(Map.of("cs", "Osoba")).build());
 
-            PublishedConceptDeviationModel result = comparator.compareConceptDetails(local, published);
-
-            assertThat(result.getName()).as("name deviation must never be emitted").isNull();
-            assertThat(result.getStatus())
-                    .as("a name-only difference must not register as a deviation")
-                    .isEqualTo(PublishedConceptDeviationModel.DeviationStatus.NO_DEVIATION);
-        }
-
-        @Test
-        void differentNameButRealDeviationElsewhere_omitsNameButKeepsTheOther() {
-            OntologyDetailModel.ConceptDetailModel local = minimalConcept()
-                    .name(Map.of("cs", "Místní"))
-                    .definition(Map.of("cs", "Místní definice"))
-                    .build();
-            OntologyDetailModel.ConceptDetailModel published = minimalConcept()
-                    .name(Map.of("cs", "Publikovaný"))
-                    .definition(Map.of("cs", "Publikovaná definice"))
-                    .build();
-
-            PublishedConceptDeviationModel result = comparator.compareConceptDetails(local, published);
-
-            assertThat(result.getStatus()).isEqualTo(PublishedConceptDeviationModel.DeviationStatus.HAS_DEVIATIONS);
-            assertThat(result.getName()).as("name is still omitted even when other fields deviate").isNull();
-            assertThat(result.getDefinition()).isNotNull();
-        }
+        assertThat(result.getName()).isNotNull();
     }
 
     @Nested

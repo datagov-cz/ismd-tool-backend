@@ -216,9 +216,6 @@ where `getPublishedResourcesList` is already called.
 > link can slip through during an outage — is accepted because fail-closed would let an NKD blip
 > block valid edits.
 
-For renames, the edit reconciles on the **new** IRI (relocated edges land there), but the outbox
-**aggregate key is captured pre-edit** so the per-aggregate ordering invariant holds.
-
 ---
 
 ## API

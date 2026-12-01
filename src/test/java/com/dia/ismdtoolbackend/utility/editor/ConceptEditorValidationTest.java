@@ -55,7 +55,7 @@ class ConceptEditorValidationTest {
         long sizeBefore = model.size();
         ConceptValidationException ex = assertThatExceptionOfType(ConceptValidationException.class)
                 .isThrownBy(() ->
-                conceptEditor.editConcept(conceptIri, m, model, null))
+                conceptEditor.editConcept(conceptIri, m, model))
                 .actual();
         assertThat(model.size()).as("rejected edit must not mutate the model").isEqualTo(sizeBefore);
         return ex;
@@ -93,7 +93,7 @@ class ConceptEditorValidationTest {
         m.setDefiningLegalSource(List.of(
                 "https://opendata.eselpoint.cz/esel-esb/eli/cz/sb/2013/357/2024-01-01/dokument/norma/cast_2/hlava_2/par_8"));
 
-        assertThatCode(() -> conceptEditor.editConcept(conceptIri, m, model, null)).doesNotThrowAnyException();
+        assertThatCode(() -> conceptEditor.editConcept(conceptIri, m, model)).doesNotThrowAnyException();
 
         org.apache.jena.rdf.model.Property defining =
                 model.createProperty(OFN_NAMESPACE + com.dia.ismdtoolbackend.constants.VocabularyConstants.DEFINUJICI_USTANOVENI);
@@ -146,9 +146,8 @@ class ConceptEditorValidationTest {
         m.setPrivacyProvisions(List.of());
 
         // Should succeed (no exception), leaving a valid concept.
-        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model);
         assertThat(result).isNotNull();
-        assertThat(result.iriChanged).isFalse();
     }
 
     @Test
@@ -156,7 +155,7 @@ class ConceptEditorValidationTest {
         // A clean edit with no invalid inputs passes validation and applies.
         ClassConceptEditModel m = baseModel();
         m.setInTezaurus(Boolean.TRUE);
-        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model);
         assertThat(result).isNotNull();
     }
 
@@ -193,7 +192,7 @@ class ConceptEditorValidationTest {
         m.setSharingMethod(List.of("nesdílené"));
         m.setAcquisitionMethod("vlastní");
         m.setContentType("provozní");
-        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model);
         assertThat(result).isNotNull();
     }
 
@@ -214,7 +213,7 @@ class ConceptEditorValidationTest {
 
         ConceptValidationException ex = assertThatExceptionOfType(ConceptValidationException.class)
                 .isThrownBy(() ->
-                conceptEditor.editConcept(relIri, m, relModel, null))
+                conceptEditor.editConcept(relIri, m, relModel))
                 .actual();
         assertThat(ex).as(ex.getMessage()).hasMessageContaining("veřejn");
     }

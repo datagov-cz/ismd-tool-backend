@@ -85,7 +85,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setType("Typ subjektu práva");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         assertThat(model.getResource(iri).hasProperty(RDF.type, model.getResource(OfnIris.TYP_SUBJEKTU_PRAVA))).isTrue();
     }
@@ -98,7 +98,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setType("Typ objektu práva");   // objekt, not subjekt
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         Resource updated = model.getResource(iri);
         assertThat(updated.hasProperty(RDF.type, model.getResource(OfnIris.TYP_SUBJEKTU_PRAVA)))
@@ -117,7 +117,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setType("Typ subjektu práva");   // still subjekt
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         assertThat(model.getResource(iri).hasProperty(RDF.type, model.getResource(OfnIris.TYP_SUBJEKTU_PRAVA))).isTrue();
     }
@@ -130,7 +130,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setType(null);
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.size()).isEqualTo(before);
     }
 
@@ -144,7 +144,7 @@ class ConceptEditorFieldEdgeCasesTest {
         PropertyConceptEditModel m = propertyModel();
         m.setDomain("");   // blank → clear
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.getResource(iri).hasProperty(RDFS.domain)).isFalse();
     }
 
@@ -158,7 +158,7 @@ class ConceptEditorFieldEdgeCasesTest {
         PropertyConceptEditModel m = propertyModel();
         m.setDomain(domainIri);   // same URI
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.size()).as("unchanged domain must not restage").isEqualTo(before);
     }
 
@@ -170,7 +170,7 @@ class ConceptEditorFieldEdgeCasesTest {
         PropertyConceptEditModel m = propertyModel();
         m.setDomain("   ");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.size()).isEqualTo(before);
     }
 
@@ -184,7 +184,7 @@ class ConceptEditorFieldEdgeCasesTest {
         PropertyConceptEditModel m = propertyModel();
         m.setDataType("");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(Ttl.iris(model, iri, RDFS.range)).containsExactly(RDFS.Literal.getURI());
     }
 
@@ -198,7 +198,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setBroaderConcept(List.of());   // empty → clear
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.getResource(iri).hasProperty(RDFS.subClassOf)).isFalse();
     }
 
@@ -212,7 +212,7 @@ class ConceptEditorFieldEdgeCasesTest {
         m.setBroaderConcept(List.of(parent));
 
         long before = model.size();
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.size()).isEqualTo(before);
     }
 
@@ -227,7 +227,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setAgendaCode("");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.getResource(iri).hasProperty(agendaProp)).isFalse();
     }
 
@@ -241,7 +241,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setAgendaCode("A123");   // canonical agenda code
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         assertThat(model.getResource(iri).hasProperty(agendaProp)).as("a valid agenda code must be written").isTrue();
     }
@@ -254,7 +254,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setAgendaSystemCode("5378");   // AIS codes are numeric (^\d+$)
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         assertThat(model.getResource(iri).hasProperty(aisProp)).as("a valid AIS code must be written").isTrue();
     }
@@ -270,7 +270,7 @@ class ConceptEditorFieldEdgeCasesTest {
         m.setCodeListIri("https://data.mvcr.gov.cz/zdroj/číselníky/ciselnik-1");
         m.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/ciselnik-1");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         Resource updated = model.getResource(iri);
         assertThat(updated.hasProperty(instanceDefinedBy)).as("code-list link must be created").isTrue();
@@ -297,7 +297,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setCodeListDataset("");   // blank → remove structure
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         assertThat(model.getResource(iri).hasProperty(instanceDefinedBy))
                 .as("code-list link must be removed")
@@ -313,7 +313,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setCodeListDataset(null);
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.size()).isEqualTo(before);
     }
 
@@ -337,7 +337,7 @@ class ConceptEditorFieldEdgeCasesTest {
         m.setCodeListIri(newCodeList);
         m.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/nova");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         // The old číselník carries no skos:inScheme, so a leaked subject would be invisible
         // to the reconciler and could never be repaired — it must be gone entirely.
@@ -372,7 +372,7 @@ class ConceptEditorFieldEdgeCasesTest {
         m.setCodeListIri("");
         m.setCodeListDataset("");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         Property instanceDefinedBy = model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
         assertThat(model.getResource(iri).hasProperty(instanceDefinedBy))
@@ -390,7 +390,7 @@ class ConceptEditorFieldEdgeCasesTest {
         String dataset = "https://data.gov.cz/zdroj/datové-sady/17651921/5ccc4289";
         seedNamedCodeList(seedClass(iri), codeList, dataset);
 
-        editor.editConcept(iri, classModel(), model, null);
+        editor.editConcept(iri, classModel(), model);
 
         Property instanceDefinedBy = model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
         Property datasetProp = model.createProperty(OFN_NAMESPACE_LEGAL + MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU);
@@ -408,7 +408,7 @@ class ConceptEditorFieldEdgeCasesTest {
         m.setCodeListIri("https://data.mvcr.gov.cz/zdroj/číselníky/ciselnik-1");
         m.setCodeListDataset("https://data.gov.cz/zdroj/datov%C3%A9-sady/17651921/5ccc4289");
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
 
         Property instanceDefinedBy = model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
         Property datasetProp = model.createProperty(OFN_NAMESPACE_LEGAL + MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU);
@@ -447,7 +447,7 @@ class ConceptEditorFieldEdgeCasesTest {
         String other = DEFAULT_NS + "shared-clear-other";
         Resource codeList = seedSharedCodeList(iri, other);
 
-        editor.editConcept(iri, codeListEdit("", ""), model, null);
+        editor.editConcept(iri, codeListEdit("", ""), model);
 
         Property link = model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
         assertThat(model.getResource(iri).hasProperty(link)).isFalse();
@@ -461,22 +461,21 @@ class ConceptEditorFieldEdgeCasesTest {
         Resource codeList = seedSharedCodeList(iri, DEFAULT_NS + "shared-switch-other");
 
         editor.editConcept(iri, codeListEdit("https://data.mvcr.gov.cz/zdroj/číselníky/novy",
-                "https://data.gov.cz/zdroj/datové-sady/nova"), model, null);
+                "https://data.gov.cz/zdroj/datové-sady/nova"), model);
 
         assertCodeListIntact(codeList, SHARED_DATASET);
     }
 
     @Test
-    void sharedCodeList_clearingItTogetherWithARenameKeepsItForTheOther() {
+    void sharedCodeList_clearingItTogetherWithANameEditKeepsItForTheOther() {
         String iri = DEFAULT_NS + "shared-rename";
         Resource codeList = seedSharedCodeList(iri, DEFAULT_NS + "shared-rename-other");
         ClassConceptEditModel m = codeListEdit("", "");
-        m.setNameModel(Texts.name("cs", "Přejmenovaná třída"));
+        m.setNameModel(Texts.name("cs", "Jinak nazvaná třída"));
 
-        String renamed = editor.editConcept(iri, m, model, null).newConceptIRI;
+        editor.editConcept(iri, m, model);
 
-        assertThat(renamed).isNotEqualTo(iri);
-        assertThat(model.getResource(renamed).hasProperty(
+        assertThat(model.getResource(iri).hasProperty(
                 model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM))).isFalse();
         assertCodeListIntact(codeList, SHARED_DATASET);
     }
@@ -487,8 +486,8 @@ class ConceptEditorFieldEdgeCasesTest {
         String other = DEFAULT_NS + "shared-last-other";
         Resource codeList = seedSharedCodeList(iri, other);
 
-        editor.editConcept(iri, codeListEdit("", ""), model, null);
-        editor.editConcept(other, codeListEdit("", ""), model, null);
+        editor.editConcept(iri, codeListEdit("", ""), model);
+        editor.editConcept(other, codeListEdit("", ""), model);
 
         assertThat(model.containsResource(codeList)).isFalse();
     }
@@ -498,7 +497,7 @@ class ConceptEditorFieldEdgeCasesTest {
         String iri = DEFAULT_NS + "shared-dataset";
         Resource codeList = seedSharedCodeList(iri, DEFAULT_NS + "shared-dataset-other");
 
-        editor.editConcept(iri, codeListEdit(SHARED, "https://data.gov.cz/zdroj/datové-sady/nova"), model, null);
+        editor.editConcept(iri, codeListEdit(SHARED, "https://data.gov.cz/zdroj/datové-sady/nova"), model);
 
         assertCodeListIntact(codeList, "https://data.gov.cz/zdroj/datové-sady/nova");
     }
@@ -509,7 +508,7 @@ class ConceptEditorFieldEdgeCasesTest {
         seedClass(iri);
         Resource codeList = seedNamedCodeList(seedClass(DEFAULT_NS + "shared-join-other"), SHARED, SHARED_DATASET);
 
-        editor.editConcept(iri, codeListEdit(SHARED, "https://data.gov.cz/zdroj/datové-sady/nova"), model, null);
+        editor.editConcept(iri, codeListEdit(SHARED, "https://data.gov.cz/zdroj/datové-sady/nova"), model);
 
         assertCodeListIntact(codeList, "https://data.gov.cz/zdroj/datové-sady/nova");
     }
@@ -519,7 +518,7 @@ class ConceptEditorFieldEdgeCasesTest {
         String iri = DEFAULT_NS + "codelist-unchanged";
         seedNamedCodeList(seedClass(iri), SHARED, SHARED_DATASET);
 
-        ConceptEditor.EditResult result = editor.editConcept(iri, codeListEdit(SHARED, SHARED_DATASET), model, null);
+        ConceptEditor.EditResult result = editor.editConcept(iri, codeListEdit(SHARED, SHARED_DATASET), model);
 
         assertThat(result.statementsToAdd).isEmpty();
         assertThat(result.statementsToRemove).isEmpty();
@@ -532,7 +531,7 @@ class ConceptEditorFieldEdgeCasesTest {
         seedClass(iri);
         seedNamedCodeList(seedClass(DEFAULT_NS + "shared-join-full-other"), SHARED, SHARED_DATASET);
 
-        ConceptEditor.EditResult result = editor.editConcept(iri, codeListEdit(SHARED, SHARED_DATASET), model, null);
+        ConceptEditor.EditResult result = editor.editConcept(iri, codeListEdit(SHARED, SHARED_DATASET), model);
 
         assertThat(result.statementsToAdd).hasSize(3);
         assertThat(result.statementsToRemove).isEmpty();
@@ -546,7 +545,7 @@ class ConceptEditorFieldEdgeCasesTest {
         seedNamedCodeList(seedClass(iri), concept, SHARED_DATASET);
         Resource asConcept = seedClass(concept);
 
-        editor.editConcept(iri, codeListEdit("", ""), model, null);
+        editor.editConcept(iri, codeListEdit("", ""), model);
 
         assertThat(asConcept.hasProperty(RDF.type, OWL2.Class)).isTrue();
         assertThat(asConcept.hasProperty(SKOS.prefLabel)).isTrue();
@@ -562,7 +561,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/ciselnik-2");
 
-        assertThatThrownBy(() -> editor.editConcept(iri, m, model, null))
+        assertThatThrownBy(() -> editor.editConcept(iri, m, model))
                 .isExactlyInstanceOf(ConceptValidationException.class)
                 .hasMessage("Neplatné hodnoty v úpravě pojmu: Je uvedena datová sada v NKOD, ale chybí IRI číselníku");
     }
@@ -574,7 +573,7 @@ class ConceptEditorFieldEdgeCasesTest {
         ClassConceptEditModel m = classModel();
         m.setCodeListIri("https://data.mvcr.gov.cz/zdroj/číselníky/ciselnik-2");
 
-        assertThatThrownBy(() -> editor.editConcept(iri, m, model, null))
+        assertThatThrownBy(() -> editor.editConcept(iri, m, model))
                 .isExactlyInstanceOf(ConceptValidationException.class)
                 .hasMessage("Neplatné hodnoty v úpravě pojmu: "
                         + "Je uvedeno IRI číselníku, ale chybí IRI zastřešující datové sady v NKOD");
@@ -588,7 +587,7 @@ class ConceptEditorFieldEdgeCasesTest {
         m.setCodeListIri("nikoliv-iri");
         m.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/ciselnik-3");
 
-        assertThatThrownBy(() -> editor.editConcept(iri, m, model, null))
+        assertThatThrownBy(() -> editor.editConcept(iri, m, model))
                 .isExactlyInstanceOf(ConceptValidationException.class)
                 .hasMessage("Neplatné hodnoty v úpravě pojmu: Neplatné IRI číselníku: nikoliv-iri");
     }
@@ -605,7 +604,7 @@ class ConceptEditorFieldEdgeCasesTest {
         RelationshipConceptEditModel m = relationshipModel();
         m.setSuperRelation(List.of());
 
-        editor.editConcept(iri, m, model, null);
+        editor.editConcept(iri, m, model);
         assertThat(model.getResource(iri).hasProperty(RDFS.subPropertyOf)).isFalse();
     }
 }

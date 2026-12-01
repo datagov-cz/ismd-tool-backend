@@ -14,17 +14,14 @@ import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
-import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
-import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
@@ -90,21 +87,6 @@ class ConceptEditOperation {
     /** The edit, reading NKD only through {@code nkd}. */
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel, NkdLookup nkd) {
         accessGuard.assertCanModify(conceptId);
-        // A rename relocates the conceptIri, which for a working copy IS its NKD twin's IRI — so a rename
-        // orphans it from the twin. The generic edit path treats that as chosen divergence and severs the
-        // working copy to a draft. The sync path passes false: it owns its own sever decision (a name sync
-        // relocates the IRI too, but "accept ALL" must stay a working copy).
-        return editConcept(conceptId, conceptEditModel, true, nkd);
-    }
-
-    // The sync path calls this with severWorkingCopyOnRename=false.
-    ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel,
-                                     boolean severWorkingCopyOnRename) {
-        return editConcept(conceptId, conceptEditModel, severWorkingCopyOnRename, nkdLinkReconciler.live());
-    }
-
-    ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel,
-                                     boolean severWorkingCopyOnRename, NkdLookup nkd) {
         log.info("Editing concept: ID={}, type={}",
                 conceptId, conceptEditModel.getConceptType());
 
@@ -121,41 +103,31 @@ class ConceptEditOperation {
         Model model = fetchAndValidateGraph(graphName);
         validateConceptInGraph(metadata.getConceptIri(), graphName, model);
 
-        // Aggregate key = the PRE-EDIT IRI (metadata.getConceptIri() before the reconcile mutates it),
-        // NOT the new IRI. A createConcept keys on the concept's IRI; this concept's pre-edit IRI equals
-        // that same IRI, so a create and a subsequent rename share an aggregate and the per-aggregate
-        // ordering gate relates them (the rename's DELETE of old-IRI triples can never apply before the
-        // create's INSERT of them). Keying on the NEW IRI would make them different aggregates and reopen
-        // the create→rename inversion (review #4 / M1).
-        String aggregateIri = metadata.getConceptIri();
+        String conceptIri = metadata.getConceptIri();
 
-        ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model, graphName);
-        ConceptNamespaceRule.requireInVocabulary(editResult.newConceptIRI, graphName);
-        StoredLengthRule.requireConceptFits(editResult.newConceptIRI,
-                ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
+        ConceptEditor.EditResult editResult = performConceptEdit(conceptIri, conceptEditModel, model);
+        if (editsName(conceptEditModel)) {
+            StoredLengthRule.requireConceptFits(conceptIri, editResult.name);
+        }
 
         // Reconcile NKD links and union the resulting link delta with the editor's, so a dropped link's
-        // edge removal rides the same owner-keyed aggregate as the edit. The snapshot service reads
-        // owner.getConceptIri(), so the metadata IRI is set to its post-edit value first. reconcileNkdLinks
+        // edge removal rides the same owner-keyed aggregate as the edit. reconcileNkdLinks
         // returns its own mutable set (EditResult's are immutable copies), which we merge — re-using
         // EditResult's sets would throw. (Snapshot copies live only in PG; nothing copy-related is in the delta.)
-        if (editResult.iriChanged) {
-            metadata.setConceptIri(editResult.newConceptIRI);
-        }
         OwnerChangeSet snapshotDelta = nkdLinkReconciler.reconcileNkdLinks(metadata, model, nkd);
         Set<Statement> toRemove = new HashSet<>(editResult.statementsToRemove);
         toRemove.addAll(snapshotDelta.toRemove);
         Set<Statement> toAdd = new HashSet<>(editResult.statementsToAdd);
         toAdd.addAll(snapshotDelta.toAdd);
 
-        requireWritable(model, graphName, editResult.newConceptIRI, toRemove, toAdd);
+        requireWritable(model, graphName, conceptIri, toRemove, toAdd);
 
         // Enqueue the merged change set (editor delta ∪ NKD copy delta), NOT a whole-graph PUT,
         // committed atomically with the metadata update below.
-        outboxWriter.enqueueUpsert(graphName, aggregateIri, toRemove, toAdd);
-        updateMetadataFromEditResult(metadata, conceptEditModel, editResult, severWorkingCopyOnRename);
+        outboxWriter.enqueueUpsert(graphName, conceptIri, toRemove, toAdd);
+        updateMetadataFromEditResult(metadata, conceptEditModel, editResult);
         outboxRelayTrigger.nudgeAfterCommit();
-        return saveAndReturnMetadata(metadata, editResult.newConceptIRI,
+        return saveAndReturnMetadata(metadata, conceptIri,
                 contentChanged(toRemove, toAdd));
     }
 
@@ -198,13 +170,10 @@ class ConceptEditOperation {
         }
     }
 
-    ConceptEditor.EditResult performConceptEdit(Long conceptId, String conceptIri, ConceptEditModel conceptEditModel, Model model, String graphName) {
+    ConceptEditor.EditResult performConceptEdit(String conceptIri, ConceptEditModel conceptEditModel, Model model) {
         try {
-            ConceptEditor.EditResult editResult = conceptEditor.editConcept(conceptIri, conceptEditModel, model, graphName,
-                    candidateIri -> isConceptIriTakenByOther(candidateIri, conceptId)
-                            || graphHoldsSubject(model, candidateIri));
-            log.info("Edit completed: {} changes, IRI changed: {}, new IRI: {}",
-                    editResult.changesCount, editResult.iriChanged, editResult.newConceptIRI);
+            ConceptEditor.EditResult editResult = conceptEditor.editConcept(conceptIri, conceptEditModel, model);
+            log.info("Edit of {} completed: {} changes", conceptIri, editResult.changesCount);
             return editResult;
         } catch (ConceptValidationException | OntologyInputException e) {
             // Invalid user input stays unwrapped, so it answers 400.
@@ -216,24 +185,14 @@ class ConceptEditOperation {
         }
     }
 
+    private static boolean editsName(ConceptEditModel edit) {
+        return edit.getNameModel() != null && edit.getNameModel().getName() != null;
+    }
+
     void updateMetadataFromEditResult(ConceptMetadataEntity metadata, ConceptEditModel conceptEditModel,
-                                              ConceptEditor.EditResult editResult, boolean severWorkingCopyOnRename) {
-        if (editResult.iriChanged) {
-            metadata.setConceptIri(editResult.newConceptIRI);
-
-            // A working copy is tracked by shared identity with its NKD twin: its conceptIri IS the twin's
-            // IRI. Relocating the IRI orphans it from the twin (deviation checks would forever report
-            // CONCEPT_NOT_FOUND_IN_NKD), so a rename severs it to an ordinary draft — same rule the sync
-            // path applies when a user accepts only some deviating fields.
-            if (severWorkingCopyOnRename && Boolean.TRUE.equals(metadata.getIsPublished())) {
-                metadata.setIsPublished(false);
-                log.info("Working copy renamed to {} → severed from NKD, now a draft",
-                        editResult.newConceptIRI);
-            }
-        }
-
-        if (conceptEditModel.getNameModel() != null && conceptEditModel.getNameModel().getName() != null) {
-            metadata.setConceptName(ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
+                                              ConceptEditor.EditResult editResult) {
+        if (editsName(conceptEditModel)) {
+            metadata.setConceptName(editResult.name);
         }
 
         if (conceptEditModel.getInTezaurus() != null) {
@@ -261,26 +220,5 @@ class ConceptEditOperation {
             log.error("Failed to update concept metadata", e);
             throw new OntologyProcessingException("Nepodařilo se aktualizovat metadata pojmu.", e);
         }
-    }
-
-    /**
-     * Tests whether an owned concept other than {@code conceptId} already claims this IRI.
-     *
-     * <p>Matches only owned concepts — NKD snapshot copies live in a separate table, so a
-     * referenced NKD concept never counts as a collision.
-     */
-    /**
-     * True when the graph holds triples about the IRI: a concept an upload rejected but kept because another
-     * concept references it. A rename onto it would merge those triples into this concept. Referenced
-     * concepts appear only as objects and NKD snapshot copies live only in PG, so neither matches.
-     */
-    static boolean graphHoldsSubject(Model model, String iri) {
-        return model.contains(model.createResource(iri), null, (RDFNode) null);
-    }
-
-    boolean isConceptIriTakenByOther(String conceptUri, Long conceptId) {
-        return conceptMetadataRepository.findByConceptIri(conceptUri)
-                .filter(existing -> !existing.getId().equals(conceptId))
-                .isPresent();
     }
 }

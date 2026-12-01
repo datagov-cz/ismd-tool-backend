@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
-import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
 import org.apache.jena.vocabulary.RDFS;
 import org.junit.jupiter.api.Test;
@@ -38,9 +37,8 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
         propertyConceptEditModel.setIsInPPDF(Boolean.TRUE);
         propertyConceptEditModel.setContentType("evidenční");
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
+        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model);
 
-        assertThat(result.iriChanged).isFalse();
         assertThat(model.isIsomorphicWith(Ttl.parse("""
                 <%s> a owl:DatatypeProperty ; skos:prefLabel "Vlastnost"@cs ;
                     rdfs:domain <https://example.com/new-domain> ;
@@ -52,25 +50,12 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
     }
 
     @Test
-    void renameCarriesTheDomainToTheNewIri() {
-        seedProperty("; rdfs:domain <https://example.com/domain>");
-        propertyConceptEditModel.setNameModel(Texts.name("cs", "Nová vlastnost"));
-        propertyConceptEditModel.setIdentifier("B3-ID");
-
-        ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
-
-        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/b3-id");
-        assertThat(iris(model, result.newConceptIRI, RDFS.domain)).containsExactly("https://example.com/domain");
-        assertThat(model.containsResource(model.getResource(CONCEPT))).isFalse();
-    }
-
-    @Test
     void domainGivenAsANameIsRejected_notTurnedIntoAnIri() {
         seedProperty("");
         propertyConceptEditModel.setDomain("Osoba");
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null))
+                        () -> conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model))
                 .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
                 .hasMessageContaining("domain='Osoba'");
         assertThat(iris(model, CONCEPT, RDFS.domain)).isEmpty();
@@ -85,7 +70,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
         seedProperty("; rdfs:range xsd:string");
         propertyConceptEditModel.setDataType(dataType);
 
-        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
+        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model);
 
         assertThat(iris(model, CONCEPT, RDFS.range)).containsExactly(expectedRange);
     }
@@ -95,7 +80,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
         seedProperty("; rdfs:range xsd:string");
         propertyConceptEditModel.setDataType(" ");
 
-        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
+        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model);
 
         assertThat(Ttl.iris(model, CONCEPT, RDFS.range)).containsExactly(RDFS.Literal.getURI());
     }
@@ -111,7 +96,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
         seedProperty("; rdfs:range xsd:string");
         propertyConceptEditModel.setDataType(dataType);
 
-        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
+        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model);
 
         assertThat(Ttl.iris(model, CONCEPT, RDFS.range)).containsExactly(expectedRange);
     }
@@ -121,7 +106,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
         seedProperty("; rdfs:range xsd:string");
         propertyConceptEditModel.setDataType("xsd:string");
 
-        ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model);
 
         assertThat(result.changesCount).isZero();
     }

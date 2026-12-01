@@ -20,6 +20,7 @@ import com.dia.ismdtoolbackend.models.diagram.DiagramPendingEdit;
 import com.dia.ismdtoolbackend.outbox.InMemoryTdb2;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
@@ -380,8 +381,9 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                OutboxWriter writer, OutboxEntryRepository outboxRepository,
                                                OutboxRelayTrigger trigger, NkdSparqlClient nkdSparqlClient,
                                                NkdSnapshotService snapshotService,
-                                               PlatformTransactionManager txManager) {
+                                               PlatformTransactionManager txManager, GraphWriteLock graphWriteLock) {
             return new OntologyServiceFixture()
+                    .graphWriteLock(graphWriteLock)
                     .vocabularyLock(vocabularyLock)
                     .writeTransaction(new ConceptWriteTransaction(txManager))
                     .ontologyMetadataRepository(ontologyRepository)

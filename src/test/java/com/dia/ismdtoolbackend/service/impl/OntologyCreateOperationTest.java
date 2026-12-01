@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
@@ -168,7 +169,7 @@ class OntologyCreateOperationTest {
 
             assertThat(checkIri(createModel()).available()).isFalse();
             assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
-                    .isInstanceOf(OntologyCreationConflictException.class);
+                    .isInstanceOf(OntologyAlreadyExistsException.class);
             verify(ontologyMetadataRepository, never()).save(any());
         }
     }
@@ -190,17 +191,25 @@ class OntologyCreateOperationTest {
             verify(ontologyMetadataRepository).save(argThat(saved -> USER_ID.equals(saved.getUserId())));
         }
 
+        /** The holder may be another user's vocabulary with another name. */
         @Test
-        void existingIri_returnsTheExistingVocabularyUnchanged() {
+        void existingIri_isRefused() {
             when(ontologyMetadataRepository.findByGraphName(anyString())).thenReturn(Optional.of(ontologyEntity()));
-            when(conceptMetadataRepository.countByGraphName(GRAPH)).thenReturn(3L);
 
-            OntologySummaryDto result = operation.createOntology(createModel(), USER_ID);
-
-            assertThat(result.getId()).isEqualTo(ONTOLOGY_ID);
-            assertThat(result.getSlug()).isEqualTo(SLUG);
-            assertThat(result.getConceptCount()).isEqualTo(3);
+            assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                    .isInstanceOf(OntologyAlreadyExistsException.class)
+                    .hasMessageContaining(GRAPH);
             verify(ontologyMetadataRepository, never()).save(any(OntologyMetadataEntity.class));
+            verifyNoInteractions(outboxWriter);
+        }
+
+        /** A concurrent create took the slug between the check and the insert. */
+        @Test
+        void anIriTakenMeanwhile_isReportedAsTaken() {
+            doThrow(new org.springframework.dao.DuplicateKeyException("slug")).when(ontologyMetadataRepository).flush();
+
+            assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                    .isInstanceOf(OntologyAlreadyExistsException.class);
             verifyNoInteractions(outboxWriter);
         }
 

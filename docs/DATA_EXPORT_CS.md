@@ -298,7 +298,7 @@ Id řádků, verze pro optimistický zámek (`version`) a interní evidenční s
 ### IRI diagramu
 
 Diagram je dnes identifikován slovníkem a názvem. Ani jedno není stálé: diagram lze přejmenovat
-a přejmenování slovníku mění jeho IRI. Publikace proto dává každému diagramu vlastní IRI:
+a jeho slovník také. Publikace proto dává každému diagramu vlastní IRI:
 
 - Sloupec `diagrams.iri_id` (`UUID`, `NOT NULL`, unikátní `uq_diagrams_iri_id`, výchozí
   `gen_random_uuid()`), Liquibase `027-diagram-iri-id.yaml`. Výchozí hodnota dala každému
@@ -306,7 +306,7 @@ a přejmenování slovníku mění jeho IRI. Publikace proto dává každému di
 - `DiagramEntity.iriId` se nastaví při vytvoření objektu, nemá setter a po vložení se nemění.
 - IRI = `ismd.publication.iri-base` + `diagramy/` + `iri_id`. Výchozí základ
   `https://data.dia.gov.cz/zdroj/ismd/` sleduje vzor IRI zdrojů DIA v LKOD DIA.
-- IRI přežije přejmenování diagramu i přejmenování nebo přesun jeho slovníku. Po smazání diagramu se
+- IRI přežije přejmenování diagramu i jeho slovníku. Po smazání diagramu se
   znovu nepoužije. Základ IRI je po první publikaci třeba považovat za neměnný.
 
 ## Rozpracované slovníky

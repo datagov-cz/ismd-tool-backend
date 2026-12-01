@@ -25,9 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -187,7 +185,7 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
         if (deletedConceptIds == null || deletedConceptIds.isEmpty()) {
             return;
         }
-        // Key on the owning-concept FK alone. The denormalized graph_name drifts on ontology rename
+        // Key on the owning-concept FK alone. The denormalized graph_name of a vocabulary renamed earlier may be old
         // (concepts move to the new graph, snapshots keep the old one), so filtering by graphName would
         // strand rows and the concept DELETE would hit fk_nkd_snapshot_owning_concept.
         List<NkdConceptSnapshotEntity> rows = snapshotRepository.findByOwningConceptIdIn(deletedConceptIds);
@@ -202,17 +200,15 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
     @Override
     @Transactional
     public void cascadeGraphDeletion(List<Long> conceptIds, String graphName) {
-        // Union of owner-FK rows (drift-proof — catches snapshots whose graph_name lags a rename) and any
-        // rows still tagged with the graph (belt-and-suspenders for orphans). Dedup by id before deleting.
-        Map<Long, NkdConceptSnapshotEntity> rows = new LinkedHashMap<>();
-        if (conceptIds != null && !conceptIds.isEmpty()) {
-            snapshotRepository.findByOwningConceptIdIn(conceptIds).forEach(r -> rows.put(r.getId(), r));
-        }
-        snapshotRepository.findByGraphName(graphName).forEach(r -> rows.put(r.getId(), r));
-        if (rows.isEmpty()) {
+        // By owner only, which every row has: a row whose graph_name lags a rename may name this graph and
+        // belong to another vocabulary's concept.
+        if (conceptIds == null || conceptIds.isEmpty()) {
             return;
         }
-        List<NkdConceptSnapshotEntity> toDelete = List.copyOf(rows.values());
+        List<NkdConceptSnapshotEntity> toDelete = snapshotRepository.findByOwningConceptIdIn(conceptIds);
+        if (toDelete.isEmpty()) {
+            return;
+        }
         snapshotRepository.deleteAll(toDelete);
         log.debug("Ontology-deletion cascade: removed {} snapshot row(s) for graph {}", toDelete.size(), graphName);
     }

@@ -13,7 +13,6 @@ import org.apache.jena.vocabulary.SKOS;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
@@ -33,20 +32,10 @@ public class ConceptEditor {
             ConceptType.VZTAH, new RelationshipConceptTypeEditor(fieldUpdaters)));
 
     /**
-     * Edits a concept without a uniqueness check on renames.
+     * Edits a concept's fields. Its IRI is permanent: no edit changes it, and {@code identifier} and
+     * {@code namespace} of the edit have no effect.
      */
-    public EditResult editConcept(String conceptIri, ConceptEditModel editModel, Model model, String graphName) {
-        return editConcept(conceptIri, editModel, model, graphName, iri -> false);
-    }
-
-    /**
-     * Edits a concept, renaming it when the supplied name derives a new IRI.
-     *
-     * @param iriTaken tests whether a candidate IRI is taken: claimed by another owned concept, or holding
-     *                 stored triples without a concept row; a rename onto a taken IRI is rejected with HTTP 400
-     */
-    public EditResult editConcept(String conceptIri, ConceptEditModel editModel, Model model, String graphName,
-                                  Predicate<String> iriTaken) {
+    public EditResult editConcept(String conceptIri, ConceptEditModel editModel, Model model) {
         Resource existingConcept = model.getResource(conceptIri);
 
         if (existingConcept == null || !model.containsResource(existingConcept)) {
@@ -64,26 +53,9 @@ public class ConceptEditor {
             throw new ConceptValidationException("Neplatné hodnoty v úpravě pojmu: " + detail);
         }
 
-        iriFactory.useEffectiveNamespace(graphName);
+        rejectNameOfAnotherConcept(existingConcept, editModel);
 
-        String newName = getNameForUriGeneration(editModel.getNameModel());
-        String oldName = getNameForUriGeneration(existingConcept);
-        boolean nameChanged = newName != null && !newName.isEmpty() && !newName.equals(oldName);
-
-        String newConceptIRI = conceptIri;
-        if (nameChanged) {
-            newConceptIRI = iriFactory.generateConceptURI(newName, editModel.getIdentifier());
-            log.info("Name changed from '{}' to '{}', updating IRI from {} to {}",
-                    oldName, newName, conceptIri, newConceptIRI);
-
-            // The caller decides what counts as taken (see the iriTaken parameter).
-            if (!newConceptIRI.equals(conceptIri) && iriTaken.test(newConceptIRI)) {
-                throw new ConceptValidationException(
-                        "Pojem se stejným názvem již v ontologii existuje: " + newConceptIRI);
-            }
-        }
-
-        EditContext context = new EditContext(model, conceptIri, newConceptIRI);
+        EditContext context = new EditContext(existingConcept);
 
         Set<Statement> statementsToRemove = new HashSet<>();
         Set<Statement> statementsToAdd = new HashSet<>();
@@ -95,10 +67,6 @@ public class ConceptEditor {
 
         boolean committed = false;
         try {
-            if (nameChanged && !conceptIri.equals(newConceptIRI)) {
-                renameConceptIRI(model, conceptIri, newConceptIRI, statementsToRemove, statementsToAdd);
-            }
-
             ConceptTypeEditor typeEditor = typeEditors.get(editModel.getConceptTypeEnum());
             if (typeEditor == null) {
                 throw new IllegalArgumentException(
@@ -106,7 +74,7 @@ public class ConceptEditor {
             }
             typeEditor.edit(editModel, context, model, statementsToRemove, statementsToAdd);
             dropUnchanged(statementsToRemove, statementsToAdd);
-            BlankChildRestaging.apply(context.oldConcept, context.newConcept, statementsToRemove, statementsToAdd);
+            BlankChildRestaging.apply(existingConcept, statementsToRemove, statementsToAdd);
 
             model.remove(statementsToRemove.toArray(new Statement[0]));
             model.add(statementsToAdd.toArray(new Statement[0]));
@@ -118,7 +86,8 @@ public class ConceptEditor {
                 committed = true;
             }
 
-            return new EditResult(newConceptIRI, nameChanged, statementsToRemove, statementsToAdd);
+            return new EditResult(RdfLangValues.preferredName(RdfLangValues.byLanguage(existingConcept, SKOS.prefLabel)),
+                    statementsToRemove, statementsToAdd);
 
         } catch (OntologyInputException e) {
             throw e;
@@ -138,71 +107,34 @@ public class ConceptEditor {
     }
 
     /**
-     * Relocates every triple touching {@code oldIRI} onto {@code newIRI},
-     * copying ALL predicates unconditionally. The field updaters run afterwards
-     * against {@code newConcept}; because the data is now present under the new
-     * IRI, their remove-by-predicate + write-if-changed logic mutates only the
-     * fields the edit actually changes, and leaves unchanged characteristics in
-     * place. Copying everything (rather than excluding edited predicates) is what
-     * prevents an unchanged field from being deleted-but-never-rewritten.
+     * A new Czech name may not be one another concept of the same vocabulary has. Only a changed name is judged:
+     * an uploaded vocabulary may hold equal names, and its concepts stay editable.
      */
-    private void renameConceptIRI(Model model, String oldIRI, String newIRI,
-                                   Set<Statement> toRemove, Set<Statement> toAdd) {
-        Resource oldConcept = model.getResource(oldIRI);
-        Resource newConcept = model.getResource(newIRI);
-
-        StmtIterator iter = model.listStatements(oldConcept, null, (RDFNode) null);
-        while (iter.hasNext()) {
-            Statement stmt = iter.next();
-            toRemove.add(stmt);
-            toAdd.add(model.createStatement(newConcept, stmt.getPredicate(), stmt.getObject()));
+    private static void rejectNameOfAnotherConcept(Resource concept, ConceptEditModel editModel) {
+        Map<String, String> names = editModel.getNameModel() == null ? null : editModel.getNameModel().getName();
+        String name = names == null || names.get(DEFAULT_LANG) == null ? "" : names.get(DEFAULT_LANG).trim();
+        if (name.isEmpty() || name.equals(RdfLangValues.byLanguage(concept, SKOS.prefLabel).get(DEFAULT_LANG))) {
+            return;
         }
-
-        iter = model.listStatements(null, null, oldConcept);
-        while (iter.hasNext()) {
-            Statement stmt = iter.next();
-            toRemove.add(stmt);
-            toAdd.add(model.createStatement(stmt.getSubject(), stmt.getPredicate(), newConcept));
+        for (Statement scheme : concept.listProperties(SKOS.inScheme).toList()) {
+            for (Resource other : concept.getModel().listSubjectsWithProperty(SKOS.inScheme, scheme.getObject()).toList()) {
+                if (!other.equals(concept)
+                        && name.equalsIgnoreCase(RdfLangValues.byLanguage(other, SKOS.prefLabel).get(DEFAULT_LANG))) {
+                    throw new ConceptValidationException(
+                            "Pojem se stejným názvem již ve slovníku existuje: „" + name + "“ (" + other.getURI() + ").");
+                }
+            }
         }
     }
 
-    private String getNameForUriGeneration(com.dia.ismdtoolbackend.models.NameModel nameModel) {
-        if (nameModel == null || nameModel.getName() == null || nameModel.getName().isEmpty()) {
-            return "";
-        }
-        Map<String, String> names = nameModel.getName();
-        if (names.containsKey("cs")) {
-            return names.get("cs");
-        }
-        if (names.containsKey(DEFAULT_LANG)) {
-            return names.get(DEFAULT_LANG);
-        }
-        return names.values().iterator().next();
-    }
-
-    private String getNameForUriGeneration(Resource resource) {
-        Map<String, String> existingNames = RdfLangValues.byLanguage(resource, SKOS.prefLabel);
-        if (existingNames.isEmpty()) {
-            return "";
-        }
-        if (existingNames.containsKey("cs")) {
-            return existingNames.get("cs");
-        }
-        if (existingNames.containsKey(DEFAULT_LANG)) {
-            return existingNames.get(DEFAULT_LANG);
-        }
-        return existingNames.values().iterator().next();
-    }
-
+    /** The field updaters read {@code oldConcept} and write {@code newConcept}: one and the same resource. */
     static class EditContext {
         final Resource oldConcept;
         final Resource newConcept;
-        final Model model;
 
-        public EditContext(Model model, String oldIRI, String newIRI) {
-            this.model = model;
-            this.oldConcept = model.getResource(oldIRI);
-            this.newConcept = model.getResource(newIRI);
+        EditContext(Resource concept) {
+            this.oldConcept = concept;
+            this.newConcept = concept;
         }
     }
 
@@ -224,41 +156,22 @@ public class ConceptEditor {
     }
 
     public static class EditResult {
-        public final String newConceptIRI;
-        public final boolean iriChanged;
+        /** The Czech name after the edit, or another language's when there is none. */
+        public final String name;
         public final int changesCount;
         /**
          * The exact triples the edit removed and added. These are the change sets the editor
          * computes internally (see {@link ConceptEditor#editConcept}); surfaced here so the
          * outbox write path can enqueue a concept-scoped {@code DELETE/INSERT} delta instead of a
          * whole-graph replace — which is what makes concurrent edits to different concepts in one
-         * graph safe under an async relay. For a rename, {@code statementsToRemove} covers the old
-         * IRI's outgoing AND incoming edges and {@code statementsToAdd} their relocations onto the
-         * new IRI. Empty (not null) when no triples changed.
+         * graph safe under an async relay. Empty (not null) when no triples changed.
          */
         public final Set<Statement> statementsToRemove;
         public final Set<Statement> statementsToAdd;
 
-        /**
-         * Back-compat constructor (no change sets) — used by tests that build an {@code EditResult}
-         * directly. Real edits go through {@link #EditResult(String, boolean, Set, Set)}.
-         */
-        public EditResult(String newConceptIRI, boolean iriChanged, int changesCount) {
-            this(newConceptIRI, iriChanged, changesCount, Set.of(), Set.of());
-        }
-
-        public EditResult(String newConceptIRI, boolean iriChanged,
-                          Set<Statement> statementsToRemove, Set<Statement> statementsToAdd) {
-            this(newConceptIRI, iriChanged,
-                    statementsToRemove.size() + statementsToAdd.size(),
-                    statementsToRemove, statementsToAdd);
-        }
-
-        private EditResult(String newConceptIRI, boolean iriChanged, int changesCount,
-                           Set<Statement> statementsToRemove, Set<Statement> statementsToAdd) {
-            this.newConceptIRI = newConceptIRI;
-            this.iriChanged = iriChanged;
-            this.changesCount = changesCount;
+        public EditResult(String name, Set<Statement> statementsToRemove, Set<Statement> statementsToAdd) {
+            this.name = name;
+            this.changesCount = statementsToRemove.size() + statementsToAdd.size();
             this.statementsToRemove = Set.copyOf(statementsToRemove);
             this.statementsToAdd = Set.copyOf(statementsToAdd);
         }

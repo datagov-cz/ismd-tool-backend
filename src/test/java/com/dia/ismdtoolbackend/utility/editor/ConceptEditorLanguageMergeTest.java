@@ -92,9 +92,9 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setNameModel(newName);
 
-        ConceptEditor.EditResult res = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
-        Map<String, String> result = langValues(model.getResource(res.newConceptIRI), SKOS.prefLabel);
+        Map<String, String> result = langValues(model.getResource(iri), SKOS.prefLabel);
         assertThat(result.get("cs")).as("cs should be updated").isEqualTo("Nové cs");
         assertThat(result.get("en")).as("en must survive the merge").isEqualTo("en value");
         assertThat(result).hasSize(2);
@@ -112,7 +112,7 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setDescriptionModel(newDesc);
 
-        conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
         Map<String, String> result = langValues(model.getResource(iri), DC_DESCRIPTION);
         assertThat(result.get("cs")).isEqualTo("Nový popis");
@@ -131,7 +131,7 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setDefinitionModel(newDef);
 
-        conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
         Map<String, String> result = langValues(model.getResource(iri), SKOS.definition);
         assertThat(result.get("cs")).isEqualTo("Nová definice");
@@ -154,7 +154,7 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setAltNameModel(newAlt);
 
-        conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
         Map<String, String> result = langValues(model.getResource(iri), SKOS.altLabel);
         assertThat(result.get("cs")).isEqualTo("Nový alt");
@@ -176,7 +176,7 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setAltNameModel(newAlt);
 
-        conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
         assertThat(allLangValues(model.getResource(iri), SKOS.altLabel).get("cs"))
                 .as("both cs alt labels must be written — the old Map<String,String> kept only the last")
@@ -199,7 +199,7 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setAltNameModel(sameAlt);
 
-        conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
         assertThat(allLangValues(model.getResource(iri), SKOS.altLabel).get("cs"))
                 .isEqualTo(List.of("Municipalita", "Obec"));
@@ -219,7 +219,7 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setNameModel(newName);
 
-        conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
         Map<String, String> result = langValues(model.getResource(iri), SKOS.prefLabel);
         assertThat(result.get("cs")).as("cs must remain").isEqualTo("cs hodnota");
@@ -245,10 +245,9 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         stubCommonNull();
         classConceptEditModel.setNameModel(newName);
 
-        // Adding a label under DEFAULT_LANG changes the name → IRI rename; read from new IRI.
-        ConceptEditor.EditResult res = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+        conceptEditor.editConcept(iri, classConceptEditModel, model);
 
-        Map<String, String> result = langValues(model.getResource(res.newConceptIRI), SKOS.prefLabel);
+        Map<String, String> result = langValues(model.getResource(iri), SKOS.prefLabel);
         assertThat(result.get(DEFAULT_LANG)).as("blank tag stored under DEFAULT_LANG").isEqualTo("Bez jazyka");
         assertThat(result.get("xx")).as("the non-default seed survives the merge").isEqualTo("Seed");
     }

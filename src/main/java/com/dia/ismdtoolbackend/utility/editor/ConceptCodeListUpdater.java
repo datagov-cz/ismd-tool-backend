@@ -48,8 +48,6 @@ class ConceptCodeListUpdater {
             }
         }
         removeAllByPredicate(oldConcept, link, toRemove, toAdd);
-        // a rename has staged the old link under the new IRI
-        removeAllByPredicate(newConcept, link, toRemove, toAdd);
 
         if (newCodeList != null) {
             writeCodeList(newCodeList, List.of(

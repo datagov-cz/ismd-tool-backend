@@ -513,7 +513,7 @@ Each entry stages or updates **one concept's** structural diff. Persisted to `pe
 
 **`conceptIri` addresses a *concept*, not a canvas node.** A VZTAH renders as an edge and a VLASTNOST as a row inside its class, and both are staged through this same field by their own IRI. The value is the full IRI, optionally `iri:`-prefixed. It is mandatory (`@NotBlank`); an entry without it is a **400**.
 
-The overlay is **structural-only** — there is no `label`/`name` here. Label editing is done through the normal concept editor, not the diagram (a label change renames the concept IRI).
+The overlay is **structural-only** — there is no `label`/`name` here. Label editing is done through the normal concept editor, not the diagram.
 
 | Field | Applies to | Meaning |
 |---|---|---|

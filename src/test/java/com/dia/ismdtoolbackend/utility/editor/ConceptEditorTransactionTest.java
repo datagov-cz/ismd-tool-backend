@@ -52,7 +52,7 @@ class ConceptEditorTransactionTest extends ConceptEditorTestBase {
         seedClass(model, "Třída");
         RuntimeException cause = new RuntimeException("Simulated failure");
 
-        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, failingOnType(cause), model, null))
+        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, failingOnType(cause), model))
                 .isExactlyInstanceOf(OntologyProcessingException.class)
                 .hasMessage("Failed to edit concept: " + CONCEPT_IRI)
                 .hasCause(cause);
@@ -67,7 +67,7 @@ class ConceptEditorTransactionTest extends ConceptEditorTestBase {
         edit.setNameModel(Texts.name("cs", "Nový název"));
         edit.setDescriptionModel(Texts.description("cs", "Nový popis"));
 
-        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, edit, model, null))
+        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, edit, model))
                 .isExactlyInstanceOf(OntologyProcessingException.class);
 
         assertThat(model.isIsomorphicWith(before)).isTrue();
@@ -82,7 +82,7 @@ class ConceptEditorTransactionTest extends ConceptEditorTestBase {
         ClassConceptEditModel edit = failingOnType(new IllegalStateException("boom"));
         edit.setDescriptionModel(Texts.description("cs", "Nový popis"));
 
-        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, edit, txnModel, null))
+        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, edit, txnModel))
                 .isExactlyInstanceOf(OntologyProcessingException.class)
                 .hasRootCauseMessage("boom");
 
@@ -96,7 +96,7 @@ class ConceptEditorTransactionTest extends ConceptEditorTestBase {
         Model before = copyOf(model);
         OntologyInputException invalid = new OntologyInputException("Neplatné IRI číselníku: x");
 
-        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, failingOnType(invalid), model, null))
+        assertThatThrownBy(() -> conceptEditor.editConcept(CONCEPT_IRI, failingOnType(invalid), model))
                 .isSameAs(invalid);
 
         assertThat(model.isIsomorphicWith(before)).isTrue();
@@ -110,7 +110,7 @@ class ConceptEditorTransactionTest extends ConceptEditorTestBase {
 
         conceptEditor.editConcept(CONCEPT_IRI,
                 EditModels.trida(m -> m.setDescriptionModel(Texts.description("cs", "Nový popis"))),
-                txnModel, null);
+                txnModel);
 
         assertThat(dataset.isInTransaction()).isFalse();
         dataset.begin(ReadWrite.READ);
@@ -121,19 +121,5 @@ class ConceptEditorTransactionTest extends ConceptEditorTestBase {
         } finally {
             dataset.end();
         }
-    }
-
-    @Test
-    void renameReturnsTheIriDerivedFromTheNewName() {
-        seedClass(model, "Starý název");
-
-        ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT_IRI,
-                EditModels.trida(m -> m.setNameModel(Texts.name("cs", "Zcela nový název"))), model, null);
-
-        assertThat(result.iriChanged).isTrue();
-        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/zcela-nový-název");
-        assertThat(model.contains(model.getResource(result.newConceptIRI), SKOS.prefLabel,
-                model.createLiteral("Zcela nový název", "cs"))).isTrue();
-        assertThat(model.containsResource(model.getResource(CONCEPT_IRI))).isFalse();
     }
 }

@@ -1,12 +1,10 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
+import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
-import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
-import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
-import com.dia.ismdtoolbackend.exception.OntologyUploadInProgressException;
 import com.dia.ismdtoolbackend.exception.RdfDataMissingException;
 import com.dia.ismdtoolbackend.exception.OntologyNotFoundException;
-import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
@@ -24,19 +22,12 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
 import org.apache.jena.vocabulary.SKOS;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Optional;
@@ -48,35 +39,29 @@ import static com.dia.ismdtoolbackend.service.impl.OntologyTestData.nonEmptyMode
 import static com.dia.ismdtoolbackend.service.impl.OntologyTestData.ontologyEntity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Editing a vocabulary in place, and moving its graph and concept IRIs when its IRI changes. */
+/** Editing a vocabulary in place: its IRI, graph and slug stay. */
 @ExtendWith(MockitoExtension.class)
 class OntologyEditOperationTest {
-
-    private static final String NEW_GRAPH = "http://example.org/new-ontology";
 
     private OntologyMetadataRepository ontologyMetadataRepository;
     private ConceptMetadataRepository conceptMetadataRepository;
     private JenaTDB2Repository jenaTDB2Repository;
     private OntologyEditor ontologyEditor;
     private MetadataTouchService metadataTouchService;
+    private OutboxEntryRepository outboxRepository;
 
-    private final VocabularyLock vocabularyLock = new VocabularyLock();
+    private final GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
     private OfnWriteGate ofnWriteGate;
     private OntologyEditOperation operation;
 
-    @Captor private ArgumentCaptor<OntologyMetadataEntity> ontologyCaptor;
-    @Captor private ArgumentCaptor<Iterable<ConceptMetadataEntity>> conceptsCaptor;
 
     private final OntologyEditModel editModel = new OntologyEditModel();
     private Model graph;
@@ -86,38 +71,25 @@ class OntologyEditOperationTest {
         // The editor is a mock, so the gate is too; OfnSafetyNet.RealGate runs the real one.
         ofnWriteGate = mock(OfnWriteGate.class);
         OntologyServiceFixture fixture = new OntologyServiceFixture().ofnWriteGate(ofnWriteGate)
-                .vocabularyLock(vocabularyLock);
+                .graphWriteLock(graphWriteLock);
         ontologyMetadataRepository = fixture.ontologyMetadataRepository();
         conceptMetadataRepository = fixture.conceptMetadataRepository();
         jenaTDB2Repository = fixture.jenaTDB2Repository();
         ontologyEditor = fixture.ontologyEditor();
         metadataTouchService = fixture.metadataTouchService();
+        outboxRepository = fixture.outboxRepository();
         operation = fixture.editOperation();
         graph = nonEmptyModel();
     }
 
-    /** The rename binds its graph deletes to the transaction. */
-    @BeforeEach
-    void beginTransaction() {
-        TransactionSynchronizationManager.initSynchronization();
-    }
-
-    @AfterEach
-    void endTransaction() {
-        TransactionSynchronizationManager.clearSynchronization();
-    }
-
-    /** Stubs a stored vocabulary whose editor reports {@code newIri}. */
-    private void givenEditResult(String newIri, boolean iriChanged) {
+    private void givenAStoredVocabulary() {
         when(ontologyMetadataRepository.findById(ONTOLOGY_ID)).thenReturn(Optional.of(ontologyEntity()));
         when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(graph);
-        when(ontologyEditor.editOntology(eq(editModel), any(Model.class), anyString(), anyString()))
-                .thenReturn(new OntologyEditor.EditResult(newIri, iriChanged));
     }
 
     @Test
-    void sameIri_savesTheGraphInPlace_andTouchesUpdatedAt() {
-        givenEditResult(GRAPH, false);
+    void savesTheGraphInPlace_andTouchesUpdatedAt() {
+        givenAStoredVocabulary();
         when(conceptMetadataRepository.countByGraphName(GRAPH)).thenReturn(4L);
 
         OntologySummaryDto result = operation.editOntology(ONTOLOGY_ID, editModel);
@@ -130,147 +102,17 @@ class OntologyEditOperationTest {
         verify(metadataTouchService).touchOntology(any(OntologyMetadataEntity.class));
     }
 
-    @Nested
-    class IriChange {
+    /** The whole graph is replaced, so a concept write applied after the read would be lost. */
+    @Test
+    void claimsTheGraphAndChecksForQueuedWritesBeforeReadingIt() {
+        givenAStoredVocabulary();
 
-        private boolean deletedWhileClaimed;
+        operation.editOntology(ONTOLOGY_ID, editModel);
 
-        private void complete(int status) {
-            TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCompletion(status));
-        }
-
-        @Test
-        void movesTheGraphAndRewritesTheMetadataRow() {
-            givenEditResult(NEW_GRAPH, true);
-            when(conceptMetadataRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of());
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-
-            OntologySummaryDto result = operation.editOntology(ONTOLOGY_ID, editModel);
-
-            assertThat(result.getGraphName()).isEqualTo(NEW_GRAPH);
-            verify(jenaTDB2Repository).saveOntologyModel(NEW_GRAPH, graph);
-            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
-            complete(TransactionSynchronization.STATUS_COMMITTED);
-            verify(jenaTDB2Repository).deleteGraph(GRAPH);
-            verify(jenaTDB2Repository, never()).deleteGraph(NEW_GRAPH);
-            verify(ontologyMetadataRepository).save(ontologyCaptor.capture());
-            assertThat(ontologyCaptor.getValue().getGraphName()).isEqualTo(NEW_GRAPH);
-            verify(conceptMetadataRepository, never()).saveAll(any());
-        }
-
-        @Test
-        void aRollbackDeletesTheNewGraphAndKeepsTheOld() {
-            givenEditResult(NEW_GRAPH, true);
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-
-            operation.editOntology(ONTOLOGY_ID, editModel);
-            complete(TransactionSynchronization.STATUS_ROLLED_BACK);
-
-            verify(jenaTDB2Repository).deleteGraph(NEW_GRAPH);
-            verify(jenaTDB2Repository, never()).deleteGraph(GRAPH);
-        }
-
-        /** An upload let in before the delete would lose its graph to it. */
-        @Test
-        void theOldIriStaysClaimedWhileItsGraphIsDeleted() {
-            givenEditResult(NEW_GRAPH, true);
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-            doAnswer(call -> {
-                assertThatThrownBy(() -> vocabularyLock.claim(GRAPH))
-                        .isInstanceOf(OntologyUploadInProgressException.class);
-                deletedWhileClaimed = true;
-                return null;
-            }).when(jenaTDB2Repository).deleteGraph(GRAPH);
-
-            operation.editOntology(ONTOLOGY_ID, editModel);
-            complete(TransactionSynchronization.STATUS_COMMITTED);
-
-            assertThat(deletedWhileClaimed).isTrue();
-            vocabularyLock.claim(GRAPH).close();
-        }
-
-        @Test
-        void anUnknownOutcomeKeepsBothGraphs() {
-            givenEditResult(NEW_GRAPH, true);
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-
-            operation.editOntology(ONTOLOGY_ID, editModel);
-            complete(TransactionSynchronization.STATUS_UNKNOWN);
-
-            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
-        }
-
-        /** The unique graph_name or concept_iri refused the row. */
-        @Test
-        void anIriTakenMeanwhile_isReportedAsTaken() {
-            givenEditResult(NEW_GRAPH, true);
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-            doThrow(new DuplicateKeyException("uq_ontologies_graph_name")).when(ontologyMetadataRepository).flush();
-
-            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
-                    .isInstanceOf(OntologyAlreadyExistsException.class);
-            verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any());
-        }
-
-        @Test
-        void rewritesEveryConceptIriIntoTheNewNamespace() {
-            givenEditResult(NEW_GRAPH, true);
-            when(conceptMetadataRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of(
-                    concept(GRAPH + "/pojem/concept1", "concept1"),
-                    concept(GRAPH + "/pojem/concept2", "concept2")));
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-
-            OntologySummaryDto result = operation.editOntology(ONTOLOGY_ID, editModel);
-
-            assertThat(result.getGraphName()).isEqualTo(NEW_GRAPH);
-            verify(conceptMetadataRepository).saveAll(conceptsCaptor.capture());
-            assertThat(conceptsCaptor.getValue()).hasSize(2).allSatisfy(concept -> {
-                assertThat(concept.getGraphName()).isEqualTo(NEW_GRAPH);
-                assertThat(concept.getConceptIri()).startsWith(NEW_GRAPH);
-            });
-        }
-
-        /** Saving a graph replaces it, so another vocabulary's IRI must be refused before any write. */
-        @Test
-        void anIriAnotherVocabularyHolds_isRefusedBeforeAnyWrite() {
-            givenEditResult(NEW_GRAPH, true);
-            when(ontologyMetadataRepository.findByGraphName(NEW_GRAPH))
-                    .thenReturn(Optional.of(new OntologyMetadataEntity()));
-
-            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
-                    .isInstanceOf(OntologyAlreadyExistsException.class)
-                    .hasMessageContaining(NEW_GRAPH);
-            verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any());
-            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
-        }
-
-        /** Losing the IRI to a concurrent rename must not touch the winner's graph. */
-        @Test
-        void aRowRefusedOnFlush_touchesNoGraph() {
-            givenEditResult(NEW_GRAPH, true);
-            when(conceptMetadataRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of());
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-            doThrow(new DataIntegrityViolationException("refused")).when(ontologyMetadataRepository).flush();
-
-            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
-                    .isInstanceOf(OntologyProcessingException.class);
-            verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any());
-            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
-        }
-
-        @Test
-        void failedSaveOfTheNewGraph_throws() {
-            givenEditResult(NEW_GRAPH, true);
-            doThrow(new RuntimeException("Save error"))
-                    .when(jenaTDB2Repository).saveOntologyModel(eq(NEW_GRAPH), any(Model.class));
-
-            assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
-                    .isInstanceOf(OntologyProcessingException.class)
-                    .hasMessage("Nepodařilo se uložit nový graf do Fuseki.")
-                    .hasRootCauseMessage("Save error");
-            // The rows roll back with the transaction.
-            verify(jenaTDB2Repository, never()).deleteGraph(anyString());
-        }
+        var order = org.mockito.Mockito.inOrder(graphWriteLock, outboxRepository, jenaTDB2Repository);
+        order.verify(graphWriteLock).claimUntilCompletion(GRAPH);
+        order.verify(outboxRepository).existsEarlierUnappliedForGraph(GRAPH, Long.MAX_VALUE);
+        order.verify(jenaTDB2Repository).fetchGraph(GRAPH);
     }
 
     @Nested
@@ -278,7 +120,7 @@ class OntologyEditOperationTest {
 
         @Test
         void checksTheEditedVocabularyBeforeSavingIt() {
-            givenEditResult(GRAPH, false);
+            givenAStoredVocabulary();
 
             operation.editOntology(ONTOLOGY_ID, editModel);
 
@@ -288,28 +130,16 @@ class OntologyEditOperationTest {
         }
 
         @Test
-        void checksARenamedVocabularyUnderItsNewIri() {
-            givenEditResult(NEW_GRAPH, true);
-            when(conceptMetadataRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of());
-            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).then(returnsFirstArg());
-
-            operation.editOntology(ONTOLOGY_ID, editModel);
-
-            verify(ofnWriteGate).requireWritableVocabulary(graph, NEW_GRAPH);
-        }
-
-        @Test
-        void aRefusedEditSavesAndMovesNothing() {
-            givenEditResult(NEW_GRAPH, true);
+        void aRefusedEditSavesNothing() {
+            givenAStoredVocabulary();
             OfnConformanceException refusal = new OfnConformanceException(OfnConformanceException.Context.WRITE,
-                    NEW_GRAPH, List.of(new ConformanceIssue(ConformanceIssue.Kind.VOCABULARY_INVALID, NEW_GRAPH,
+                    GRAPH, List.of(new ConformanceIssue(ConformanceIssue.Kind.VOCABULARY_INVALID, GRAPH,
                     "", "typ")));
             doThrow(refusal).when(ofnWriteGate).requireWritableVocabulary(any(Model.class), anyString());
 
             assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel)).isSameAs(refusal);
             verify(jenaTDB2Repository, never()).saveOntologyModel(anyString(), any(Model.class));
             verify(jenaTDB2Repository, never()).deleteGraph(anyString());
-            verify(ontologyMetadataRepository, never()).save(any());
             verify(metadataTouchService, never()).touchOntology(any());
         }
 
@@ -338,7 +168,7 @@ class OntologyEditOperationTest {
 
             @Test
             void savesAnOfnVocabulary() {
-                givenEditResult(GRAPH, false);
+                givenAStoredVocabulary();
 
                 operation.editOntology(ONTOLOGY_ID, editModel);
 
@@ -348,7 +178,7 @@ class OntologyEditOperationTest {
             @Test
             void refusesAVocabularyWithATripleOutsideOfn() {
                 vocabulary.addProperty(RDFS.label, "x");
-                givenEditResult(GRAPH, false);
+                givenAStoredVocabulary();
 
                 assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, editModel))
                         .isInstanceOf(OfnConformanceException.class);

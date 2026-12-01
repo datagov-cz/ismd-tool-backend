@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.outbox.OutboxRelay;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayScheduler;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxRetentionScheduler;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
@@ -56,8 +57,13 @@ public class OutboxFlowTestBeans {
     }
 
     @Bean
-    OutboxWriter outboxWriter(OutboxEntryRepository repository) {
-        return new OutboxWriter(repository);
+    GraphWriteLock graphWriteLock() {
+        return new GraphWriteLock();
+    }
+
+    @Bean
+    OutboxWriter outboxWriter(OutboxEntryRepository repository, GraphWriteLock graphWriteLock) {
+        return new OutboxWriter(repository, graphWriteLock);
     }
 
     @Bean

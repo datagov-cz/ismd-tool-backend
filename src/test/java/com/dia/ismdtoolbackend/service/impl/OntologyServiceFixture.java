@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.CommentRepository;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
@@ -66,6 +67,8 @@ public final class OntologyServiceFixture {
     private OfnWriteGate ofnWriteGate = OntologyUploadServiceFixture.ofnWriteGate();
     /** A mock: the real one needs a transaction. */
     private VocabularyLock vocabularyLock = mock(VocabularyLock.class);
+    /** A mock: the real one needs a transaction. */
+    private GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
     private NkdSparqlClient nkdSparqlClient = mock(NkdSparqlClient.class);
     /** Over a mock manager the write runs without a transaction; PG tests pass one over the real manager. */
     private ConceptWriteTransaction writeTransaction =
@@ -82,7 +85,7 @@ public final class OntologyServiceFixture {
 
     OntologyCreateOperation createOperation() {
         return new OntologyCreateOperation(ontologyMetadataRepository, conceptMetadataRepository,
-                ontologyMetadataMapper, outboxWriter, outboxRepository, outboxRelayTrigger, metadataEnricher(), ofnWriteGate,
+                ontologyMetadataMapper, outboxWriter, outboxRelayTrigger, metadataEnricher(), ofnWriteGate,
                 nkdLinkReconciler(), vocabularyLock);
     }
 
@@ -94,7 +97,7 @@ public final class OntologyServiceFixture {
     OntologyEditOperation editOperation() {
         return new OntologyEditOperation(ontologyMetadataRepository, conceptMetadataRepository, jenaTDB2Repository,
                 ontologyEditor, metadataTouchService, ontologyMetadataMapper, metadataEnricher(),
-                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock);
+                new InitialGraphGuard(outboxRepository), ofnWriteGate, graphWriteLock);
     }
 
     OntologyDeleteOperation deleteOperation() {

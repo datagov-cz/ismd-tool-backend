@@ -49,7 +49,7 @@ on the admin API for a human to retry. DONE rows are kept as an audit trail and 
 The outbox is the only write path for the covered sites — there is no switch and no direct-write
 fallback.
 
-**Covered write sites (4):** concept create, concept edit (incl. rename), concept delete, ontology
+**Covered write sites (4):** concept create, concept edit, concept delete, ontology
 delete. **Not covered:** ontology **upload** (still a direct write — this is the path the reconciler
 backstops).
 
@@ -253,11 +253,21 @@ Key correctness properties:
   earlier unapplied row exists for the same aggregate. On the outbox write path, the concept row is
   locked (`findWithLockById`, `PESSIMISTIC_WRITE`) so two concurrent edits of the same concept can't
   enqueue inverted rows.
-- **Rename keys on the pre-edit IRI.** An edit's outbox row uses the concept's IRI *before* the
-  edit, so a create-then-rename share one aggregate and order correctly.
+- **An IRI never changes.** A name edit changes labels only, so a create and every later edit share one
+  aggregate and order correctly.
 - **Idempotent apply.** A row's apply is a concept-scoped delete + insert, so re-applying is safe.
 - **Atomic failure.** A bad payload (e.g. corrupt N-Triples) marks **only that row** FAILED — it
   doesn't roll back earlier rows' DONE marks or wedge the queue silently.
+
+### Vocabulary edit
+
+A vocabulary edit reads the whole graph and replaces it directly. Two guards keep it apart from the outbox, both
+answering `409 ONTOLOGY_CREATION_CONFLICT`:
+
+- **Unapplied outbox row for the graph** (pending, or `FAILED` until an admin retries it): the edit is refused. A write
+  applied between the read and the replacement would be lost.
+- **`GraphWriteLock`**: `OutboxWriter` enters it for every concept write and graph delete, a vocabulary edit claims it
+  alone. Whoever comes second is refused. The lock lives in this instance, as `VocabularyLock` does.
 
 ## Reconciler detection model
 

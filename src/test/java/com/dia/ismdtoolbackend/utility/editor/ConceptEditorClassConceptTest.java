@@ -53,7 +53,7 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     }
 
     private ConceptEditor.EditResult edit() {
-        return conceptEditor.editConcept(CONCEPT, classConceptEditModel, model, null);
+        return conceptEditor.editConcept(CONCEPT, classConceptEditModel, model);
     }
 
     private Model snapshot() {
@@ -61,71 +61,34 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     }
 
     @Nested
-    class Rename {
+    class NameEdit {
 
         @Test
-        void newNameMovesEveryTripleToTheIriDerivedFromTheIdentifier() {
-            String oldIri = "https://slovnik.gov.cz/pojem/old-class";
-            Ttl.add(model, "<" + oldIri + "> a skos:Concept ; skos:prefLabel \"Old name\"@cs .");
-            classConceptEditModel.setNameModel(Texts.name("cs", "New name"));
-            classConceptEditModel.setIdentifier("ID-1");
-
-            ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
-
-            String newIri = DEFAULT_NS + "pojem/id-1";
-            assertThat(result.iriChanged).isTrue();
-            assertThat(result.newConceptIRI).isEqualTo(newIri);
-            assertThat(model.isIsomorphicWith(Ttl.parse(
-                    "<" + newIri + "> a skos:Concept ; skos:prefLabel \"New name\"@cs ."))).isTrue();
-        }
-
-        @Test
-        void incomingReferencesFollowTheRename() {
-            String oldIri = DEFAULT_NS + "pojem/stará-třída";
-            Ttl.add(model, """
-                    <%s> a owl:Class ; skos:prefLabel "Stará třída"@cs .
-                    <%s> rdfs:domain <%s> .
-                    """.formatted(oldIri, DEFAULT_NS + "pojem/vlastnost", oldIri));
-            classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
-
-            ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
-
-            assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nová-třída");
-            assertThat(iris(model, DEFAULT_NS + "pojem/vlastnost", RDFS.domain))
-                    .containsExactly(result.newConceptIRI);
-            assertThat(model.containsResource(model.getResource(oldIri))).isFalse();
-        }
-
-        @Test
-        void fieldsEditedInTheSameRequestReplaceTheCopiedValues() {
-            String oldIri = DEFAULT_NS + "pojem/stará-třída";
+        void fieldsEditedInTheSameRequestAreReplacedToo() {
+            String iri = DEFAULT_NS + "pojem/stará-třída";
             Ttl.add(model, """
                     <%s> a owl:Class, vsgov:typ-objektu-práva, l111:veřejný-údaj ;
                         skos:prefLabel "Stará třída"@cs ;
                         rdfs:subClassOf <https://example.com/old-broader> .
-                    """.formatted(oldIri));
+                    """.formatted(iri));
             classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
             classConceptEditModel.setType("subjekt");
             classConceptEditModel.setIsPublic(Boolean.FALSE);
             classConceptEditModel.setBroaderConcept(List.of("https://example.com/new-broader"));
 
-            ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
+            conceptEditor.editConcept(iri, classConceptEditModel, model);
 
-            String newIri = result.newConceptIRI;
-            assertThat(types(model, newIri)).containsExactlyInAnyOrder(OWL2.Class.getURI(), OfnIris.TYP_SUBJEKTU_PRAVA);
-            assertThat(iris(model, newIri, RDFS.subClassOf)).containsExactly("https://example.com/new-broader");
-            assertThat(model.containsResource(model.getResource(oldIri))).isFalse();
+            assertThat(types(model, iri)).containsExactlyInAnyOrder(OWL2.Class.getURI(), OfnIris.TYP_SUBJEKTU_PRAVA);
+            assertThat(iris(model, iri, RDFS.subClassOf)).containsExactly("https://example.com/new-broader");
         }
 
         @Test
-        void unchangedNameKeepsTheIri() {
+        void unchangedNameChangesNothing() {
             seedClass("");
             classConceptEditModel.setNameModel(Texts.name("cs", "Třída"));
 
             ConceptEditor.EditResult result = edit();
 
-            assertThat(result.iriChanged).isFalse();
-            assertThat(result.newConceptIRI).isEqualTo(CONCEPT);
             assertThat(result.changesCount).isZero();
         }
     }
@@ -148,9 +111,8 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
             classConceptEditModel.setSharingMethod(List.of("nesdílené"));
             classConceptEditModel.setBroaderConcept(List.of("https://example.com/new-broader"));
 
-            ConceptEditor.EditResult result = edit();
+            edit();
 
-            assertThat(result.iriChanged).isFalse();
             assertThat(types(model, CONCEPT)).containsExactlyInAnyOrder(OWL2.Class.getURI(), OfnIris.TYP_SUBJEKTU_PRAVA);
             assertThat(model.getResource(CONCEPT).hasProperty(AGENDA)).isFalse();
             assertThat(iris(model, CONCEPT, SHARING)).containsExactly(SHARING_ITEMS + "nesdílené");
@@ -312,15 +274,14 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
             classConceptEditModel.setDefinitionModel(Texts.definition("cs", "New definition"));
             classConceptEditModel.setAltNameModel(Texts.altName("cs", "New alt"));
 
-            ConceptEditor.EditResult result = edit();
+            edit();
 
             assertThat(model.isIsomorphicWith(Ttl.parse("""
                     <%s> a owl:Class ; skos:prefLabel "Nová třída"@cs ;
                         dct:description "New description"@cs ;
                         skos:definition "New definition"@cs ;
                         skos:altLabel "New alt"@cs .
-                    """.formatted(result.newConceptIRI)))).isTrue();
-            assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nová-třída");
+                    """.formatted(CONCEPT)))).isTrue();
         }
 
         @Test
@@ -437,18 +398,18 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
         }
 
         @Test
-        void renameWithTypeChangeAndNonPublicDropsTheOldClassification() {
-            String oldIri = DEFAULT_NS + "pojem/stará";
+        void nameAndTypeChangeAndNonPublicDropsTheOldClassification() {
+            String iri = DEFAULT_NS + "pojem/stará";
             Ttl.add(model, """
                     <%s> a owl:Class, vsgov:typ-objektu-práva, l111:veřejný-údaj ; skos:prefLabel "Stará"@cs .
-                    """.formatted(oldIri));
+                    """.formatted(iri));
             classConceptEditModel.setNameModel(Texts.name("cs", "Nová"));
             classConceptEditModel.setType("subjekt");
             classConceptEditModel.setIsPublic(Boolean.FALSE);
 
-            ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
+            conceptEditor.editConcept(iri, classConceptEditModel, model);
 
-            assertThat(types(model, result.newConceptIRI))
+            assertThat(types(model, iri))
                     .containsExactlyInAnyOrder(OWL2.Class.getURI(), OfnIris.TYP_SUBJEKTU_PRAVA);
         }
     }

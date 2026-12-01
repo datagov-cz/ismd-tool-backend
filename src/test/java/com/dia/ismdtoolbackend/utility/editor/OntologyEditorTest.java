@@ -1,7 +1,6 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
-import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
@@ -19,13 +18,10 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Ontology edits through {@link OntologyEditor}: name, description and the rename of the vocabulary IRI. */
+/** Ontology edits through {@link OntologyEditor}: name and description. */
 class OntologyEditorTest {
 
-    private static final String OLD_IRI = "https://example.com/vocab/old-ontology";
-    private static final String OLD_NS = OLD_IRI + "/";
-    private static final String NEW_IRI = "https://example.com/new-ontology";
-    private static final String NEW_NS = NEW_IRI + "/";
+    private static final String IRI = "https://example.com/vocab/ontology";
 
     private OntologyEditor ontologyEditor;
     private Model model;
@@ -56,146 +52,42 @@ class OntologyEditorTest {
                 .isTrue();
     }
 
-    @Nested
-    class Rename {
+    /** The IRI is permanent: only the vocabulary's own labels change. */
+    @Test
+    void aNewNameReplacesTheLabelAndTouchesNoIri() {
+        Ttl.add(model, """
+                <%1$s> skos:prefLabel "Old name"@cs ; dct:description "Popis"@cs ; <http://example.com/has> <%1$s/pojem/a> .
+                <%1$s/pojem/a> a skos:Concept ; skos:inScheme <%1$s> ; rdfs:subClassOf <%1$s/pojem/b> .
+                <%1$s/pojem/b> a skos:Concept ; skos:inScheme <%1$s> .
+                """.formatted(IRI));
 
-        @Test
-        void newNameMovesTheVocabularyAndEveryConceptInItsNamespace() {
-            Ttl.add(model, """
-                    <%1$s> skos:prefLabel "Old name"@cs ; dct:description "Old description"@cs ;
-                        <http://example.com/hasConcept> <%2$sconcept-1> .
-                    <%2$sconcept-1> a skos:Concept ; skos:prefLabel "Concept 1" .
-                    <%2$sconcept-2> a skos:Concept ; skos:prefLabel "Concept 2" .
-                    <%2$sother-subject> <http://example.com/refersTo> <%2$sconcept-1> .
-                    """.formatted(OLD_IRI, OLD_NS));
+        ontologyEditor.editOntology(edit("New ontology", null), model, IRI);
 
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(
-                    edit("New ontology", cs("New description")), model, OLD_NS, OLD_IRI);
+        assertModelIs("""
+                <%1$s> skos:prefLabel "New ontology"@cs ; dct:description "Popis"@cs ; <http://example.com/has> <%1$s/pojem/a> .
+                <%1$s/pojem/a> a skos:Concept ; skos:inScheme <%1$s> ; rdfs:subClassOf <%1$s/pojem/b> .
+                <%1$s/pojem/b> a skos:Concept ; skos:inScheme <%1$s> .
+                """.formatted(IRI));
+    }
 
-            assertThat(result.iriChanged).isTrue();
-            assertThat(result.newOntologyIRI).isEqualTo(NEW_IRI);
-            assertModelIs("""
-                    <%1$s> skos:prefLabel "New ontology"@cs ; dct:description "New description"@cs ;
-                        <http://example.com/hasConcept> <%2$sconcept-1> .
-                    <%2$sconcept-1> a skos:Concept ; skos:prefLabel "Concept 1" .
-                    <%2$sconcept-2> a skos:Concept ; skos:prefLabel "Concept 2" .
-                    <%3$sother-subject> <http://example.com/refersTo> <%2$sconcept-1> .
-                    """.formatted(NEW_IRI, NEW_NS, OLD_NS));
-        }
+    @Test
+    void nameAndClearedDescriptionInOneEdit() {
+        Ttl.add(model, "<%s> skos:prefLabel \"Old name\"@cs ; dct:description \"Popis\"@cs .".formatted(IRI));
 
-        @Test
-        void conceptsPointTheirSchemeAtTheNewVocabulary() {
-            Ttl.add(model, """
-                    <%1$s> skos:prefLabel "Old name"@cs .
-                    <%2$sconcept-1> a skos:Concept ; skos:inScheme <%1$s> .
-                    """.formatted(OLD_IRI, OLD_NS));
+        ontologyEditor.editOntology(edit("New ontology", Map.of()), model, IRI);
 
-            ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI);
-
-            assertModelIs("""
-                    <%1$s> skos:prefLabel "New ontology"@cs .
-                    <%2$sconcept-1> a skos:Concept ; skos:inScheme <%1$s> .
-                    """.formatted(NEW_IRI, NEW_NS));
-        }
-
-        @Test
-        void linksBetweenTwoRenamedConceptsPointAtTheNewIris() {
-            Ttl.add(model, """
-                    <%1$s> skos:prefLabel "Old name"@cs .
-                    <%2$spojem/a> a skos:Concept ; rdfs:subClassOf <%2$spojem/b> .
-                    <%2$spojem/b> a skos:Concept .
-                    """.formatted(OLD_IRI, OLD_NS));
-
-            ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI);
-
-            assertModelIs("""
-                    <%1$s> skos:prefLabel "New ontology"@cs .
-                    <%2$spojem/a> a skos:Concept ; rdfs:subClassOf <%2$spojem/b> .
-                    <%2$spojem/b> a skos:Concept .
-                    """.formatted(NEW_IRI, NEW_NS));
-        }
-
-        @Test
-        void editedNameAndDescriptionReplaceTheCopiedValues() {
-            Ttl.add(model, """
-                    <%s> skos:prefLabel "Old name"@cs ; dct:description "Old description"@cs .
-                    """.formatted(OLD_IRI));
-
-            ontologyEditor.editOntology(edit("New ontology", cs("New description")), model, OLD_NS, OLD_IRI);
-
-            assertModelIs("""
-                    <%s> skos:prefLabel "New ontology"@cs ; dct:description "New description"@cs .
-                    """.formatted(NEW_IRI));
-        }
-
-        @Test
-        void uneditedDescriptionMovesWithTheRename() {
-            Ttl.add(model, """
-                    <%s> skos:prefLabel "Old name"@cs ; dct:description "Kept description"@cs .
-                    """.formatted(OLD_IRI));
-
-            ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI);
-
-            assertModelIs("""
-                    <%s> skos:prefLabel "New ontology"@cs ; dct:description "Kept description"@cs .
-                    """.formatted(NEW_IRI));
-        }
-
-        @Test
-        void renameAndClearedDescriptionLeaveNoDescriptionOnTheNewIri() {
-            Ttl.add(model, """
-                    <%s> skos:prefLabel "Old name"@cs ; dct:description "Old description"@cs .
-                    """.formatted(OLD_IRI));
-
-            ontologyEditor.editOntology(edit("New ontology", Map.of()), model, OLD_NS, OLD_IRI);
-
-            assertModelIs("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(NEW_IRI));
-        }
-
-        @Test
-        void unchangedNameKeepsEveryIri() {
-            String iri = "https://example.com/vocab/ontology";
-            Ttl.add(model, """
-                    <%1$s> skos:prefLabel "Ontology"@cs ; <http://example.com/hasConcept> <%1$s/concept-1> .
-                    <%1$s/concept-1> a skos:Concept .
-                    """.formatted(iri));
-            Model before = ModelFactory.createDefaultModel().add(model);
-
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(
-                    edit("Ontology", null), model, iri + "/", iri);
-
-            assertThat(result.iriChanged).isFalse();
-            assertThat(result.newOntologyIRI).isEqualTo(iri);
-            assertThat(model.isIsomorphicWith(before)).isTrue();
-        }
-
-        @Test
-        void renameOntoAnIriAlreadyInTheModelIsRejectedWithoutAWrite() {
-            Ttl.add(model, """
-                    <%s> skos:prefLabel "Old name"@cs .
-                    <%s> skos:prefLabel "Existing ontology"@cs .
-                    """.formatted(OLD_IRI, NEW_IRI));
-            Model before = ModelFactory.createDefaultModel().add(model);
-
-            assertThatThrownBy(() -> ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI))
-                    .isExactlyInstanceOf(OntologyValidationException.class)
-                    .hasMessage("Ontology with IRI " + NEW_IRI + " already exists in the model");
-            assertThat(model.isIsomorphicWith(before)).isTrue();
-        }
+        assertModelIs("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(IRI));
     }
 
     @Nested
     class Labels {
 
-        private static final String IRI = "https://example.com/vocab/ontology";
-
         @Test
         void blankDescriptionRemovesIt() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs ; dct:description \"Popis\"@cs .".formatted(IRI));
 
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(edit(null, cs("")), model, IRI + "/", IRI);
+            ontologyEditor.editOntology(edit(null, cs("")), model, IRI);
 
-            assertThat(result.iriChanged).isFalse();
             assertModelIs("<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
         }
 
@@ -203,7 +95,7 @@ class OntologyEditorTest {
         void newDescriptionReplacesTheOldOne() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs ; dct:description \"Old\"@cs .".formatted(IRI));
 
-            ontologyEditor.editOntology(edit(null, cs("Updated")), model, IRI + "/", IRI);
+            ontologyEditor.editOntology(edit(null, cs("Updated")), model, IRI);
 
             assertModelIs("<%s> skos:prefLabel \"Slovník\"@cs ; dct:description \"Updated\"@cs .".formatted(IRI));
         }
@@ -217,7 +109,7 @@ class OntologyEditorTest {
             description.put("en", "New description");
             description.put("de", " ");
 
-            ontologyEditor.editOntology(edit(null, description), model, IRI + "/", IRI);
+            ontologyEditor.editOntology(edit(null, description), model, IRI);
 
             assertModelIs("""
                     <%s> skos:prefLabel "Slovník"@cs ; dct:description "Popis"@cs, "New description"@en .
@@ -228,42 +120,28 @@ class OntologyEditorTest {
         void emptyDescriptionMapOnAnUndescribedVocabularyChangesNothing() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
 
-            ontologyEditor.editOntology(edit(null, Map.of()), model, IRI + "/", IRI);
+            ontologyEditor.editOntology(edit(null, Map.of()), model, IRI);
 
             assertModelIs("<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
         }
 
         @Test
-        void englishNameIsAddedNextToTheCzechOneWithoutARename() {
+        void englishNameIsAddedNextToTheCzechOne() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
             OntologyEditModel editModel = new OntologyEditModel();
             editModel.setNameModel(Texts.name(Map.of("cs", "Slovník", "en", "Vocabulary")));
 
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, IRI + "/", IRI);
+            ontologyEditor.editOntology(editModel, model, IRI);
 
-            assertThat(result.iriChanged).isFalse();
             assertModelIs("<%s> skos:prefLabel \"Slovník\"@cs, \"Vocabulary\"@en .".formatted(IRI));
-        }
-
-        @Test
-        void nameWithoutCzechFallsBackToAnotherLanguageForTheIri() {
-            Ttl.add(model, "<%s> skos:prefLabel \"Vocabulary\"@en .".formatted(OLD_IRI));
-            OntologyEditModel editModel = new OntologyEditModel();
-            editModel.setNameModel(Texts.name("en", "New ontology"));
-
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
-
-            assertThat(result.newOntologyIRI).isEqualTo(NEW_IRI);
-            assertModelIs("<%s> skos:prefLabel \"New ontology\"@en .".formatted(NEW_IRI));
         }
 
         @Test
         void editWithNeitherNameNorDescriptionChangesNothing() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
 
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(new OntologyEditModel(), model, IRI + "/", IRI);
+            ontologyEditor.editOntology(new OntologyEditModel(), model, IRI);
 
-            assertThat(result.iriChanged).isFalse();
             assertModelIs("<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
         }
     }
@@ -273,30 +151,30 @@ class OntologyEditorTest {
 
         @Test
         void vocabularyMissingFromTheModelIsRejected() {
-            assertThatThrownBy(() -> ontologyEditor.editOntology(edit("X", null), model, OLD_NS, OLD_IRI))
+            assertThatThrownBy(() -> ontologyEditor.editOntology(edit("X", null), model, IRI))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Ontology with IRI " + OLD_IRI + " not found in the model");
+                    .hasMessage("Ontology with IRI " + IRI + " not found in the model");
         }
 
         @Test
         void transactionalModelIsCommittedOnSuccess() {
             Dataset dataset = DatasetFactory.createTxnMem();
             dataset.executeWrite(() -> Ttl.add(dataset.getDefaultModel(),
-                    "<%s> skos:prefLabel \"Old name\"@cs .".formatted(OLD_IRI)));
+                    "<%s> skos:prefLabel \"Old name\"@cs .".formatted(IRI)));
             Model txnModel = dataset.getDefaultModel();
 
-            ontologyEditor.editOntology(edit("New ontology", null), txnModel, OLD_NS, OLD_IRI);
+            ontologyEditor.editOntology(edit("New ontology", null), txnModel, IRI);
 
             assertThat(dataset.isInTransaction()).isFalse();
             assertThat(dataset.calculateRead(() -> txnModel.isIsomorphicWith(
-                    Ttl.parse("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(NEW_IRI))))).isTrue();
+                    Ttl.parse("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(IRI))))).isTrue();
         }
 
         @Test
         void failureWhileStagingIsWrappedAndRolledBack() {
             Dataset dataset = DatasetFactory.createTxnMem();
             dataset.executeWrite(() -> Ttl.add(dataset.getDefaultModel(),
-                    "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(OLD_IRI)));
+                    "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI)));
             Model txnModel = dataset.getDefaultModel();
             Model before = dataset.calculateRead(() -> ModelFactory.createDefaultModel().add(txnModel));
             OntologyEditModel failing = new OntologyEditModel() {
@@ -306,9 +184,9 @@ class OntologyEditorTest {
                 }
             };
 
-            assertThatThrownBy(() -> ontologyEditor.editOntology(failing, txnModel, OLD_NS, OLD_IRI))
+            assertThatThrownBy(() -> ontologyEditor.editOntology(failing, txnModel, IRI))
                     .isExactlyInstanceOf(OntologyProcessingException.class)
-                    .hasMessage("Failed to edit ontology: " + OLD_IRI)
+                    .hasMessage("Failed to edit ontology: " + IRI)
                     .hasRootCauseInstanceOf(IllegalStateException.class)
                     .hasRootCauseMessage("boom");
             assertThat(dataset.isInTransaction()).isFalse();

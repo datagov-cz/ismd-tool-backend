@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The editor's change set, replayed by the relay's {@code applyConceptDelta} against TDB2, must leave
  * TDB2 equal to the edited model. The relay deletes all of a concept's blank children when a delta
- * touches one, and keys a rename on the old IRI, so unchanged sources must ride the change set too.
+ * touches one, so unchanged sources must ride the change set too.
  */
 class ConceptEditorRelayReplayTest extends ConceptEditorTestBase {
 
@@ -40,7 +40,7 @@ class ConceptEditorRelayReplayTest extends ConceptEditorTestBase {
     }
 
     private ConceptEditor.EditResult editAndReplay() {
-        ConceptEditor.EditResult result = conceptEditor.editConcept(OLD, classConceptEditModel, model, GRAPH);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(OLD, classConceptEditModel, model);
         Model remove = ModelFactory.createDefaultModel().add(List.copyOf(result.statementsToRemove));
         Model add = ModelFactory.createDefaultModel().add(List.copyOf(result.statementsToAdd));
         tdb2.applyConceptDelta(OLD, GRAPH, remove, add);
@@ -52,7 +52,7 @@ class ConceptEditorRelayReplayTest extends ConceptEditorTestBase {
      * parses the stored payload anew, so its blank nodes are fresh, as they are over HTTP to Fuseki.
      */
     private void editAndReplayTwice() {
-        ConceptEditor.EditResult result = conceptEditor.editConcept(OLD, classConceptEditModel, model, GRAPH);
+        ConceptEditor.EditResult result = conceptEditor.editConcept(OLD, classConceptEditModel, model);
         String remove = nTriples(result.statementsToRemove);
         String add = nTriples(result.statementsToAdd);
         tdb2.applyConceptDelta(OLD, GRAPH, OutboxTriples.parse(remove), OutboxTriples.parse(add));
@@ -84,17 +84,16 @@ class ConceptEditorRelayReplayTest extends ConceptEditorTestBase {
     }
 
     @Test
-    void renameWithUnchangedSourcesKeepsTheirContents() {
+    void nameEditWithUnchangedSourcesKeepsTheirContents() {
         classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
 
-        ConceptEditor.EditResult result = editAndReplay();
+        editAndReplay();
 
-        assertThat(result.iriChanged).isTrue();
         assertTdb2EqualsTheEditedModel();
     }
 
     @Test
-    void renameReappliedAfterALostDone_leavesOneCopyOfEachSource() {
+    void nameEditReappliedAfterALostDone_leavesOneCopyOfEachSource() {
         classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
 
         editAndReplayTwice();
@@ -113,7 +112,7 @@ class ConceptEditorRelayReplayTest extends ConceptEditorTestBase {
     }
 
     @Test
-    void renameThatAlsoChangesOneSourceList() {
+    void nameEditThatAlsoChangesOneSourceList() {
         classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
         classConceptEditModel.setRelatedNonLegalSource(List.of());
 

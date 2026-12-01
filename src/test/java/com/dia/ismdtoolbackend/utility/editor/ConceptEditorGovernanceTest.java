@@ -19,7 +19,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ConceptEditorGovernanceTest extends ConceptEditorTestBase {
 
     private static final String CONCEPT = DEFAULT_NS + "pojem/vlastnost";
-    private static final String RENAMED = DEFAULT_NS + "pojem/nová-vlastnost";
     private static final String AGENDA_ITEMS = "https://rpp-opendata.egon.gov.cz/odrpp/zdroj/agenda/";
     private static final String AIS_ITEMS = "https://rpp-opendata.egon.gov.cz/odrpp/zdroj/isvs/";
     private static final String ITEMS = "https://data.dia.gov.cz/zdroj/číselníky/";
@@ -38,7 +37,7 @@ class ConceptEditorGovernanceTest extends ConceptEditorTestBase {
     }
 
     private ConceptEditor.EditResult edit() {
-        return conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
+        return conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model);
     }
 
     private void renameTo(String csName) {
@@ -83,17 +82,16 @@ class ConceptEditorGovernanceTest extends ConceptEditorTestBase {
         }
 
         @Test
-        void blankAgendaAndAisClearThemAlsoWhenTheEditRenames() {
+        void blankAgendaAndAisClearThemAlsoInANameEdit() {
             seedProperty("; a104:%s <%sA1> ; a104:%s <%s1>".formatted(AGENDA_LONG, AGENDA_ITEMS, UDAJE_AIS, AIS_ITEMS));
             renameTo("Nová vlastnost");
             propertyConceptEditModel.setAgendaCode("");
             propertyConceptEditModel.setAgendaSystemCode("");
 
-            ConceptEditor.EditResult result = edit();
+            edit();
 
-            assertThat(result.newConceptIRI).isEqualTo(RENAMED);
-            assertThat(model.getResource(RENAMED).hasProperty(AGENDA)).isFalse();
-            assertThat(model.getResource(RENAMED).hasProperty(AIS)).isFalse();
+            assertThat(model.getResource(CONCEPT).hasProperty(AGENDA)).isFalse();
+            assertThat(model.getResource(CONCEPT).hasProperty(AIS)).isFalse();
         }
 
         /** The full-snapshot edit the FE sends on save: every field present, none changed. */
@@ -205,7 +203,7 @@ class ConceptEditorGovernanceTest extends ConceptEditorTestBase {
         }
 
         @Test
-        void emptyListRemovesTheSourceLinksAlsoWhenTheEditRenames() {
+        void emptyListRemovesTheSourceLinksAlsoInANameEdit() {
             seedProperty("; slovníky:%s [ a <%s> ; <%s> \"https://example.com/doc\"^^xsd:anyURI ]"
                     .formatted(DEFINUJICI_NELEGISLATIVNI_ZDROJ, DIGITALNI_OBJEKT, SCHEMA_URL));
             renameTo("Nová vlastnost");
@@ -213,7 +211,7 @@ class ConceptEditorGovernanceTest extends ConceptEditorTestBase {
 
             edit();
 
-            assertThat(model.getResource(RENAMED).hasProperty(DEFINING_NON_LEGAL)).isFalse();
+            assertThat(model.getResource(CONCEPT).hasProperty(DEFINING_NON_LEGAL)).isFalse();
         }
 
         @Test

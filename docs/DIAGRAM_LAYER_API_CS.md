@@ -441,7 +441,7 @@ Každá položka nasadí nebo aktualizuje strukturální diff **jednoho pojmu**.
 
 **`conceptIri` adresuje *pojem*, ne uzel plátna.** VZTAH se vykresluje jako hrana a VLASTNOST jako řádek uvnitř své třídy a oba se nasazují přes totéž pole svým vlastním IRI. Hodnotou je plné IRI, volitelně s prefixem `iri:`. Je povinné (`@NotBlank`); položka bez něj je **400**.
 
-Overlay je **čistě strukturální** — žádný `label`/`name` zde není. Editace labelu se dělá v běžném editoru pojmů, ne v diagramu (změna labelu přejmenuje IRI pojmu).
+Overlay je **čistě strukturální** — žádný `label`/`name` zde není. Editace labelu se dělá v běžném editoru pojmů, ne v diagramu.
 
 | Pole | Platí pro | Význam |
 |---|---|---|

@@ -48,7 +48,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Predicate;
 
 import static com.dia.ismdtoolbackend.service.impl.ConceptServiceTestData.CONCEPT_ID;
 import static com.dia.ismdtoolbackend.service.impl.ConceptServiceTestData.CONCEPT_IRI;
@@ -73,6 +72,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(SignedInAdmin.class)
 class ConceptEditOperationTest {
 
+    private static final String NAME = "Osoba";
+
     private static final String NKD_SUPERCLASS = "https://slovník.gov.cz/agendový/104/pojem/nadrazena";
 
     private ConceptMetadataRepository conceptMetadataRepository;
@@ -86,7 +87,6 @@ class ConceptEditOperationTest {
     private OfnWriteGate ofnWriteGate;
     private ConceptEditOperation operation;
 
-    @Captor private ArgumentCaptor<Predicate<String>> iriTakenCaptor;
     @Captor private ArgumentCaptor<Set<Statement>> addedCaptor;
     @Captor private ArgumentCaptor<ConceptMetadataEntity> savedCaptor;
 
@@ -120,7 +120,7 @@ class ConceptEditOperationTest {
     /** The concept row and its graph load, and the editor answers {@code result}. */
     private void givenEditorReturns(EditResult result) {
         givenEditableConcept();
-        when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+        when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class)))
                 .thenReturn(result);
     }
 
@@ -137,7 +137,7 @@ class ConceptEditOperationTest {
     }
 
     private static EditResult unchanged() {
-        return new EditResult(CONCEPT_IRI, false, Set.of(), Set.of());
+        return new EditResult(NAME, Set.of(), Set.of());
     }
 
     private Statement prefLabel(String value) {
@@ -151,23 +151,12 @@ class ConceptEditOperationTest {
         void enqueuesTheEditorChangeSetsInsteadOfPuttingTheGraph() {
             Statement added = prefLabel("New");
 
-            editCommitting(new EditResult(CONCEPT_IRI, false, Set.of(), Set.of(added)));
+            editCommitting(new EditResult(NAME, Set.of(), Set.of(added)));
 
             verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), eq(Set.of()), addedCaptor.capture());
             assertThat(addedCaptor.getValue()).containsExactly(added);
             verify(outboxRelayTrigger).nudgeAfterCommit();
             verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any());
-        }
-
-        /** The pre-edit IRI keys the row, so a rename shares an aggregate with the concept's create. */
-        @Test
-        void keysARenameOnThePreEditIri() {
-            String newIri = GRAPH_NAME + "/pojem/renamed-concept";
-
-            editCommitting(new EditResult(newIri, true, Set.of(), Set.of()));
-
-            verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), anySet(), anySet());
-            verify(outboxWriter, never()).enqueueUpsert(anyString(), eq(newIri), anySet(), anySet());
         }
 
         @Test
@@ -209,7 +198,7 @@ class ConceptEditOperationTest {
         void anRdfOnlyChangeTouchesTheConceptAndOntology() {
             concept.setUpdatedAt(LocalDateTime.now().minusDays(1));
 
-            editCommitting(new EditResult(CONCEPT_IRI, false, Set.of(), Set.of(prefLabel("Nová definice"))));
+            editCommitting(new EditResult(NAME, Set.of(), Set.of(prefLabel("Nová definice"))));
 
             verify(metadataTouchService).touchConceptAndOntology(concept);
         }
@@ -230,7 +219,7 @@ class ConceptEditOperationTest {
             LocalDateTime before = LocalDateTime.now().minusDays(1);
             concept.setUpdatedAt(before);
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class)))
                     .thenThrow(new ConceptValidationException("neplatný vstup"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
@@ -246,7 +235,7 @@ class ConceptEditOperationTest {
     class Metadata {
 
         @Test
-        void keepsTheIriWhenTheEditDoesNotRenameIt() {
+        void keepsTheIri() {
             ConceptMetadataModel result = editCommitting(unchanged());
 
             assertThat(result.getConceptIri()).isEqualTo(CONCEPT_IRI);
@@ -254,24 +243,49 @@ class ConceptEditOperationTest {
         }
 
         @Test
-        void savesTheNewIriOfARename() {
-            String newIri = GRAPH_NAME + "/pojem/new-concept";
+        void savesTheEditedName() {
+            editModel.setNameModel(Texts.name("cs", "Updated Concept Name"));
 
-            ConceptMetadataModel result = editCommitting(new EditResult(newIri, true, Set.of(), Set.of()));
+            editCommitting(new EditResult("Updated Concept Name", Set.of(), Set.of()));
 
-            assertThat(result.getConceptIri()).isEqualTo(newIri);
             verify(conceptMetadataRepository).save(savedCaptor.capture());
-            assertThat(savedCaptor.getValue().getConceptIri()).isEqualTo(newIri);
+            assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Updated Concept Name");
+        }
+
+        /** The graph keeps the Czech label, so the stored name stays Czech too. */
+        @Test
+        void anEnglishOnlyEditKeepsTheCzechStoredName() {
+            editModel.setNameModel(Texts.name("en", "Person"));
+
+            editCommitting(new EditResult("Osoba", Set.of(), Set.of()));
+
+            verify(conceptMetadataRepository).save(savedCaptor.capture());
+            assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Osoba");
         }
 
         @Test
-        void savesTheEditedName() {
-            editModel.setNameModel(Texts.name("cs", "Updated Concept Name"));
+        void anEditWithoutANameLeavesTheStoredName() {
+            editModel.setNameModel(null);
+            concept.setConceptName("Uložený název");
 
             editCommitting(unchanged());
 
             verify(conceptMetadataRepository).save(savedCaptor.capture());
-            assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Updated Concept Name");
+            assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Uložený název");
+        }
+
+        /** The concept keeps its IRI and its tie to the NKD twin, whatever its name. */
+        @Test
+        void aNameEditOfAWorkingCopyKeepsTheIriAndTheCopy() {
+            concept.setIsPublished(true);
+            editModel.setNameModel(Texts.name("cs", "Nový název"));
+            editModel.setIdentifier(GRAPH_NAME + "/pojem/jiný");
+
+            editCommitting(new EditResult("Nový název", Set.of(), Set.of()));
+
+            verify(conceptMetadataRepository).save(savedCaptor.capture());
+            assertThat(savedCaptor.getValue().getConceptIri()).isEqualTo(CONCEPT_IRI);
+            assertThat(savedCaptor.getValue().getIsPublished()).isTrue();
         }
 
         @ParameterizedTest
@@ -291,7 +305,7 @@ class ConceptEditOperationTest {
             editModel.setExactMatch(List.of("https://example.org/pojem/osoba/"));
             List<List<String>> seenByEditor = new ArrayList<>();
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class)))
                     .thenAnswer(inv -> {
                         seenByEditor.add(List.copyOf(inv.<ConceptEditModel>getArgument(1).getExactMatch()));
                         return unchanged();
@@ -301,54 +315,6 @@ class ConceptEditOperationTest {
             operation.editConcept(CONCEPT_ID, editModel);
 
             assertThat(seenByEditor).containsExactly(List.of("https://example.org/pojem/osoba"));
-        }
-
-        /** Re-saving a concept under its own IRI is not a collision; another concept's IRI is. */
-        @Test
-        void iriUniquenessExcludesTheEditedConcept() {
-            editCommitting(unchanged());
-            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), iriTakenCaptor.capture());
-            Predicate<String> iriTaken = iriTakenCaptor.getValue();
-
-            when(conceptMetadataRepository.findByConceptIri("http://example.org/pojem/x"))
-                    .thenReturn(Optional.of(concept));
-            ConceptMetadataEntity other = new ConceptMetadataEntity();
-            other.setId(CONCEPT_ID + 1);
-            when(conceptMetadataRepository.findByConceptIri("http://example.org/pojem/y"))
-                    .thenReturn(Optional.of(other));
-            when(conceptMetadataRepository.findByConceptIri("http://example.org/pojem/z"))
-                    .thenReturn(Optional.empty());
-
-            assertThat(iriTaken.test("http://example.org/pojem/x")).isFalse();
-            assertThat(iriTaken.test("http://example.org/pojem/y")).isTrue();
-            assertThat(iriTaken.test("http://example.org/pojem/z")).isFalse();
-        }
-
-        /** Stored triples without a concept row (an upload-rejected concept kept as a reference) take the IRI. */
-        @Test
-        void anIriWithStoredTriplesIsTaken() {
-            String leftover = GRAPH_NAME + "/pojem/odmítnutý";
-            String referencedOnly = GRAPH_NAME + "/pojem/jen-odkaz";
-            graph.add(graph.createResource(leftover), RDF.type, OWL2.Class);
-            graph.add(conceptResource, RDFS.seeAlso, graph.createResource(referencedOnly));
-            editCommitting(unchanged());
-            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), iriTakenCaptor.capture());
-            Predicate<String> iriTaken = iriTakenCaptor.getValue();
-
-            assertThat(iriTaken.test(leftover)).isTrue();
-            assertThat(iriTaken.test(referencedOnly)).isFalse();
-        }
-
-        @Test
-        void refusesARenameOutsideTheVocabularyNamespace() {
-            String foreignIri = "https://slovník.gov.cz/jiný/pojem/x";
-            givenEditorReturns(new EditResult(foreignIri, true, Set.of(), Set.of()));
-
-            assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("neleží ve jmenném prostoru");
-            verifyNoInteractions(outboxWriter);
-            verify(conceptMetadataRepository, never()).save(any());
         }
     }
 
@@ -382,7 +348,7 @@ class ConceptEditOperationTest {
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
                     .isInstanceOf(RdfDataMissingException.class)
                     .hasMessageContaining("úložišti RDF chybí");
-            verify(conceptEditor, never()).editConcept(anyString(), any(), any(), anyString(), any());
+            verify(conceptEditor, never()).editConcept(anyString(), any(), any());
         }
 
         @Test
@@ -395,7 +361,7 @@ class ConceptEditOperationTest {
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
                     .isInstanceOf(RdfDataMissingException.class)
                     .hasMessageContaining("je evidován, ale ve slovníku");
-            verify(conceptEditor, never()).editConcept(anyString(), any(), any(), anyString(), any());
+            verify(conceptEditor, never()).editConcept(anyString(), any(), any());
         }
     }
 
@@ -426,15 +392,6 @@ class ConceptEditOperationTest {
             assertThat(gateSawTheNkdDelta).isTrue();
             assertThat(graph.contains(copyTriple)).as("the fetched model is left as the editor made it").isFalse();
             verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), anySet(), anySet());
-        }
-
-        @Test
-        void checksTheRenamedIri() {
-            String newIri = GRAPH_NAME + "/pojem/renamed-concept";
-
-            editCommitting(new EditResult(newIri, true, Set.of(), Set.of()));
-
-            verify(ofnWriteGate).requireWritableConcepts(any(Model.class), eq(GRAPH_NAME), eq(List.of(newIri)));
         }
 
         @Test
@@ -483,8 +440,8 @@ class ConceptEditOperationTest {
             }
 
             private void givenTheEditorAdds(Statement added) {
-                when(conceptEditor.editConcept(eq(OWNED_IRI), eq(editModel), any(Model.class), eq(OWNED_GRAPH), any()))
-                        .thenReturn(new EditResult(OWNED_IRI, false, Set.of(), Set.of(added)));
+                when(conceptEditor.editConcept(eq(OWNED_IRI), eq(editModel), any(Model.class)))
+                        .thenReturn(new EditResult(NAME, Set.of(), Set.of(added)));
             }
 
             @Test
@@ -525,7 +482,7 @@ class ConceptEditOperationTest {
         void keepsAnInputErrorFromTheEditorUnwrapped() {
             givenEditableConcept();
             OntologyInputException invalid = new OntologyInputException("Neplatné IRI číselníku: x");
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class)))
                     .thenThrow(invalid);
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel)).isSameAs(invalid);
@@ -535,7 +492,7 @@ class ConceptEditOperationTest {
         @Test
         void wrapsAnEditorFailure() {
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class)))
                     .thenThrow(new RuntimeException("Editor error"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
@@ -548,7 +505,7 @@ class ConceptEditOperationTest {
         @Test
         void passesAValidationFailureThroughUnwrapped() {
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class)))
                     .thenThrow(new ConceptValidationException("Neplatné hodnoty v úpravě pojmu: exactMatch"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
