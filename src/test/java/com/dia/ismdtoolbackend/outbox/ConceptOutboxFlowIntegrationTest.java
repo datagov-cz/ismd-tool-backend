@@ -96,6 +96,42 @@ class ConceptOutboxFlowIntegrationTest extends OutboxFlowTestBase {
         assertThat(tdb2.dataset().getNamedModel(GRAPH).isEmpty()).as("nothing reached TDB2").isTrue();
     }
 
+    private static final String CODE_LIST = "https://data.mvcr.gov.cz/zdroj/číselníky/sdílený";
+
+    private ClassConceptModel classWithCodeList(String name, String dataset) {
+        ClassConceptModel m = classModel(name);
+        m.setCodeListIri(CODE_LIST);
+        m.setCodeListDataset(dataset);
+        return m;
+    }
+
+    private List<String> storedDatasets() {
+        return tdb2.fetchCodeListDatasets(CODE_LIST, GRAPH);
+    }
+
+    @Test
+    void createWithAStoredCodeList_replacesItsDataset() {
+        service.createConcept(classWithCodeList("Alpha", "https://data.gov.cz/zdroj/datové-sady/stara"), USER);
+
+        service.createConcept(classWithCodeList("Beta", "https://data.gov.cz/zdroj/datové-sady/nova"), USER);
+
+        assertThat(storedDatasets()).containsExactly("https://data.gov.cz/zdroj/datové-sady/nova");
+    }
+
+    @Test
+    void deleteConcept_removesItsCodeListWithTheLastLink() {
+        String dataset = "https://data.gov.cz/zdroj/datové-sady/stara";
+        service.createConcept(classWithCodeList("Alpha", dataset), USER);
+        service.createConcept(classWithCodeList("Beta", dataset), USER);
+        List<Long> ids = conceptMetadataRepository.findAll().stream().map(ConceptMetadataEntity::getId).toList();
+
+        service.deleteConcept(ids.get(0));
+        assertThat(storedDatasets()).containsExactly(dataset);
+
+        service.deleteConcept(ids.get(1));
+        assertThat(storedDatasets()).isEmpty();
+    }
+
     @Test
     void deleteConcept_graphMissing_stillRemovesMetadata() {
         service.createConcept(classModel("Alpha"), USER);

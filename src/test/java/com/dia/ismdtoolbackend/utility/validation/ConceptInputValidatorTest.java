@@ -7,13 +7,21 @@ import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.DigitalObjectModel;
 import com.dia.ismdtoolbackend.models.concept.PropertyConceptModel;
 import com.dia.ismdtoolbackend.models.concept.RelationshipConceptModel;
+import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
+import com.dia.ismdtoolbackend.testsupport.fixtures.EditModels;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator.InvalidInput;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.vocabulary.OWL2;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -383,6 +391,57 @@ class ConceptInputValidatorTest {
         void nullModelYieldsNoProblems() {
             assertThat(ConceptInputValidator.validate((ClassConceptModel) null)).isEmpty();
             assertThat(ConceptInputValidator.validate((ClassConceptEditModel) null)).isEmpty();
+        }
+    }
+
+    /** The payload type selects the editor, so a wrong one would write another type's fields onto the concept. */
+    @Nested
+    class StoredType {
+
+        private static Resource stored(Resource... kinds) {
+            Resource concept = ModelFactory.createDefaultModel().createResource("https://slovník.gov.cz/test/pojem/a");
+            concept.addProperty(RDF.type, SKOS.Concept);
+            for (Resource kind : kinds) concept.addProperty(RDF.type, kind);
+            return concept;
+        }
+
+        private static final Map<Resource, ConceptEditModel> MODEL_OF_KIND = Map.of(
+                OWL2.Class, EditModels.trida(),
+                OWL2.DatatypeProperty, EditModels.vlastnost(),
+                OWL2.ObjectProperty, EditModels.vztah());
+
+        @Test
+        void onlyTheStoredTypeIsAccepted() {
+            MODEL_OF_KIND.forEach((storedKind, matching) -> MODEL_OF_KIND.forEach((kind, payload) -> {
+                List<String> problems = fields(ConceptInputValidator.validate(payload, stored(storedKind)));
+                if (kind.equals(storedKind)) {
+                    assertThat(problems).isEmpty();
+                } else {
+                    assertThat(problems).as(payload.getConceptType() + " on " + storedKind).containsExactly("conceptType");
+                }
+            }));
+        }
+
+        @Test
+        void theMessageNamesBothTypes() {
+            assertThat(ConceptInputValidator.validate(EditModels.trida(), stored(OWL2.ObjectProperty)).get(0).toString())
+                    .isEqualTo("conceptType='TRIDA' (typ pojmu nelze změnit, uložený typ je VZTAH)");
+        }
+
+        @Test
+        void theTypeProblemIsReportedTogetherWithTheOthers() {
+            ClassConceptEditModel m = editModel();
+            m.setAgendaCode("bogus");
+
+            assertThat(fields(ConceptInputValidator.validate(m, stored(OWL2.DatatypeProperty))))
+                    .containsExactly("conceptType", "agendaCode");
+        }
+
+        @Test
+        void noKindOrSeveralKindsAreLeftToTheWriteGate() {
+            assertThat(ConceptInputValidator.validate(editModel(), stored())).isEmpty();
+            assertThat(ConceptInputValidator.validate(editModel(),
+                    stored(OWL2.DatatypeProperty, OWL2.ObjectProperty))).isEmpty();
         }
     }
 

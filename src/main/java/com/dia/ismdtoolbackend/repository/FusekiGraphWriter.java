@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.repository;
 
+import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.sparql.FusekiSparqlExecutor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.graph.Node;
@@ -18,10 +19,27 @@ import org.apache.jena.update.UpdateRequest;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+
+import static com.dia.ismdtoolbackend.constants.VocabularyConstants.MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU;
+import static com.dia.ismdtoolbackend.constants.VocabularyConstants.OFN_NAMESPACE_LEGAL;
 
 /** Graph and concept writes against Fuseki. Reached through {@link JenaTDB2Repository}. */
 @Slf4j
 final class FusekiGraphWriter {
+
+    /**
+     * A číselník goes with the last concept linked to it; one that is also a concept loses only the statements
+     * that make it a číselník. Mirrors the edit path (ConceptCodeListUpdater).
+     */
+    private static final String DELETE_OWN_CODE_LISTS =
+            "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> DELETE { GRAPH ?g { ?codeList ?p ?o } } WHERE { GRAPH ?g { " +
+            "  ?concept ?link ?codeList . ?codeList ?p ?o . " +
+            "  FILTER NOT EXISTS { ?other ?link ?codeList FILTER(?other != ?concept) } " +
+            "  FILTER(?p = ?dataset || (?p = rdf:type && ?o = ?codeListType) || NOT EXISTS { " +
+            "    ?codeList a ?kind VALUES ?kind { " + OfnIris.OWL_KINDS.stream()
+                    .map(kind -> "<" + kind + ">").collect(Collectors.joining(" ")) + " } }) " +
+            "} }; ";
 
     private final FusekiSparqlExecutor executor;
 
@@ -49,11 +67,15 @@ final class FusekiGraphWriter {
                         }
                         ParameterizedSparqlString pss = new ParameterizedSparqlString();
                         pss.setCommandText(
+                                DELETE_OWN_CODE_LISTS +
                                 "DELETE WHERE { GRAPH ?g { ?concept ?p ?o } }; " +
                                 "DELETE WHERE { GRAPH ?g { ?s ?p ?concept } }"
                         );
                         pss.setIri("g", graphName);
                         pss.setIri("concept", conceptUri);
+                        pss.setIri("link", OfnIris.MA_INSTANCE_CISELNIKEM);
+                        pss.setIri("codeListType", OfnIris.CISELNIK);
+                        pss.setIri("dataset", OFN_NAMESPACE_LEGAL + MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU);
                         conn.update(pss.toString());
                         log.info("Successfully deleted concept from TDB2 graph {}: {}",
                                 graphName, conceptUri);
