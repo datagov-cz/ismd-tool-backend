@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.enums.SearchSource;
 import com.dia.ismdtoolbackend.enums.SearchType;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,7 +62,7 @@ class IsmdOntologySearch {
                         .type(SearchType.ONTOLOGY)
                         .source(SearchSource.ISMD)
                         .isPublished(e.getIsPublished())
-                        .lastModified(e.getUpdatedAt() != null ? e.getUpdatedAt().toString() : null)
+                        .lastModified(StoredTimestamps.format(e.getUpdatedAt()))
                         .build())
                 .toList();
     }
@@ -153,7 +154,7 @@ class IsmdOntologySearch {
             if (dto.getSlug() == null) dto.setSlug(e.getSlug());
             if (dto.getIsPublished() == null) dto.setIsPublished(e.getIsPublished());
             if (dto.getLastModified() == null && e.getUpdatedAt() != null) {
-                dto.setLastModified(e.getUpdatedAt().toString());
+                dto.setLastModified(StoredTimestamps.format(e.getUpdatedAt()));
             }
         }
     }

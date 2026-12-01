@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.DiagramNameConflictException;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -81,7 +82,7 @@ class DiagramLifecycleOperation {
                 ontology.getGraphName(),
                 null,
                 diagram.getNodes().size(),
-                diagram.getUpdatedAt() != null ? diagram.getUpdatedAt().toString() : null);
+                StoredTimestamps.format(diagram.getUpdatedAt()));
     }
 
     /**

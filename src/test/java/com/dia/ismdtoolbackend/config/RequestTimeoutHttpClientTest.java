@@ -40,6 +40,10 @@ class RequestTimeoutHttpClientTest {
 
     private static final Duration TIMEOUT = Duration.ofMillis(300);
     private static final int STALL_MS = 3000;
+    /** For tests whose request must succeed or fail on its body: a slow machine may not hit it. */
+    private static final Duration AMPLE = Duration.ofSeconds(30);
+    /** Many times the gap between two chunks of a slow body. */
+    private static final Duration BODY_IDLE = Duration.ofSeconds(1);
 
     @RegisterExtension
     static final WireMockExtension WM = WireMockExtension.newInstance()
@@ -58,9 +62,17 @@ class RequestTimeoutHttpClientTest {
                 .build();
     }
 
-    private static HttpClient client(String user, String password) {
-        return new RequestTimeoutHttpClient(JenaConfig.buildFusekiHttpClient(5000, user, password), TIMEOUT,
-                TIMEOUT);
+    private static HttpClient client(String user, String password, Duration request, Duration bodyIdle) {
+        return new RequestTimeoutHttpClient(JenaConfig.buildFusekiHttpClient(5000, user, password), request,
+                bodyIdle);
+    }
+
+    private static HttpClient shortRequestTimeout() {
+        return client("", "", TIMEOUT, AMPLE);
+    }
+
+    private static HttpClient shortBodyIdle() {
+        return client("", "", AMPLE, TIMEOUT);
     }
 
     @Test
@@ -68,7 +80,7 @@ class RequestTimeoutHttpClientTest {
         WM.stubFor(post(urlEqualTo("/ds/update")).willReturn(aResponse().withStatus(204).withFixedDelay(STALL_MS)));
 
         long start = System.nanoTime();
-        try (RDFConnection conn = connection(client("", ""))) {
+        try (RDFConnection conn = connection(shortRequestTimeout())) {
             assertThatThrownBy(() -> conn.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }"))
                     .hasRootCauseInstanceOf(HttpTimeoutException.class);
         }
@@ -80,7 +92,7 @@ class RequestTimeoutHttpClientTest {
         WM.stubFor(get(urlPathEqualTo("/ds/data")).willReturn(aResponse().withStatus(200)
                 .withHeader("Content-Type", "text/turtle").withBody("").withFixedDelay(STALL_MS)));
 
-        try (RDFConnection conn = connection(client("", ""))) {
+        try (RDFConnection conn = connection(shortRequestTimeout())) {
             assertThatThrownBy(() -> conn.fetch("urn:g")).hasRootCauseInstanceOf(HttpTimeoutException.class);
         }
     }
@@ -94,7 +106,7 @@ class RequestTimeoutHttpClientTest {
                 .withHeader("Authorization", equalTo(basic))
                 .willReturn(aResponse().withStatus(204)));
 
-        try (RDFConnection conn = connection(client("ismd", "pw"))) {
+        try (RDFConnection conn = connection(client("ismd", "pw", AMPLE, AMPLE))) {
             assertThatCode(() -> conn.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }")).doesNotThrowAnyException();
         }
     }
@@ -114,7 +126,7 @@ class RequestTimeoutHttpClientTest {
     void aBodyThatStallsAfterTheHeadersFailsAtTheIdleTimeout() throws Exception {
         try (StallingServer server = new StallingServer()) {
             long start = System.nanoTime();
-            try (RDFConnection conn = connection(client("", ""), server.baseUrl())) {
+            try (RDFConnection conn = connection(shortBodyIdle(), server.baseUrl())) {
                 assertThatThrownBy(() -> conn.queryResultSet("SELECT * { ?s ?p ?o }", rs -> rs.forEachRemaining(r -> { })))
                         .hasRootCauseInstanceOf(HttpTimeoutException.class);
             }
@@ -127,7 +139,7 @@ class RequestTimeoutHttpClientTest {
         Semaphore permits = new Semaphore(1);
         try (StallingServer server = new StallingServer()) {
             FusekiSparqlExecutor executor = new FusekiSparqlExecutor(permits, 1000,
-                    () -> connection(client("", ""), server.baseUrl()));
+                    () -> connection(shortBodyIdle(), server.baseUrl()));
 
             assertThatThrownBy(() -> executor.execute("stalled select", "Dotaz selhal.",
                     conn -> {
@@ -145,9 +157,9 @@ class RequestTimeoutHttpClientTest {
         String body = "<urn:s> <urn:p> \"" + "x".repeat(4000) + "\" .\n";
         WM.stubFor(get(urlPathEqualTo("/ds/data")).willReturn(aResponse().withStatus(200)
                 .withHeader("Content-Type", "application/n-triples").withBody(body)
-                .withChunkedDribbleDelay(8, (int) TIMEOUT.toMillis() * 3)));
+                .withChunkedDribbleDelay(30, (int) BODY_IDLE.toMillis() * 3 / 2)));
 
-        try (RDFConnection conn = connection(client("", ""))) {
+        try (RDFConnection conn = connection(client("", "", AMPLE, BODY_IDLE))) {
             assertThat(conn.fetch("urn:g").size()).isEqualTo(1);
         }
     }
@@ -158,10 +170,11 @@ class RequestTimeoutHttpClientTest {
         WM.stubFor(get(urlEqualTo("/big")).willReturn(aResponse().withStatus(200).withBody(large)));
         HttpRequest request = HttpRequest.newBuilder(URI.create(WM.baseUrl() + "/big")).build();
 
-        HttpResponse<InputStream> response = client("", "").send(request, HttpResponse.BodyHandlers.ofInputStream());
+        HttpResponse<InputStream> response = client("", "", AMPLE, BODY_IDLE)
+                .send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = response.body()) {
             in.read(new byte[1024]);
-            Thread.sleep(TIMEOUT.toMillis() * 3);
+            Thread.sleep(BODY_IDLE.toMillis() * 3 / 2);
             assertThat(in.readAllBytes()).hasSize(large.length - 1024);
         }
     }

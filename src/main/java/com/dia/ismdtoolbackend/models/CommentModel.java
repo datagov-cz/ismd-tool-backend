@@ -4,7 +4,7 @@ import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Data
 @Getter
@@ -15,5 +15,5 @@ public class CommentModel {
     private String comment;
     private String ontologyIRI;
     private String conceptIRI;
-    private LocalDateTime postedTime;
+    private Instant postedTime;
 }
