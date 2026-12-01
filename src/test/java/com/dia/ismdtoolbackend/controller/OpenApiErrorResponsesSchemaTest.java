@@ -11,6 +11,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -93,5 +96,24 @@ class OpenApiErrorResponsesSchemaTest {
 
         assertThat(page.path("properties").propertyNames()).contains("items", "totalCount", "limit", "offset");
         assertThat(list.path("parameters").toString()).contains("\"q\"", "\"sort\"", "\"graphName\"", "\"limit\"");
+    }
+
+    /** Orval names the client function after the operationId; a parameter of the same name shadows it. */
+    @Test
+    void noOperationIdEqualsOneOfItsParameterNames() throws Exception {
+        List<String> operations = new ArrayList<>();
+        List<String> collisions = new ArrayList<>();
+        spec().path("paths").forEach(path -> path.forEach(operation -> {
+            String id = operation.path("operationId").asText();
+            operations.add(id);
+            operation.path("parameters").forEach(parameter -> {
+                if (id.equals(parameter.path("name").asText())) {
+                    collisions.add(id);
+                }
+            });
+        }));
+
+        assertThat(operations).contains("getOntologyList");
+        assertThat(collisions).isEmpty();
     }
 }
