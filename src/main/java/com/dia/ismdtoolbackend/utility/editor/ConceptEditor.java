@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.enums.ConceptType;
@@ -14,9 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
-import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
 @Component
 @RequiredArgsConstructor
@@ -59,16 +58,8 @@ public class ConceptEditor {
             throw new IllegalArgumentException("Concept with IRI " + conceptIri + " not found in the model");
         }
 
-        // Pre-flight validation: reject the whole edit (HTTP 400) before any model
-        // mutation if any supplied value is invalid. Atomic — nothing is written on
-        // rejection. Mirrors the validity checks the field updaters apply.
-        List<ConceptInputValidator.InvalidInput> invalid = ConceptInputValidator.validate(editModel, existingConcept);
-        if (!invalid.isEmpty()) {
-            String detail = invalid.stream()
-                    .map(ConceptInputValidator.InvalidInput::toString)
-                    .collect(Collectors.joining("; "));
-            throw new ConceptValidationException("Neplatné hodnoty v úpravě pojmu: " + detail);
-        }
+        // Rejects the whole edit (HTTP 400) before any model mutation.
+        ConceptInputValidator.requireValid(editModel, existingConcept);
 
         iriFactory.useEffectiveNamespace(graphName);
 

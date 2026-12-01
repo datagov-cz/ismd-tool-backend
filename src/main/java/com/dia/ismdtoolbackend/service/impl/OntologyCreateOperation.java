@@ -148,7 +148,7 @@ class OntologyCreateOperation {
         vocabularyLock.claimUntilCompletion(graph);
         requireFree(graph);
 
-        var prepared = VocabularyConceptBuilder.prepare(request, graph, userId);
+        var prepared = VocabularyConceptBuilder.prepare(request, graph);
         prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
                 ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
         for (String iri : prepared.conceptIris().values()) {

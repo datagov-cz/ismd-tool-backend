@@ -98,7 +98,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
             + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
             + " @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> ."
             + " <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ."
-            + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY + "> .";
+            + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel \"Osoba\"@cs ; skos:inScheme <" + VOCABULARY + "> .";
 
     @Autowired private OntologyUploadServiceImpl uploadService;
     @Autowired private OntologyMetadataRepository ontologyRepository;
@@ -129,20 +129,28 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
     /** The IRI does not follow the name, so its last part may be an old name. */
     @Test
     void upload_storesTheCzechLabelAsTheName_orTheIriTail() throws Exception {
-        String labelled = " <" + CONCEPT + "> skos:prefLabel \"Fyzická osoba\"@cs, \"Person\"@en .";
+        String renamed = TURTLE.replace("\"Osoba\"@cs", "\"Fyzická osoba\"@cs, \"Person\"@en");
         String longOne = VOCABULARY + "/pojem/dlouhý";
         String tooLong = " <" + longOne + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
                 + "> ; skos:prefLabel \"" + "a".repeat(256) + "\"@cs .";
-        String english = VOCABULARY + "/pojem/jen-anglicky";
-        String unnamed = " <" + english + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
-                + "> ; skos:prefLabel \"Only English\"@en .";
 
-        uploadService.uploadFromFile(file(TURTLE + labelled + tooLong + unnamed), "user", null, null);
+        uploadService.uploadFromFile(file(renamed + tooLong), "user", null, null);
 
         assertThat(conceptRepository.findByConceptIri(CONCEPT).orElseThrow().getConceptName()).isEqualTo("Fyzická osoba");
         assertThat(conceptRepository.findByConceptIri(CONCEPT).orElseThrow().getSlug()).isEqualTo("upload-tx-osoba");
         assertThat(conceptRepository.findByConceptIri(longOne).orElseThrow().getConceptName()).isEqualTo("dlouhý");
-        assertThat(conceptRepository.findByConceptIri(english).orElseThrow().getConceptName()).isEqualTo("jen-anglicky");
+    }
+
+    @Test
+    void upload_rejectsAConceptWithoutACzechName() throws Exception {
+        String english = VOCABULARY + "/pojem/jen-anglicky";
+        String unnamed = " <" + english + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
+                + "> ; skos:prefLabel \"Only English\"@en .";
+
+        uploadService.uploadFromFile(file(TURTLE + unnamed), "user", null, null);
+
+        assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
+        assertThat(conceptRepository.findByConceptIri(english)).isEmpty();
     }
 
     @Test
