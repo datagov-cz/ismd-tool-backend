@@ -24,7 +24,11 @@ import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.Property;
+import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.RDF;
 import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputView;
@@ -35,6 +39,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
+
+import static com.dia.ismdtoolbackend.constants.VocabularyConstants.MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU;
+import static com.dia.ismdtoolbackend.constants.VocabularyConstants.OFN_NAMESPACE_LEGAL;
 
 /** Creates a concept: builds its RDF, queues the write and saves its metadata row. */
 @Slf4j
@@ -114,14 +121,30 @@ class ConceptCreateOperation {
         nkdLinkReconciler.rejectPublishedDomainRange(conceptUri, createModel.getConceptTypeEnum(), ontologyGraphName,
                 conceptResource.getModel(), nkd);
 
-        // Enqueue the concept's triples (empty remove set), committed atomically with the metadata
+        // Enqueue the concept's triples and any dataset they replace, committed atomically with the metadata
         // below. If the PG tx fails, the outbox row rolls back with it, so nothing reaches TDB2.
-        outboxWriter.enqueueUpsert(ontologyGraphName, conceptUri, java.util.Set.of(),
+        outboxWriter.enqueueUpsert(ontologyGraphName, conceptUri,
+                replacedCodeListDatasets(conceptResource.getModel(), ontologyGraphName),
                 conceptResource.getModel().listStatements().toSet());
         ConceptMetadataEntity savedEntity = saveMetadata(createModel, userId, conceptUri);
         nkdLinkReconciler.takeNkdCopies(savedEntity, conceptResource.getModel(), nkd);
         outboxRelayTrigger.nudgeAfterCommit();
         return conceptMetadataMapper.toDto(savedEntity);
+    }
+
+    /** A číselník has one dataset: linking a stored one with another dataset replaces it, as the edit path does. */
+    private Set<Statement> replacedCodeListDatasets(Model concept, String graphName) {
+        Property datasetProperty = concept.createProperty(OFN_NAMESPACE_LEGAL + MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU);
+        Set<Statement> replaced = new HashSet<>();
+        for (Statement dataset : concept.listStatements(null, datasetProperty, (RDFNode) null).toList()) {
+            Resource codeList = dataset.getSubject();
+            for (String stored : jenaTDB2Repository.fetchCodeListDatasets(codeList.getURI(), graphName)) {
+                if (!stored.equals(dataset.getResource().getURI())) {
+                    replaced.add(concept.createStatement(codeList, datasetProperty, concept.createResource(stored)));
+                }
+            }
+        }
+        return replaced;
     }
 
     Resource createConceptResource(ConceptCreateModel createModel) {

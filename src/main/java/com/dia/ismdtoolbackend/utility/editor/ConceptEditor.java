@@ -56,7 +56,7 @@ public class ConceptEditor {
         // Pre-flight validation: reject the whole edit (HTTP 400) before any model
         // mutation if any supplied value is invalid. Atomic — nothing is written on
         // rejection. Mirrors the validity checks the field updaters apply.
-        List<ConceptInputValidator.InvalidInput> invalid = ConceptInputValidator.validate(editModel);
+        List<ConceptInputValidator.InvalidInput> invalid = ConceptInputValidator.validate(editModel, existingConcept);
         if (!invalid.isEmpty()) {
             String detail = invalid.stream()
                     .map(ConceptInputValidator.InvalidInput::toString)

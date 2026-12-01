@@ -364,6 +364,11 @@ public class JenaTDB2Repository {
         return conceptQueries.fetchConceptLabels(conceptIris);
     }
 
+    /** The NKOD datasets stored for the číselník in that graph. */
+    public List<String> fetchCodeListDatasets(String codeListIri, String graphName) {
+        return conceptQueries.fetchCodeListDatasets(codeListIri, graphName);
+    }
+
     /** The concept's current link targets (domain, range, super-class/-property, exact match) in its graph. */
     public List<String> fetchLinkTargets(String conceptIri, String graphName) {
         return conceptQueries.fetchLinkTargets(conceptIri, graphName);

@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.repository;
 
+import com.dia.ismdtoolbackend.constants.VocabularyConstants;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 
 import com.dia.ismdtoolbackend.controller.dto.ResolvedConceptDto;
@@ -302,6 +303,29 @@ final class FusekiConceptQueries {
                         }
                     }
                     return targets;
+                });
+    }
+
+    /** The NKOD datasets stored for the číselník in that graph. */
+    public List<String> fetchCodeListDatasets(String codeListIri, String graphName) {
+        if (!SparqlIriValidator.isSafeHttpIri(codeListIri) || !SparqlIriValidator.isSafeHttpIri(graphName)) {
+            return List.of();
+        }
+        return executor.execute(
+                "fetching datasets of code list " + codeListIri,
+                "Nepodařilo se načíst datovou sadu číselníku",
+                conn -> {
+                    ParameterizedSparqlString pss = new ParameterizedSparqlString(
+                            "SELECT DISTINCT ?dataset WHERE { GRAPH ?g { ?codeList ?property ?dataset FILTER(isIRI(?dataset)) } }");
+                    pss.setIri("g", graphName);
+                    pss.setIri("codeList", codeListIri);
+                    pss.setIri("property", VocabularyConstants.OFN_NAMESPACE_LEGAL
+                            + VocabularyConstants.MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU);
+                    List<String> datasets = new ArrayList<>();
+                    try (QueryExecution qExec = conn.query(pss.asQuery())) {
+                        qExec.execSelect().forEachRemaining(row -> datasets.add(row.getResource("dataset").getURI()));
+                    }
+                    return datasets;
                 });
     }
 
