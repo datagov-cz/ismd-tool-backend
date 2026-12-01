@@ -24,7 +24,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -175,10 +174,8 @@ class OntologyEditOperation {
     private OntologyMetadataEntity moveMetadata(String newOntologyIRI, OntologyMetadataEntity metadataEntity) {
         try {
             return renameRows.move(metadataEntity, newOntologyIRI);
-        } catch (OptimisticLockingFailureException e) {
-            log.info("Rejecting ontology rename to {}, a diagram was saved meanwhile", newOntologyIRI);
-            throw new OntologyCreationConflictException(
-                    "Diagram s pojmy slovníku se právě ukládá, zkuste to za chvíli znovu: " + newOntologyIRI);
+        } catch (OntologyCreationConflictException e) {
+            throw e;
         } catch (Exception e) {
             if (e instanceof DataIntegrityViolationException refused && UniqueViolation.is(refused)) {
                 log.info("Rejecting ontology rename, IRI {} or one of its concept IRIs is taken", newOntologyIRI);

@@ -346,8 +346,11 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                 InMemoryTdb2 tdb2, OutboxWriter writer,
                                                 OutboxEntryRepository outboxRepository, OutboxRelayTrigger trigger,
                                                 NkdSparqlClient nkdSparqlClient, NkdSnapshotService snapshotService,
-                                                PlatformTransactionManager txManager) {
+                                                PlatformTransactionManager txManager, DiagramNodeRepository nodes,
+                                                DiagramEdgeRepository diagramEdges,
+                                                DiagramPendingEditRepository diagramPendingEdits) {
             return new ConceptServiceFixture()
+                    .diagramIriMover(new DiagramIriMover(nodes, diagramEdges, diagramPendingEdits))
                     .conceptMetadataRepository(conceptRepository)
                     .ontologyMetadataRepository(ontologyRepository)
                     .metadataTouchService(touchService)

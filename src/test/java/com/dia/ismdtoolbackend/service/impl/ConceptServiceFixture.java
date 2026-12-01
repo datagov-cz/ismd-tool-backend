@@ -39,6 +39,7 @@ import static org.mockito.Mockito.mock;
 @Accessors(fluent = true, chain = true)
 public final class ConceptServiceFixture {
 
+    private DiagramIriMover diagramIriMover = mock(DiagramIriMover.class);
     private ConceptMetadataRepository conceptMetadataRepository = mock(ConceptMetadataRepository.class);
     private OntologyMetadataRepository ontologyMetadataRepository = mock(OntologyMetadataRepository.class);
     private MetadataTouchService metadataTouchService = mock(MetadataTouchService.class);
@@ -98,7 +99,7 @@ public final class ConceptServiceFixture {
     ConceptEditOperation buildEditOperation() {
         return new ConceptEditOperation(conceptMetadataRepository, jenaTDB2Repository,
                 metadataTouchService, conceptMetadataMapper, conceptEditor, outboxWriter, outboxRelayTrigger,
-                accessGuard(), initialGraphGuard(), buildNkdLinkReconciler(), ofnWriteGate);
+                accessGuard(), initialGraphGuard(), buildNkdLinkReconciler(), ofnWriteGate, diagramIriMover);
     }
 
     ConceptDeleteOperation buildDeleteOperation() {

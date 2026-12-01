@@ -384,4 +384,96 @@ class VocabularyRenameReferencesIntegrationTest extends OutboxFlowTestBase {
         assertThat(koloEdit.getConvertToHierarchy().getBroader()).isEqualTo(newKolo);
         assertThat(koloEdit.getBaseUpdatedAt()).isEqualTo(longAgo);
     }
+
+    // --- rename of one concept ---------------------------------------------------
+
+    private void renameConcept(Long id, String cs) {
+        ClassConceptEditModel edit = new ClassConceptEditModel();
+        edit.setConceptType("třída");
+        edit.setNameModel(name(cs));
+        conceptService.editConcept(id, edit);
+    }
+
+    @Test
+    void aRenamedConceptKeepsItsPlaceOnEveryDiagram() {
+        Long autoId = createClass("Auto", null);
+        String auto = concepts.findById(autoId).orElseThrow().getConceptIri();
+        String autobus = classIri("Autobus");
+        Long diagram = data.createDiagram(vocabulary(), "Diagram");
+        Long others = data.createDiagram(data.createOntology("jiny", "https://example.org/jiny"), "Cizí");
+        Long node = node(diagram, auto);
+        Long longerName = node(diagram, autobus, auto);
+        Long othersNode = node(others, auto);
+        Long edge = edge(diagram, "edge|SUBCLASS|" + autobus + "|" + auto, null, null);
+        LocalDateTime base = concepts.findById(autoId).orElseThrow().getUpdatedAt();
+        data.stagePendingEdit(diagram, vocabulary(), auto, overlay(base));
+        Long version = data.diagramVersion(diagram);
+
+        renameConcept(autoId, "Vozidlo");
+
+        String vozidlo = graph + "/pojem/vozidlo";
+        assertThat(nodes.findById(node).orElseThrow().getConceptIri()).isEqualTo(vozidlo);
+        assertThat(nodes.findById(othersNode).orElseThrow().getConceptIri()).isEqualTo(vozidlo);
+        assertThat(nodes.findById(longerName).orElseThrow().getConceptIri()).isEqualTo(autobus);
+        assertThat(nodes.findById(longerName).orElseThrow().getVisibleProperties()).containsExactly(vozidlo);
+        assertThat(edges.findById(edge).orElseThrow().getEdgeKey())
+                .isEqualTo("edge|SUBCLASS|" + autobus + "|" + vozidlo);
+        assertThat(data.diagramVersion(diagram)).isGreaterThan(version);
+        // The concept itself was edited, so the edit staged before that stays out of date.
+        assertThat(stagedEdits.findByDiagramIdAndConceptIri(diagram, vozidlo).orElseThrow().getPendingEdit()
+                .getBaseUpdatedAt()).isEqualTo(base);
+    }
+
+    @Test
+    void anEditWithoutARenameLeavesDiagramsAlone() {
+        Long autoId = createClass("Auto", null);
+        Long diagram = data.createDiagram(vocabulary(), "Diagram");
+        node(diagram, graph + "/pojem/auto");
+        Long version = data.diagramVersion(diagram);
+
+        describe(autoId);
+
+        assertThat(data.diagramVersion(diagram)).isEqualTo(version);
+    }
+
+    /** Rows of a concept that once had the new IRI, left on the canvas. */
+    @Test
+    void staleRowsUnderTheNewIriGiveWay() {
+        Long autoId = createClass("Auto", null);
+        String auto = graph + "/pojem/auto";
+        String vozidlo = graph + "/pojem/vozidlo";
+        Long diagram = data.createDiagram(vocabulary(), "Diagram");
+        Long stale = node(diagram, vozidlo);
+        Long live = node(diagram, auto);
+        Long staleEdge = edge(diagram, vozidlo, null, null);
+        Long liveEdge = edge(diagram, auto, null, null);
+        data.stagePendingEdit(diagram, vocabulary(), vozidlo, overlay(null));
+        DiagramPendingEdit kept = overlay(null);
+        kept.setDomain("https://example.org/x");
+        data.stagePendingEdit(diagram, vocabulary(), auto, kept);
+
+        renameConcept(autoId, "Vozidlo");
+
+        assertThat(nodes.findById(stale)).isEmpty();
+        assertThat(nodes.findById(live).orElseThrow().getConceptIri()).isEqualTo(vozidlo);
+        assertThat(edges.findById(staleEdge)).isEmpty();
+        assertThat(edges.findById(liveEdge).orElseThrow().getEdgeKey()).isEqualTo(vozidlo);
+        assertThat(stagedEdits.findByDiagramIdAndConceptIri(diagram, vozidlo).orElseThrow().getPendingEdit()
+                .getDomain()).isEqualTo("https://example.org/x");
+    }
+
+    @Test
+    void staleRowsUnderTheNewVocabularyIriGiveWayToo() {
+        String auto = classIri("Auto");
+        Long diagram = data.createDiagram(vocabulary(), "Diagram");
+        Long stale = node(diagram, NEW_GRAPH + "/pojem/auto");
+        Long bystander = node(diagram, NEW_GRAPH + "/pojem/jiný");
+        Long live = node(diagram, auto);
+
+        rename();
+
+        assertThat(nodes.findById(stale)).isEmpty();
+        assertThat(nodes.findById(bystander)).isPresent();
+        assertThat(nodes.findById(live).orElseThrow().getConceptIri()).isEqualTo(NEW_GRAPH + "/pojem/auto");
+    }
 }

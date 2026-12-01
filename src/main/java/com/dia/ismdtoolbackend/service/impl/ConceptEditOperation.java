@@ -31,6 +31,7 @@ import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.RDF;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -52,6 +53,7 @@ class ConceptEditOperation {
     private final InitialGraphGuard initialGraphGuard;
     private final NkdLinkReconciler nkdLinkReconciler;
     private final OfnWriteGate ofnWriteGate;
+    private final DiagramIriMover diagramIriMover;
 
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel) {
         return editConcept(conceptId, conceptEditModel, nkdLinkReconciler.live());
@@ -154,6 +156,11 @@ class ConceptEditOperation {
         // committed atomically with the metadata update below.
         outboxWriter.enqueueUpsert(graphName, aggregateIri, toRemove, toAdd);
         updateMetadataFromEditResult(metadata, conceptEditModel, editResult, severWorkingCopyOnRename);
+        if (!editResult.newConceptIRI.equals(aggregateIri)) {
+            // No updatedAt to carry over: the concept changed, so an edit staged on it is out of date.
+            diagramIriMover.move(Map.of(aggregateIri, editResult.newConceptIRI), aggregateIri,
+                    editResult.newConceptIRI, Map.of());
+        }
         outboxRelayTrigger.nudgeAfterCommit();
         return saveAndReturnMetadata(metadata, editResult.newConceptIRI,
                 contentChanged(toRemove, toAdd));

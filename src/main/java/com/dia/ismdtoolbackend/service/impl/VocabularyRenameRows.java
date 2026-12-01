@@ -70,8 +70,8 @@ class VocabularyRenameRows {
             snapshotRepository.findByOwningConceptIdIn(concepts.stream().map(ConceptMetadataEntity::getId).toList())
                     .forEach(snapshot -> snapshot.setGraphName(newIri));
             diagramIriMover.move(moved, UtilityMethods.ensureNamespaceEndsWithDelimiter(oldIri),
+                    UtilityMethods.ensureNamespaceEndsWithDelimiter(newIri),
                     updatedAtChanges(vocabulary.getId(), oldIris, before));
-            ontologyMetadataRepository.flush();
         }
         log.info("Moved the rows of vocabulary {} to {}: {} of {} concept IRIs (slug unchanged: {})", oldIri, newIri,
                 moved.size(), concepts.size(), vocabulary.getSlug());
