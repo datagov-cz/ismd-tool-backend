@@ -1,5 +1,6 @@
 #!/bin/sh
-# Writes run/shiro.ini from env, then starts Fuseki exactly as before (no --conf).
+# Writes run/shiro.ini from env, then execs fuseki-supervise.sh, which starts Fuseki (no --conf)
+# and hands the TDB2 lock over between revisions.
 #
 #   FUSEKI_USERNAME + FUSEKI_PASSWORD set            -> login enforced on everything but /$/ping
 #   neither set, FUSEKI_AUTH_REQUIRED not "true"     -> Fuseki's own default shiro.ini (open; local compose)
@@ -20,7 +21,7 @@ if [ -z "$username" ] && [ -z "$password" ]; then
     exit 1
   fi
   echo "fuseki-entrypoint: no credentials set; Fuseki stays open" >&2
-  exec /opt/fuseki/fuseki-server "$@"
+  exec /opt/fuseki/fuseki-supervise.sh "$@"
 fi
 
 if [ -z "$username" ] || [ -z "$password" ]; then
@@ -61,4 +62,4 @@ EOF
 unset FUSEKI_PASSWORD
 password=
 echo "fuseki-entrypoint: login enforced for user $username" >&2
-exec /opt/fuseki/fuseki-server "$@"
+exec /opt/fuseki/fuseki-supervise.sh "$@"
