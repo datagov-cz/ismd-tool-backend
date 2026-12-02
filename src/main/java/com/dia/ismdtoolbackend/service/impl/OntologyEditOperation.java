@@ -22,7 +22,10 @@ import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -46,6 +49,7 @@ class OntologyEditOperation {
     private final VocabularyLock vocabularyLock;
     private final GraphWriteLock graphWriteLock;
     private final VocabularyRenameRows renameRows;
+    private final RenamedIriReferences renamedIriReferences;
 
     OntologySummaryDto editOntology(Long id, OntologyEditModel ontologyEditModel) {
         if (ontologyEditModel == null) {
@@ -121,6 +125,7 @@ class OntologyEditOperation {
         initialGraphGuard.requireNoUnappliedWrites(newOntologyIRI);
         requireFreeAndStorable(metadataEntity, oldOntologyIRI, newOntologyIRI);
         log.info("Starting ontology IRI change: {} -> {}", oldOntologyIRI, newOntologyIRI);
+        Map<String, String> moved = movedIris(metadataEntity, oldOntologyIRI, newOntologyIRI);
 
         // The rows go first: the unique graph_name settles concurrent renames, and they roll back if a later
         // step fails. A refusal here has written no graph.
@@ -135,7 +140,20 @@ class OntologyEditOperation {
         }
 
         deleteLeftGraphAfterCompletion(oldOntologyIRI, newOntologyIRI);
+        renamedIriReferences.warnAfterCommit(moved, Set.of(oldOntologyIRI, newOntologyIRI));
         return updatedEntity;
+    }
+
+    /** The vocabulary's IRI and its concepts' IRIs, old to new. */
+    private Map<String, String> movedIris(OntologyMetadataEntity vocabulary, String oldOntologyIRI,
+                                          String newOntologyIRI) {
+        Map<String, String> moved = new HashMap<>();
+        moved.put(oldOntologyIRI, newOntologyIRI);
+        for (ConceptMetadataEntity concept : conceptMetadataRepository.findByOntologyMetadataId(vocabulary.getId())) {
+            VocabularyRenameRows.movedIri(concept, oldOntologyIRI, newOntologyIRI)
+                    .ifPresent(iri -> moved.put(concept.getConceptIri(), iri));
+        }
+        return moved;
     }
 
     /** The graph the rows end up not pointing at: the old one after a commit, the new one after a rollback. */

@@ -1,0 +1,107 @@
+package com.dia.ismdtoolbackend.service.impl;
+
+import com.dia.ismdtoolbackend.client.NkdSparqlClient;
+import com.dia.ismdtoolbackend.config.AsyncConfig;
+import com.dia.ismdtoolbackend.repository.IriReference;
+import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.stream.Collectors;
+
+/**
+ * Logs a WARN for every reference a rename leaves on an old IRI: from another ISMD vocabulary or from NKD.
+ * References are not rewritten. Runs after the commit, off the request thread; a failure only logs.
+ */
+@Slf4j
+@Component
+class RenamedIriReferences {
+
+    static final int CHUNK = 100;
+    static final int LIMIT = 500;
+    private static final int EXAMPLES = 5;
+
+    private final JenaTDB2Repository jenaTDB2Repository;
+    private final NkdSparqlClient nkdSparqlClient;
+    private final Executor executor;
+
+    RenamedIriReferences(JenaTDB2Repository jenaTDB2Repository, NkdSparqlClient nkdSparqlClient,
+                         @Qualifier(AsyncConfig.RENAME_REFERENCE_CHECK_EXECUTOR) Executor executor) {
+        this.jenaTDB2Repository = jenaTDB2Repository;
+        this.nkdSparqlClient = nkdSparqlClient;
+        this.executor = executor;
+    }
+
+    /**
+     * @param moved     old IRI to new IRI
+     * @param ownGraphs the renamed vocabulary's graphs, whose references the rename has moved
+     */
+    void warnAfterCommit(Map<String, String> moved, Set<String> ownGraphs) {
+        if (moved.isEmpty()) {
+            return;
+        }
+        Map<String, String> movedCopy = Map.copyOf(moved);
+        Set<String> graphsCopy = Set.copyOf(ownGraphs);
+        Runnable submit = () -> {
+            try {
+                executor.execute(() -> check(movedCopy, graphsCopy));
+            } catch (RejectedExecutionException e) {
+                log.warn("Skipped the reference check of {} renamed IRI(s): queue full", movedCopy.size());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    submit.run();
+                }
+            });
+        } else {
+            submit.run();
+        }
+    }
+
+    void check(Map<String, String> moved, Set<String> ownGraphs) {
+        List<String> oldIris = List.copyOf(moved.keySet());
+        List<IriReference> ismd = new ArrayList<>();
+        List<IriReference> nkd = new ArrayList<>();
+        boolean nkdAnswered = true;
+        for (int from = 0; from < oldIris.size(); from += CHUNK) {
+            List<String> chunk = oldIris.subList(from, Math.min(from + CHUNK, oldIris.size()));
+            try {
+                ismd.addAll(jenaTDB2Repository.findReferencesFromOtherGraphs(chunk, ownGraphs, LIMIT));
+            } catch (RuntimeException e) {
+                log.warn("Reference check in ISMD failed for {} renamed IRI(s): {}", chunk.size(), e.getMessage());
+            }
+            Optional<List<IriReference>> answer = nkdSparqlClient.findReferencesTo(chunk, LIMIT);
+            answer.ifPresent(nkd::addAll);
+            nkdAnswered &= answer.isPresent();
+        }
+        ismd.stream().collect(Collectors.groupingBy(IriReference::graph)).forEach((graph, references) ->
+                log.warn("Renamed IRIs are still referenced from ISMD vocabulary {}: {} reference(s), e.g. {}",
+                        graph, references.size(), examples(references, moved)));
+        if (!nkd.isEmpty()) {
+            log.warn("Renamed IRIs are still referenced from NKD: {} reference(s), e.g. {}", nkd.size(),
+                    examples(nkd, moved));
+        }
+        if (!nkdAnswered) {
+            log.warn("NKD did not answer the reference check of {} renamed IRI(s)", oldIris.size());
+        }
+    }
+
+    private static String examples(List<IriReference> references, Map<String, String> moved) {
+        return references.stream().limit(EXAMPLES)
+                .map(r -> r.referrer() + " -> " + r.target() + " (now " + moved.get(r.target()) + ")")
+                .collect(Collectors.joining("; "));
+    }
+}

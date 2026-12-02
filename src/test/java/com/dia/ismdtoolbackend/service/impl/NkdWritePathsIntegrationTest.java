@@ -340,6 +340,11 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
         }
 
         @Bean
+        RenamedIriReferences renamedIriReferences(InMemoryTdb2 tdb2, NkdSparqlClient nkdSparqlClient) {
+            return new RenamedIriReferences(tdb2, nkdSparqlClient, java.util.concurrent.Executors.newSingleThreadExecutor());
+        }
+
+        @Bean
         ConceptServiceFixture nkdConceptFixture(ConceptMetadataRepository conceptRepository,
                                                 OntologyMetadataRepository ontologyRepository,
                                                 MetadataTouchService touchService, ConceptMetadataMapper mapper,
@@ -348,8 +353,10 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                 NkdSparqlClient nkdSparqlClient, NkdSnapshotService snapshotService,
                                                 PlatformTransactionManager txManager, DiagramNodeRepository nodes,
                                                 DiagramEdgeRepository diagramEdges,
-                                                DiagramPendingEditRepository diagramPendingEdits) {
+                                                DiagramPendingEditRepository diagramPendingEdits,
+                                                RenamedIriReferences renamedIriReferences) {
             return new ConceptServiceFixture()
+                    .renamedIriReferences(renamedIriReferences)
                     .diagramIriMover(new DiagramIriMover(nodes, diagramEdges, diagramPendingEdits))
                     .conceptMetadataRepository(conceptRepository)
                     .ontologyMetadataRepository(ontologyRepository)
@@ -388,8 +395,10 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                PlatformTransactionManager txManager, GraphWriteLock graphWriteLock,
                                                NkdConceptSnapshotRepository snapshots, DiagramNodeRepository nodes,
                                                DiagramEdgeRepository diagramEdges,
-                                               DiagramPendingEditRepository diagramPendingEdits) {
+                                               DiagramPendingEditRepository diagramPendingEdits,
+                                               RenamedIriReferences renamedIriReferences) {
             return new OntologyServiceFixture()
+                    .renamedIriReferences(renamedIriReferences)
                     .graphWriteLock(graphWriteLock)
                     .nkdSnapshotRepository(snapshots)
                     .diagramNodeRepository(nodes)

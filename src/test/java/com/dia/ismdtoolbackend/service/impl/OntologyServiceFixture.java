@@ -72,6 +72,7 @@ public final class OntologyServiceFixture {
     private VocabularyLock vocabularyLock = mock(VocabularyLock.class);
     /** A mock: the real one needs a transaction. */
     private GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
+    RenamedIriReferences renamedIriReferences = mock(RenamedIriReferences.class);
     private DiagramNodeRepository diagramNodeRepository = mock(DiagramNodeRepository.class);
     private DiagramEdgeRepository diagramEdgeRepository = mock(DiagramEdgeRepository.class);
     private DiagramPendingEditRepository diagramPendingEditRepository = mock(DiagramPendingEditRepository.class);
@@ -91,7 +92,7 @@ public final class OntologyServiceFixture {
 
     OntologyCreateOperation createOperation() {
         return new OntologyCreateOperation(ontologyMetadataRepository, conceptMetadataRepository,
-                ontologyMetadataMapper, outboxWriter, outboxRepository, outboxRelayTrigger, metadataEnricher(), ofnWriteGate,
+                ontologyMetadataMapper, outboxWriter, outboxRelayTrigger, metadataEnricher(), ofnWriteGate,
                 nkdLinkReconciler(), vocabularyLock);
     }
 
@@ -103,7 +104,8 @@ public final class OntologyServiceFixture {
     OntologyEditOperation editOperation() {
         return new OntologyEditOperation(ontologyMetadataRepository, conceptMetadataRepository, jenaTDB2Repository,
                 ontologyEditor, metadataTouchService, ontologyMetadataMapper, metadataEnricher(),
-                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock, graphWriteLock, renameRows());
+                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock, graphWriteLock, renameRows(),
+                renamedIriReferences);
     }
 
     VocabularyRenameRows renameRows() {

@@ -126,6 +126,25 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
         assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
     }
 
+    /** The IRI does not follow the name, so its last part may be an old name. */
+    @Test
+    void upload_storesTheCzechLabelAsTheName_orTheIriTail() throws Exception {
+        String labelled = " <" + CONCEPT + "> skos:prefLabel \"Fyzická osoba\"@cs, \"Person\"@en .";
+        String longOne = VOCABULARY + "/pojem/dlouhý";
+        String tooLong = " <" + longOne + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
+                + "> ; skos:prefLabel \"" + "a".repeat(256) + "\"@cs .";
+        String english = VOCABULARY + "/pojem/jen-anglicky";
+        String unnamed = " <" + english + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
+                + "> ; skos:prefLabel \"Only English\"@en .";
+
+        uploadService.uploadFromFile(file(TURTLE + labelled + tooLong + unnamed), "user", null, null);
+
+        assertThat(conceptRepository.findByConceptIri(CONCEPT).orElseThrow().getConceptName()).isEqualTo("Fyzická osoba");
+        assertThat(conceptRepository.findByConceptIri(CONCEPT).orElseThrow().getSlug()).isEqualTo("upload-tx-osoba");
+        assertThat(conceptRepository.findByConceptIri(longOne).orElseThrow().getConceptName()).isEqualTo("dlouhý");
+        assertThat(conceptRepository.findByConceptIri(english).orElseThrow().getConceptName()).isEqualTo("jen-anglicky");
+    }
+
     @Test
     void upload_rejectsAConceptWhoseIriIsTooLongAndKeepsTheRest() throws Exception {
         String tooLong = VOCABULARY + "/pojem/" + "a".repeat(230);

@@ -64,7 +64,7 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     class Rename {
 
         @Test
-        void newNameMovesEveryTripleToTheIriDerivedFromTheIdentifier() {
+        void newNameMovesEveryTripleToTheIriDerivedFromTheName_identifierIgnored() {
             String oldIri = "https://slovnik.gov.cz/pojem/old-class";
             Ttl.add(model, "<" + oldIri + "> a skos:Concept ; skos:prefLabel \"Old name\"@cs .");
             classConceptEditModel.setNameModel(Texts.name("cs", "New name"));
@@ -72,11 +72,50 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
 
             ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
 
-            String newIri = DEFAULT_NS + "pojem/id-1";
+            String newIri = DEFAULT_NS + "pojem/new-name";
             assertThat(result.iriChanged).isTrue();
             assertThat(result.newConceptIRI).isEqualTo(newIri);
             assertThat(model.isIsomorphicWith(Ttl.parse(
                     "<" + newIri + "> a skos:Concept ; skos:prefLabel \"New name\"@cs ."))).isTrue();
+        }
+
+        @Test
+        void englishOnlyNameEdit_keepsTheIri() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("en", "Car"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+            assertThat(result.newConceptIRI).isEqualTo(iri);
+            assertThat(model.isIsomorphicWith(Ttl.parse(
+                    "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs, \"Car\"@en ."))).isTrue();
+        }
+
+        @Test
+        void withKeepIri_aNewCzechNameOnlyChangesTheLabel() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("cs", "Automobil"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null,
+                    candidate -> false, true);
+
+            assertThat(result.iriChanged).isFalse();
+            assertThat(result.newConceptIRI).isEqualTo(iri);
+            assertThat(model.isIsomorphicWith(Ttl.parse(
+                    "<" + iri + "> a skos:Concept ; skos:prefLabel \"Automobil\"@cs ."))).isTrue();
+        }
+
+        @Test
+        void czechNameUnderABlankTag_renames() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("", "Automobil"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+            assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/automobil");
         }
 
         @Test

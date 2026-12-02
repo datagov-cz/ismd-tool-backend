@@ -85,6 +85,13 @@ obě odpovídají `409 ONTOLOGY_CREATION_CONFLICT`:
 Přejmenování přesune v jedné transakci řádky pojmů (stejným pravidlem jako graf: `OntologyEditor.movedIri`), `graph_name`
 lokálních kopií a IRI v diagramech. Pracovní kopie se stanou koncepty (draft), včetně samotného slovníku.
 
+### Co přejmenování ponechá na starém IRI
+
+Přejmenování (pojmu i slovníku) přepíše odkazy jen ve vlastním grafu. Odkaz z jiného slovníku ISMD nebo z NKD si staré IRI
+ponechá. Po commitu je `RenamedIriReferences` vyhledá (Fuseki: všechny ostatní grafy; NKD) a zapíše jedno WARN za každý
+odkazující slovník a jedno za NKD; nic nezapisuje a neúspěšná kontrola se jen zaloguje. Přejmenování pojmu bere IRI z názvu
+(`identifier` z úpravy se ignoruje); synchronizace pracovní kopie IRI nikdy nemění.
+
 ## Životní cyklus záznamu
 
 ```

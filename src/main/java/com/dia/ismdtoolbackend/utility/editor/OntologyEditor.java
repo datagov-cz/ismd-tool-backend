@@ -36,8 +36,10 @@ public class OntologyEditor {
             throw new IllegalArgumentException("Ontology with IRI " + iri + " not found in the model");
         }
 
-        String newName = getNameForUriGeneration(editModel.getNameModel());
         String oldName = getNameForUriGeneration(existingOntology);
+        String newName = RdfLangValues.preferredNameAfterEdit(
+                RdfLangValues.byLanguage(existingOntology, SKOS.prefLabel),
+                editModel.getNameModel() == null ? null : editModel.getNameModel().getName());
         boolean nameChanged = newName != null && !newName.isEmpty() && !newName.equals(oldName);
 
         String newOntologyIRI = iri;
@@ -237,10 +239,6 @@ public class OntologyEditor {
             }
         }
         return renames;
-    }
-
-    private String getNameForUriGeneration(NameModel nameModel) {
-        return RdfLangValues.preferredName(nameModel == null ? null : nameModel.getName());
     }
 
     private String getNameForUriGeneration(Resource resource) {

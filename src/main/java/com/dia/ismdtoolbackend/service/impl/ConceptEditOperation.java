@@ -29,6 +29,7 @@ import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +55,7 @@ class ConceptEditOperation {
     private final NkdLinkReconciler nkdLinkReconciler;
     private final OfnWriteGate ofnWriteGate;
     private final DiagramIriMover diagramIriMover;
+    private final RenamedIriReferences renamedIriReferences;
 
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel) {
         return editConcept(conceptId, conceptEditModel, nkdLinkReconciler.live());
@@ -92,14 +94,12 @@ class ConceptEditOperation {
     /** The edit, reading NKD only through {@code nkd}. */
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel, NkdLookup nkd) {
         accessGuard.assertCanModify(conceptId);
-        // A rename relocates the conceptIri, which for a working copy IS its NKD twin's IRI — so a rename
-        // orphans it from the twin. The generic edit path treats that as chosen divergence and severs the
-        // working copy to a draft. The sync path passes false: it owns its own sever decision (a name sync
-        // relocates the IRI too, but "accept ALL" must stay a working copy).
+        // A rename relocates the conceptIri, which for a working copy IS its NKD twin's IRI, so it severs the
+        // working copy to a draft. The sync path passes false: it keeps the IRI and owns its sever decision.
         return editConcept(conceptId, conceptEditModel, true, nkd);
     }
 
-    // The sync path calls this with severWorkingCopyOnRename=false.
+    // The sync path calls this with severWorkingCopyOnRename=false, which also keeps the IRI.
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel,
                                      boolean severWorkingCopyOnRename) {
         return editConcept(conceptId, conceptEditModel, severWorkingCopyOnRename, nkdLinkReconciler.live());
@@ -131,10 +131,13 @@ class ConceptEditOperation {
         // the create→rename inversion (review #4 / M1).
         String aggregateIri = metadata.getConceptIri();
 
-        ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model, graphName);
+        // The sync path keeps the IRI: it is the twin's.
+        ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model,
+                graphName, !severWorkingCopyOnRename);
         ConceptNamespaceRule.requireInVocabulary(editResult.newConceptIRI, graphName);
+        Optional<String> czechName = czechName(model, editResult.newConceptIRI);
         StoredLengthRule.requireConceptFits(editResult.newConceptIRI,
-                ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
+                czechName.orElseGet(() -> ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel())));
 
         // Reconcile NKD links and union the resulting link delta with the editor's, so a dropped link's
         // edge removal rides the same owner-keyed aggregate as the edit. The snapshot service reads
@@ -156,14 +159,25 @@ class ConceptEditOperation {
         // committed atomically with the metadata update below.
         outboxWriter.enqueueUpsert(graphName, aggregateIri, toRemove, toAdd);
         updateMetadataFromEditResult(metadata, conceptEditModel, editResult, severWorkingCopyOnRename);
+        czechName.ifPresent(metadata::setConceptName);
         if (!editResult.newConceptIRI.equals(aggregateIri)) {
             // No updatedAt to carry over: the concept changed, so an edit staged on it is out of date.
             diagramIriMover.move(Map.of(aggregateIri, editResult.newConceptIRI), aggregateIri,
                     editResult.newConceptIRI, Map.of());
+            renamedIriReferences.warnAfterCommit(Map.of(aggregateIri, editResult.newConceptIRI), Set.of(graphName));
         }
         outboxRelayTrigger.nudgeAfterCommit();
         return saveAndReturnMetadata(metadata, editResult.newConceptIRI,
                 contentChanged(toRemove, toAdd));
+    }
+
+    /** The concept's Czech name once edited: what its row stores as the name. */
+    static Optional<String> czechName(Model model, String conceptIri) {
+        return model.getResource(conceptIri).listProperties(SKOS.prefLabel, "cs").toList().stream()
+                .map(label -> label.getString().trim())
+                .filter(name -> !name.isEmpty())
+                .sorted()
+                .findFirst();
     }
 
     /**
@@ -205,11 +219,12 @@ class ConceptEditOperation {
         }
     }
 
-    ConceptEditor.EditResult performConceptEdit(Long conceptId, String conceptIri, ConceptEditModel conceptEditModel, Model model, String graphName) {
+    ConceptEditor.EditResult performConceptEdit(Long conceptId, String conceptIri, ConceptEditModel conceptEditModel,
+                                                Model model, String graphName, boolean keepIri) {
         try {
             ConceptEditor.EditResult editResult = conceptEditor.editConcept(conceptIri, conceptEditModel, model, graphName,
                     candidateIri -> isConceptIriTakenByOther(candidateIri, conceptId)
-                            || graphHoldsSubject(model, candidateIri));
+                            || graphHoldsSubject(model, candidateIri), keepIri);
             log.info("Edit completed: {} changes, IRI changed: {}, new IRI: {}",
                     editResult.changesCount, editResult.iriChanged, editResult.newConceptIRI);
             return editResult;

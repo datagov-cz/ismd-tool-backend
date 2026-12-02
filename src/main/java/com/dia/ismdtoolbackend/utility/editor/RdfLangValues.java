@@ -71,6 +71,26 @@ final class RdfLangValues {
      * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
      * then any value. Returns {@code ""} for a null/empty map.
      */
+    /**
+     * The name an IRI is made from once {@code incoming} is merged into {@code existing}: a blank incoming value
+     * removes that language, a blank tag stands for {@code DEFAULT_LANG}. Empty when the edit names nothing.
+     */
+    static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            return "";
+        }
+        Map<String, String> merged = new java.util.HashMap<>(existing);
+        incoming.forEach((tag, value) -> {
+            String lang = tag == null || tag.isBlank() ? DEFAULT_LANG : tag;
+            if (value == null || value.isBlank()) {
+                merged.remove(lang);
+            } else {
+                merged.put(lang, value.trim());
+            }
+        });
+        return preferredName(merged);
+    }
+
     static String preferredName(Map<String, String> names) {
         if (names == null || names.isEmpty()) {
             return "";

@@ -84,6 +84,13 @@ from the outbox, both answering `409 ONTOLOGY_CREATION_CONFLICT`:
 A rename moves, in one transaction, the concept rows (same rule as the graph: `OntologyEditor.movedIri`), the local copies'
 `graph_name` and the IRIs in diagrams. Working copies become drafts, the vocabulary itself included.
 
+### What a rename leaves on the old IRI
+
+A rename (concept or vocabulary) rewrites references inside its own graph only. A reference from another ISMD vocabulary
+or from NKD keeps the old IRI. After the commit, `RenamedIriReferences` looks for them (Fuseki: every other graph; NKD) and
+logs one WARN per referencing vocabulary and one for NKD; it writes nothing, and a failed check only logs. A concept rename
+takes the IRI from the name (the edit's `identifier` is ignored); a working-copy sync never changes the IRI.
+
 ## Row lifecycle
 
 ```
