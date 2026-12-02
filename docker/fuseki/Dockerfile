@@ -43,6 +43,11 @@ RUN addgroup -S fuseki && adduser -S fuseki -G fuseki && \
 # default /ds endpoint behaves read-only.
 COPY --chown=fuseki:fuseki fuseki-config.ttl ${FUSEKI_HOME}/run/configuration/config.ttl
 
+# Startup wrapper: writes run/shiro.ini from FUSEKI_USERNAME / FUSEKI_PASSWORD, then execs
+# fuseki-server unchanged. Owned by root so the fuseki user can run it but not modify it.
+COPY docker/fuseki/fuseki-entrypoint.sh ${FUSEKI_HOME}/fuseki-entrypoint.sh
+RUN chmod 755 ${FUSEKI_HOME}/fuseki-entrypoint.sh
+
 ENV FUSEKI_HOME=${FUSEKI_HOME}
 ENV JENA_HOME=${JENA_HOME}
 
@@ -55,5 +60,6 @@ WORKDIR ${FUSEKI_HOME}
 # run/configuration/. Do NOT pass --conf — it causes double-loading
 # (--conf + auto-discovery both open the Lucene index, the second
 # fails with LockObtainFailedException that silently breaks text search).
-ENTRYPOINT ["/opt/fuseki/fuseki-server"]
+# The wrapper execs that same script with the same arguments.
+ENTRYPOINT ["/opt/fuseki/fuseki-entrypoint.sh"]
 CMD []
