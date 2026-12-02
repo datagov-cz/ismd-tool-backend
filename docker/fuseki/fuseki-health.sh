@@ -7,13 +7,13 @@ done
 state=$(cat /tmp/fuseki-state 2>/dev/null || echo starting)
 case "$state" in
   running)
-    if curl -fsS -m 4 -o /dev/null 'http://127.0.0.1:3030/$/ping'; then
+    if curl -fsS -m 4 -o /dev/null "http://127.0.0.1:3030/\$/datasets/${FUSEKI_DATASET:-ismd-tool-dataset}"; then
       status="200 OK"
     else
       status="503 Service Unavailable"
     fi
     ;;
-  starting | waiting-lock) status="200 OK" ;;
+  waiting-lock) status="200 OK" ;;
   *) status="503 Service Unavailable" ;;
 esac
 

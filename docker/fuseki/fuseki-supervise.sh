@@ -15,7 +15,7 @@ set_state() {
 }
 
 fuseki_up() {
-  curl -fsS -m 4 -o /dev/null 'http://127.0.0.1:3030/$/ping' 2>/dev/null
+  curl -fsS -m 4 -o /dev/null "http://127.0.0.1:3030/\$/datasets/${FUSEKI_DATASET:-ismd-tool-dataset}" 2>/dev/null
 }
 
 supervise() {
@@ -51,8 +51,7 @@ supervise() {
 
     while kill -0 "$fuseki_pid" 2>/dev/null; do
       state=$(cat "$state_file")
-      if [ -e "$marker_dir/lucene" ] && [ "$state" != running ]; then
-        outcome=lucene
+      if [ "$state" != running ] && { [ -e "$marker_dir/tdb" ] || [ -e "$marker_dir/lucene" ]; }; then
         kill -TERM "$fuseki_pid" 2>/dev/null || :
         break
       fi
@@ -84,7 +83,7 @@ supervise() {
       exit 1
     fi
     if [ "$outcome" = start-timeout ]; then
-      set_state failed "no /\$/ping answer within ${start_wait}s"
+      set_state failed "dataset not ready within ${start_wait}s"
       exit 1
     fi
     if [ -e "$marker_dir/tdb" ]; then
@@ -92,7 +91,8 @@ supervise() {
     elif [ -e "$marker_dir/lucene" ]; then
       reason="lucene lock held"
     else
-      reason="fuseki exited with $rc before ready"
+      set_state failed "fuseki exited with $rc before ready"
+      exit 1
     fi
     now=$(date +%s)
     first_lock_fail="${first_lock_fail:-$now}"
