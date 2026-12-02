@@ -67,30 +67,38 @@ final class RdfLangValues {
     }
 
     /**
-     * Picks the name used for IRI generation from a {@code lang -> value} map,
-     * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
-     * then any value. Returns {@code ""} for a null/empty map.
+     * {@code incoming} merged into {@code existing} by language: a blank value removes that language, a blank tag
+     * stands for {@code DEFAULT_LANG}, values are trimmed.
      */
-    /**
-     * The name an IRI is made from once {@code incoming} is merged into {@code existing}: a blank incoming value
-     * removes that language, a blank tag stands for {@code DEFAULT_LANG}. Empty when the edit names nothing.
-     */
-    static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
-        if (incoming == null || incoming.isEmpty()) {
-            return "";
-        }
+    static Map<String, String> mergeByLanguage(Map<String, String> existing, Map<String, String> incoming) {
         Map<String, String> merged = new java.util.HashMap<>(existing);
+        if (incoming == null) {
+            return merged;
+        }
         incoming.forEach((tag, value) -> {
-            String lang = tag == null || tag.isBlank() ? DEFAULT_LANG : tag;
+            String lang = tag == null || tag.isBlank() ? DEFAULT_LANG : tag.trim();
             if (value == null || value.isBlank()) {
                 merged.remove(lang);
             } else {
                 merged.put(lang, value.trim());
             }
         });
-        return preferredName(merged);
+        return merged;
     }
 
+    /** The name an IRI is made from once {@code incoming} is merged in; empty when the edit names nothing. */
+    static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            return "";
+        }
+        return preferredName(mergeByLanguage(existing, incoming));
+    }
+
+    /**
+     * Picks the name used for IRI generation from a {@code lang -> value} map,
+     * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
+     * then any value. Returns {@code ""} for a null/empty map.
+     */
     static String preferredName(Map<String, String> names) {
         if (names == null || names.isEmpty()) {
             return "";

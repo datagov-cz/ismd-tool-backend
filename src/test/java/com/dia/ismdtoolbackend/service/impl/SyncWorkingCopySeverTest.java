@@ -50,7 +50,8 @@ class SyncWorkingCopySeverTest {
 
     private static final Long CONCEPT_ID = 7L;
     private static final String SLUG = "test-slovnik-obec";
-    private static final String IRI = "https://slovník.gov.cz/test-slovnik/pojem/obec";
+    private static final String GRAPH = "https://slovník.gov.cz/test-slovnik";
+    private static final String IRI = GRAPH + "/pojem/obec";
 
     @Mock
     private ConceptMetadataRepository conceptMetadataRepository;
@@ -74,7 +75,7 @@ class SyncWorkingCopySeverTest {
         metadata.setSlug(SLUG);
         metadata.setConceptIri(IRI);
         metadata.setConceptType(ConceptType.TRIDA);
-        metadata.setGraphName("https://slovník.gov.cz/test-slovnik");
+        metadata.setGraphName(GRAPH);
         metadata.setIsPublished(true);
 
         service = new WorkingCopySyncOperation(conceptMetadataRepository, jenaTDB2Repository, nkdSparqlClient,
@@ -237,6 +238,53 @@ class SyncWorkingCopySeverTest {
 
         assertThat(service.planSync(CONCEPT_ID, List.of("název")).editModel().getNameModel().getName())
                 .isEqualTo(Map.of("en", "Town"));
+    }
+
+    /** Local and twin differ on the superclass; the twin's names {@code nkdParent}. */
+    private void broaderDeviating(String nkdParent) {
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(OntologyDetailModel.ConceptDetailModel.builder()
+                .name(Map.of("cs", "Obec")).broaderClasses(List.of(GRAPH + "/pojem/nový-rodič")).build());
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(
+                OntologyDetailModel.ConceptDetailModel.builder()
+                        .name(Map.of("cs", "Obec")).broaderClasses(List.of(nkdParent)).build()));
+    }
+
+    @Test
+    void acceptingAValueNamingAConceptGoneFromTheVocabulary_isRefused_andNothingIsWritten() {
+        String renamedAway = GRAPH + "/pojem/rodič";
+        broaderDeviating(renamedAway);
+        when(conceptMetadataRepository.findByConceptIriIn(List.of(renamedAway))).thenReturn(List.of());
+
+        assertThatThrownBy(() -> sync(CONCEPT_ID, List.of("nadřazená-třída")))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining(renamedAway);
+        verify(editOperation, never()).editConcept(any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void acceptingAValueNamingALiveConceptOfTheVocabulary_isWritten() {
+        String live = GRAPH + "/pojem/rodič";
+        ConceptMetadataEntity parent = new ConceptMetadataEntity();
+        parent.setConceptIri(live);
+        parent.setGraphName(GRAPH);
+        broaderDeviating(live);
+        when(conceptMetadataRepository.findByConceptIriIn(List.of(live))).thenReturn(List.of(parent));
+
+        sync(CONCEPT_ID, List.of("nadřazená-třída"));
+
+        verify(editOperation).editConcept(eq(CONCEPT_ID), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void aForeignTarget_isNotLookedUp() {
+        broaderDeviating("https://slovník.gov.cz/jiný-slovník/pojem/rodič");
+
+        sync(CONCEPT_ID, List.of("nadřazená-třída"));
+
+        verify(conceptMetadataRepository, never()).findByConceptIriIn(any());
+        verify(editOperation).editConcept(eq(CONCEPT_ID), any(), anyBoolean(), any());
     }
 
     @Test

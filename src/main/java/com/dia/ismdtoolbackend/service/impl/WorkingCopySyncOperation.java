@@ -100,6 +100,7 @@ class WorkingCopySyncOperation {
         Set<String> effectiveAccepted = resolvePublicPrivateSync(accepted, nkdConcept);
 
         ConceptEditModel editModel = buildEditModelFromAcceptedFields(metadata, effectiveAccepted, nkdConcept);
+        requireOwnTargetsLive(metadata, editModel);
         // Sever iff the user took only SOME of what deviates: they have chosen to diverge, so the concept
         // stops being a working copy. Accepting everything leaves it a faithful copy, still tracked.
         // Uses the EFFECTIVE accepted set: a privacy provision co-synced by accepting public/private is
@@ -135,6 +136,53 @@ class WorkingCopySyncOperation {
                     postEdit.getConceptIri(), plan.accepted(), plan.deviating());
         }
         return plan.slug();   // an edit never changes the slug
+    }
+
+    /**
+     * An accepted value naming this vocabulary's own namespace must name one of its concepts: NKD's value can name
+     * a concept renamed or deleted here, and writing it would leave a reference to nothing.
+     */
+    void requireOwnTargetsLive(ConceptMetadataEntity metadata, ConceptEditModel editModel) {
+        String graphName = metadata.getGraphName();
+        List<String> own = conceptIrisNamed(editModel).stream()
+                .filter(iri -> OfnIris.isOwnedBy(iri, graphName))
+                .toList();
+        if (own.isEmpty()) {
+            return;
+        }
+        Set<String> live = conceptMetadataRepository.findByConceptIriIn(own).stream()
+                .filter(concept -> graphName.equals(concept.getGraphName()))
+                .map(ConceptMetadataEntity::getConceptIri)
+                .collect(Collectors.toSet());
+        List<String> missing = own.stream().filter(iri -> !live.contains(iri)).toList();
+        if (!missing.isEmpty()) {
+            throw new OntologyValidationException("Synchronizace by odkázala na pojem, který v tomto slovníku "
+                    + "neexistuje (byl přejmenován nebo smazán): " + missing);
+        }
+    }
+
+    /** The concept IRIs an edit model names: superclasses and -properties, domain, range, exact matches. */
+    static Set<String> conceptIrisNamed(ConceptEditModel editModel) {
+        Set<String> iris = new LinkedHashSet<>();
+        if (editModel.getExactMatch() != null) {
+            iris.addAll(editModel.getExactMatch());
+        }
+        if (editModel instanceof ClassConceptEditModel c && c.getBroaderConcept() != null) {
+            iris.addAll(c.getBroaderConcept());
+        } else if (editModel instanceof PropertyConceptEditModel p) {
+            iris.add(p.getDomain());
+            if (p.getSuperProperty() != null) {
+                iris.addAll(p.getSuperProperty());
+            }
+        } else if (editModel instanceof RelationshipConceptEditModel r) {
+            iris.add(r.getDomain());
+            iris.add(r.getRange());
+            if (r.getSuperRelation() != null) {
+                iris.addAll(r.getSuperRelation());
+            }
+        }
+        iris.removeIf(iri -> iri == null || iri.isBlank());
+        return iris;
     }
 
     private static void requireWorkingCopy(ConceptMetadataEntity metadata) {

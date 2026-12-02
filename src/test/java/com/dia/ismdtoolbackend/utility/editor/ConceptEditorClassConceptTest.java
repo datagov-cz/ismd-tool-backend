@@ -93,6 +93,20 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
         }
 
         @Test
+        void aNameUnderABlankTag_replacesTheCzechName() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("", "Vůz"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+            String newIri = DEFAULT_NS + "pojem/vůz";
+            assertThat(result.newConceptIRI).isEqualTo(newIri);
+            assertThat(model.isIsomorphicWith(Ttl.parse(
+                    "<" + newIri + "> a skos:Concept ; skos:prefLabel \"Vůz\"@cs ."))).isTrue();
+        }
+
+        @Test
         void withKeepIri_aNewCzechNameOnlyChangesTheLabel() {
             String iri = DEFAULT_NS + "pojem/auto";
             Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");

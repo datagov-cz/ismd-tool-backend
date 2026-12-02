@@ -19,6 +19,7 @@ import com.dia.ismdtoolbackend.utility.upload.InSchemeStamping;
 import com.dia.ismdtoolbackend.utility.upload.UploadGraphNameResolver;
 import com.dia.ismdtoolbackend.utility.upload.UploadIriNormalizer;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
+import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntModel;
@@ -30,6 +31,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.vocabulary.SKOS;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -83,6 +86,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             log.info("Uploading final model with {} statements to graph: {}", finalModel.size(), graphName);
 
             StoredLengthRule.requireVocabularyFits(graphName);
+            UsableNameRule.requireVocabularyName(vocabularyNames(finalModel, graphName));
 
             // One upload per vocabulary at a time, so the existence check below is reliable.
             claim = vocabularyLock.claim(graphName);
@@ -167,5 +171,13 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             }
             finalModel.close();
         }
+    }
+
+    /** The uploaded vocabulary's names, every language. */
+    static List<String> vocabularyNames(Model model, String graphName) {
+        return model.getResource(graphName).listProperties(SKOS.prefLabel).toList().stream()
+                .filter(label -> label.getObject().isLiteral())
+                .map(label -> label.getString())
+                .toList();
     }
 }

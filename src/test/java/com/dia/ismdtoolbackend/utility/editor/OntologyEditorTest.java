@@ -270,6 +270,18 @@ class OntologyEditorTest {
         }
 
         @Test
+        void aNameUnderABlankTag_replacesTheCzechName() {
+            Ttl.add(model, "<%s> skos:prefLabel \"Old name\"@cs .".formatted(OLD_IRI));
+            OntologyEditModel editModel = new OntologyEditModel();
+            editModel.setNameModel(Texts.name("", "New ontology"));
+
+            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
+
+            assertThat(result.newOntologyIRI).isEqualTo(NEW_IRI);
+            assertModelIs("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(NEW_IRI));
+        }
+
+        @Test
         void editWithNeitherNameNorDescriptionChangesNothing() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
 

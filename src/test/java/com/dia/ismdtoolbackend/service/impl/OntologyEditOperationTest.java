@@ -1,5 +1,8 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyValidationException;
+import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
+
 import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
@@ -110,6 +113,16 @@ class OntologyEditOperationTest {
     @AfterEach
     void endTransaction() {
         TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    @Test
+    void aNameWithoutLetterOrDigit_isRefused_beforeTheGraphIsRead() {
+        OntologyEditModel unusable = new OntologyEditModel();
+        unusable.setNameModel(Texts.name("cs", "???"));
+
+        assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, unusable))
+                .isInstanceOf(OntologyValidationException.class);
+        verify(jenaTDB2Repository, never()).fetchGraph(anyString());
     }
 
     /** Stubs a stored vocabulary whose editor reports {@code newIri}. */

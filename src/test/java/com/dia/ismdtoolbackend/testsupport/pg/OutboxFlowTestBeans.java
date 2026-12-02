@@ -25,6 +25,7 @@ import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import java.util.List;
 
 /**
  * The real outbox (writer, relay, nudge, schedulers) over an {@link InMemoryTdb2}, and a real
@@ -68,7 +69,7 @@ public class OutboxFlowTestBeans {
 
     @Bean
     OutboxRelay outboxRelay(OutboxEntryRepository repository, InMemoryTdb2 tdb2, OutboxConfig config) {
-        return new OutboxRelay(repository, tdb2, config);
+        return new OutboxRelay(repository, tdb2, config, List.of());
     }
 
     @Bean

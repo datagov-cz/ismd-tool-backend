@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.validation;
 
+
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.models.concept.ConceptCreateModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
@@ -108,6 +109,9 @@ public final class ConceptInputValidator {
         if (v == null) {
             return problems;
         }
+
+        UsableNameRule.unusable(v.names())
+                .forEach(name -> problems.add(new InvalidInput("nameModel", name, UsableNameRule.REASON)));
 
         validateEliList("definingLegalSource", v.definingLegalSource(), problems);
         validateEliList("relatedLegalSource", v.relatedLegalSource(), problems);

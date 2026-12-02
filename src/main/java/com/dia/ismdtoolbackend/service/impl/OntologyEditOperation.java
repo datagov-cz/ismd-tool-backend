@@ -19,6 +19,7 @@ import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
+import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -55,6 +56,7 @@ class OntologyEditOperation {
         if (ontologyEditModel == null) {
             throw new OntologyInputException("Data pro úpravu slovníku jsou prázdná");
         }
+        UsableNameRule.requireVocabularyName(ontologyEditModel.getNameModel());
         OntologyMetadataEntity metadataEntity = fetchOntologyMetadata(id);
         String oldOntologyIRI = metadataEntity.getGraphName();
         // The whole graph is read and replaced: no concept write may run, or wait to be applied, meanwhile.

@@ -163,6 +163,18 @@ class OntologyCreateOperationTest {
         }
 
         @Test
+        void aNameWithoutLetterOrDigit_isRefused_beforeAnythingIsWritten() {
+            OntologyCreateModel model = createModel();
+            model.setNameModel(name(Map.of("cs", "???")));
+
+            assertThatThrownBy(() -> operation.createOntology(model, USER_ID))
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessageContaining("písmeno nebo číslici");
+            verify(ontologyMetadataRepository, never()).save(any());
+            verify(outboxWriter, never()).enqueueCreateGraph(anyString(), any(Model.class));
+        }
+
+        @Test
         void sameSlugInAnotherNamespace_isUnavailable_andCreateConflicts() {
             OntologyMetadataEntity existing = ontologyEntity(2L, "https://other.example/" + SLUG);
             when(ontologyMetadataRepository.findBySlug(SLUG)).thenReturn(Optional.of(existing));

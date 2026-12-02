@@ -35,6 +35,7 @@ import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
+import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -254,6 +255,7 @@ class OntologyCreateOperation {
         }
 
         validateOntologyName(model.getNameModel());
+        UsableNameRule.requireVocabularyName(model.getNameModel());
 
         // description is optional, but if present it must include a non-blank cs variant
         Map<String, String> description = model.getDescriptionModel() != null
