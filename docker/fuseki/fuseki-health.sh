@@ -1,13 +1,5 @@
 #!/bin/sh
-# Health endpoint for the Container Apps probes, served on FUSEKI_HEALTH_PORT by
-# fuseki-entrypoint.sh (busybox `nc -lk -e`: stdin/stdout are the connection).
-#
-# While Fuseki waits for the TDB2 lock or is still loading, this answers 200 so Container Apps
-# counts the new revision as ready and stops the old one, which releases the lock. Once Fuseki
-# is running, it passes Fuseki's own /$/ping through, so liveness still means something.
-
 cr=$(printf '\r')
-# Drain the request headers; the probe only needs a status line back.
 while IFS= read -r line; do
   case "$line" in "" | "$cr") break ;; esac
 done

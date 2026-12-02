@@ -1,25 +1,4 @@
 #!/bin/sh
-# Runs fuseki-server under a supervisor that hands the TDB2 lock over between revisions.
-# Started by fuseki-entrypoint.sh via exec, after it has written shiro.ini and dropped
-# FUSEKI_PASSWORD, so the password is in neither this process's environment nor Fuseki's.
-#
-# TDB2 (and the Lucene index) take an on-disk lock. During a rollout the old revision holds it, and
-# Container Apps keeps the old revision until the new one is ready. Without help that deadlocks:
-# the new Fuseki exits on the lock and never becomes ready.
-#
-# So this script stays as PID 1 and:
-#   - serves the probes on FUSEKI_HEALTH_PORT (fuseki-health.sh): 200 while waiting or loading,
-#     then Fuseki's own /$/ping. Container Apps sees "ready", stops the old revision, lock frees.
-#   - retries Fuseki while the lock is held, up to FUSEKI_LOCK_WAIT_SECONDS, then exits 1. Any exit
-#     before Fuseki answers /$/ping is retried within that same budget: a held Lucene lock makes
-#     Fuseki exit 1 with only "openIndexWriter" in the log, not a recognisable lock message.
-#   - kills and retries a Fuseki that logs a Lucene lock failure but keeps running (seen when the
-#     index is opened twice in one JVM): text search would otherwise be silently broken.
-#   - exits 1 if Fuseki hasn't answered /$/ping within FUSEKI_START_WAIT_SECONDS.
-#   - forwards SIGTERM to Fuseki and waits, so the lock is released on shutdown.
-# It never removes or overrides a lock: two processes opening the dataset would corrupt it.
-# Every state change logs "fuseki-entrypoint: state=<state>" for alerting.
-
 set -eu
 
 state_file=/tmp/fuseki-state
@@ -53,7 +32,6 @@ supervise() {
     mkdir -p "$marker_dir"
     mkfifo "$fifo"
 
-    # Pass Fuseki's output through unchanged, noting the lock failures we act on.
     (
       trap '' TERM INT
       while IFS= read -r line || [ -n "$line" ]; do

@@ -1,7 +1,4 @@
 #!/bin/sh
-# Writes run/shiro.ini from env, then execs fuseki-supervise.sh, which starts Fuseki (no --conf)
-# and hands the TDB2 lock over between revisions.
-#
 #   FUSEKI_USERNAME + FUSEKI_PASSWORD set            -> login enforced on everything but /$/ping
 #   neither set, FUSEKI_AUTH_REQUIRED not "true"     -> Fuseki's own default shiro.ini (open; local compose)
 #   anything else                                    -> refuse to start

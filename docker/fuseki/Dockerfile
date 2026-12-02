@@ -43,10 +43,6 @@ RUN addgroup -S fuseki && adduser -S fuseki -G fuseki && \
 # default /ds endpoint behaves read-only.
 COPY --chown=fuseki:fuseki fuseki-config.ttl ${FUSEKI_HOME}/run/configuration/config.ttl
 
-# Startup wrapper: writes run/shiro.ini from FUSEKI_USERNAME / FUSEKI_PASSWORD, then runs
-# fuseki-server under a supervisor (fuseki-supervise.sh) that hands the TDB2 lock over between
-# revisions and serves the probes on port 3031 (fuseki-health.sh). Owned by root so the fuseki user can run them but not
-# modify them.
 COPY docker/fuseki/fuseki-entrypoint.sh docker/fuseki/fuseki-supervise.sh docker/fuseki/fuseki-health.sh ${FUSEKI_HOME}/
 RUN chmod 755 ${FUSEKI_HOME}/fuseki-entrypoint.sh ${FUSEKI_HOME}/fuseki-supervise.sh ${FUSEKI_HOME}/fuseki-health.sh
 
@@ -62,6 +58,5 @@ WORKDIR ${FUSEKI_HOME}
 # run/configuration/. Do NOT pass --conf — it causes double-loading
 # (--conf + auto-discovery both open the Lucene index, the second
 # fails with LockObtainFailedException that silently breaks text search).
-# The wrapper starts that same script with the same arguments.
 ENTRYPOINT ["/opt/fuseki/fuseki-entrypoint.sh"]
 CMD []
