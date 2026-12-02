@@ -405,19 +405,28 @@ All entities use auto-generated identity strategy except:
 | `ontologies` | `slug` | URL-friendly unique identifier |
 | `concepts` | `slug` | URL-friendly unique identifier |
 | `concepts` | `concept_iri` | RDF IRI must be unique |
+| `ontologies` | `graph_name` | One vocabulary per graph (`029`) |
+| `ontologies` | `id`, `graph_name` | Target of the concept graph FK (`030`) |
 
 ### Foreign Keys
 
 | Child Table | Column | Parent Table | Parent Column | Constraints |
 |-------------|--------|--------------|---------------|-------------|
 | `concepts` | `ontology_metadata_id` | `ontologies` | `id` | NOT NULL, CASCADE ALL, LAZY |
+| `concepts` | `ontology_metadata_id`, `graph_name` | `ontologies` | `id`, `graph_name` | `fk_concepts_ontology_graph` (`030`): a concept row is in its vocabulary's graph, and a vocabulary with concepts cannot change its `graph_name` |
+
+### Check Constraints
+
+| Table | Constraint | Rule |
+|-------|------------|------|
+| `concepts` | `ck_concepts_iri_in_graph` (`030`) | `concept_iri` starts with `graph_name` + `/` (`OfnIris.isOwnedBy`) |
 
 ### Not Null Constraints
 
 | Table | Columns |
 |-------|---------|
-| `ontologies` | `slug`, `created_at` |
-| `concepts` | `slug`, `ontology_metadata_id`, `created_at` |
+| `ontologies` | `slug`, `graph_name`, `created_at` |
+| `concepts` | `slug`, `concept_iri`, `graph_name`, `ontology_metadata_id`, `created_at` |
 
 ---
 

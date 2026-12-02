@@ -1,0 +1,122 @@
+# ROLLBACK-UNSAFE: the previous app version renames a vocabulary by rewriting ontologies.graph_name and its concepts'
+# graph_name and concept_iri; the composite FK below refuses that, so after an image rollback every vocabulary rename
+# fails (no data is lost, the transaction rolls back). Image rollback past this release requires PITR to rename again.
+databaseChangeLog:
+  # Every row carries its IRIs. A precondition counts the rows that break the rule, so a database with damaged rows
+  # stops startup with that count instead of a bare constraint error.
+  - changeSet:
+      id: 030-iri-columns-not-null
+      author: richard.koubek
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: "Rows without an IRI exist: run the IRI damage checks and repair them before this release."
+        - sqlCheck:
+            expectedResult: 0
+            sql: >-
+              SELECT (SELECT COUNT(*) FROM ismd_schema.concepts WHERE concept_iri IS NULL OR graph_name IS NULL)
+                   + (SELECT COUNT(*) FROM ismd_schema.ontologies WHERE graph_name IS NULL)
+      changes:
+        - addNotNullConstraint:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: concept_iri
+            columnDataType: VARCHAR(255)
+        - addNotNullConstraint:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: graph_name
+            columnDataType: VARCHAR(255)
+        - addNotNullConstraint:
+            schemaName: ismd_schema
+            tableName: ontologies
+            columnName: graph_name
+            columnDataType: VARCHAR(255)
+      rollback:
+        - dropNotNullConstraint:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: concept_iri
+            columnDataType: VARCHAR(255)
+        - dropNotNullConstraint:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: graph_name
+            columnDataType: VARCHAR(255)
+        - dropNotNullConstraint:
+            schemaName: ismd_schema
+            tableName: ontologies
+            columnName: graph_name
+            columnDataType: VARCHAR(255)
+
+  # A concept row sits in its vocabulary's graph: the FK target needs a key on (id, graph_name).
+  - changeSet:
+      id: 030-ontologies-id-graph-name-unique
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - uniqueConstraintExists:
+                schemaName: ismd_schema
+                tableName: ontologies
+                constraintName: uq_ontologies_id_graph_name
+      changes:
+        - addUniqueConstraint:
+            schemaName: ismd_schema
+            tableName: ontologies
+            columnNames: id, graph_name
+            constraintName: uq_ontologies_id_graph_name
+      rollback:
+        - dropUniqueConstraint:
+            schemaName: ismd_schema
+            tableName: ontologies
+            constraintName: uq_ontologies_id_graph_name
+
+  # concepts.graph_name equals its vocabulary's graph_name. NO ACTION on update: a vocabulary with concepts cannot
+  # change its graph_name.
+  - changeSet:
+      id: 030-concepts-graph-name-fk
+      author: richard.koubek
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: "Concept rows whose graph_name differs from their vocabulary's exist: repair them before this release."
+        - sqlCheck:
+            expectedResult: 0
+            sql: >-
+              SELECT COUNT(*) FROM ismd_schema.concepts c
+              JOIN ismd_schema.ontologies o ON o.id = c.ontology_metadata_id
+              WHERE c.graph_name <> o.graph_name
+      changes:
+        - addForeignKeyConstraint:
+            baseTableSchemaName: ismd_schema
+            baseTableName: concepts
+            baseColumnNames: ontology_metadata_id, graph_name
+            referencedTableSchemaName: ismd_schema
+            referencedTableName: ontologies
+            referencedColumnNames: id, graph_name
+            constraintName: fk_concepts_ontology_graph
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: ismd_schema
+            baseTableName: concepts
+            constraintName: fk_concepts_ontology_graph
+
+  # A concept IRI lies under its vocabulary's IRI and a "/" (OfnIris.isOwnedBy).
+  - changeSet:
+      id: 030-concepts-iri-in-graph-check
+      author: richard.koubek
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: "Concept rows whose IRI is not under their graph exist: repair them before this release."
+        - sqlCheck:
+            expectedResult: 0
+            sql: >-
+              SELECT COUNT(*) FROM ismd_schema.concepts
+              WHERE SUBSTRING(concept_iri FROM 1 FOR CHAR_LENGTH(graph_name) + 1) <> graph_name || '/'
+      changes:
+        - sql:
+            sql: >-
+              ALTER TABLE ismd_schema.concepts ADD CONSTRAINT ck_concepts_iri_in_graph
+              CHECK (SUBSTRING(concept_iri FROM 1 FOR CHAR_LENGTH(graph_name) + 1) = graph_name || '/')
+      rollback:
+        - sql:
+            sql: ALTER TABLE ismd_schema.concepts DROP CONSTRAINT ck_concepts_iri_in_graph

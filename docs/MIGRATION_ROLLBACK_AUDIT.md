@@ -98,6 +98,10 @@ Accepted floors: `029-ontologies-graph-name-unique`. The previous version does n
 vocabulary IRI is taken before a rename, so a rename onto a taken one would overwrite that graph, delete
 its own and only then fail on the constraint.
 
+`030-iri-integrity-constraints`: the previous version renames a vocabulary by rewriting
+`ontologies.graph_name` and its concepts' `graph_name` and `concept_iri`; the composite FK refuses it, so
+after an image rollback every vocabulary rename fails and rolls back. No data is lost.
+
 ## Enforcement
 
 Enforced mechanically by `.github/scripts/check-migration-compat.sh`, wired into the PR workflow —

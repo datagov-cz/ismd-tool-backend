@@ -29,7 +29,7 @@ public class OntologyMetadataEntity {
     @Column(nullable = false, unique = true, name = "slug")
     private String slug;
 
-    @Column(name = "graph_name", unique = true)
+    @Column(name = "graph_name", unique = true, nullable = false)
     private String graphName;
 
     @Column(name = "user_id")

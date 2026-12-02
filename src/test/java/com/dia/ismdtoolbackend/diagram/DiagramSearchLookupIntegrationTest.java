@@ -173,17 +173,6 @@ class DiagramSearchLookupIntegrationTest extends PostgresIntegrationTestBase {
         assertThat(dto.getIri()).contains("#diagram-");
     }
 
-    /** A graphless ontology still yields a non-null dedup key. */
-    @Test
-    void graphlessOntologyFallsBackToDiagramIdKey() {
-        diagramFor(ontology("bez-grafu", null));
-
-        SearchResultDto dto = lookup.search("bez-grafu", null, Integer.MAX_VALUE, 0).get(0);
-
-        assertThat(dto.getIri()).isNotNull().startsWith("diagram:");
-        assertThat(dto.getOntologyIri()).isNull();
-    }
-
     @Test
     void countAgreesWithRowCount() {
         diagramFor(ontology("pracovni-pomer", "https://x/pracovni-pomer"));

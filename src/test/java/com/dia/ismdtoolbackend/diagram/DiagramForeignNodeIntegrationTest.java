@@ -3,14 +3,12 @@ package com.dia.ismdtoolbackend.diagram;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramLayoutDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.PositionDto;
-import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.mapper.DiagramMapper;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel.ConceptDetailModel;
-import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
@@ -24,7 +22,6 @@ import org.apache.jena.rdf.model.ModelFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -74,10 +71,8 @@ class DiagramForeignNodeIntegrationTest extends PostgresIntegrationTestBase {
     /** An NKD IRI: external, published, and with no PG row of its own. */
     private static final String NKD_CLASS = "https://slovnik.gov.cz/legislativni/sbirka/pojem/osoba";
 
-    @Autowired private ConceptMetadataRepository conceptRepo;
     @Autowired private OntologyMetadataRepository ontologyRepo;
     @Autowired private DiagramPendingEditRepository pendingEditRepo;
-    @Autowired private TransactionTemplate txTemplate;
     @Autowired private DiagramServiceImpl diagramService;
     @Autowired private JenaTDB2Repository tdb2;
     @Autowired private OntologyDetailExtractor extractor;
@@ -287,25 +282,24 @@ class DiagramForeignNodeIntegrationTest extends PostgresIntegrationTestBase {
     }
 
     /**
-     * A concept that changes hands is re-derived on the next save, not frozen at placement time. Stored
-     * foreignness is a cache of the graph relation, so it may never contradict it.
+     * Foreignness is re-derived on every save, not frozen at placement time. A node placed while its IRI
+     * has no concept row is foreign; once the concept is created in our ontology the node is editable.
+     * Stored foreignness is a cache of the graph relation, so it may never contradict it.
      */
     @Test
     void aNodeStoredForeign_becomesEditableOnceItsConceptIsOurs() {
-        stubGraph(GRAPH, concept(MY_CLASS, "Zaměstnanec"), concept(FOREIGN_CLASS, "Osoba"));
-        save(node(MY_CLASS, 0, 0), node(FOREIGN_CLASS, 300, 0));
+        String laterClass = GRAPH + "/pojem/vedouci";
+        stubGraph(GRAPH, concept(MY_CLASS, "Zaměstnanec"), concept(laterClass, "Vedoucí"));
+        DiagramDto first = save(node(MY_CLASS, 0, 0), node(laterClass, 300, 0));
+        assertThat(nodeFor(first, laterClass).data().readOnly())
+                .as("no concept row yet, so the node is stored foreign")
+                .isTrue();
 
-        // The concept moves into our ontology; the node row still says foreign.
-        txTemplate.executeWithoutResult(tx -> {
-            ConceptMetadataEntity c = conceptRepo.findByConceptIri(FOREIGN_CLASS).orElseThrow();
-            c.setGraphName(GRAPH);
-            c.setOntologyMetadata(ontologyRepo.findBySlug(SLUG).orElseThrow());
-            conceptRepo.save(c);
-        });
+        data.createConcept(ontologyRepo.findBySlug(SLUG).orElseThrow(), laterClass, "Vedoucí", ConceptType.TRIDA);
 
-        DiagramDto read = save(node(MY_CLASS, 0, 0), node(FOREIGN_CLASS, 300, 0));
+        DiagramDto read = save(node(MY_CLASS, 0, 0), node(laterClass, 300, 0));
 
-        assertThat(nodeFor(read, FOREIGN_CLASS).data().readOnly())
+        assertThat(nodeFor(read, laterClass).data().readOnly())
                 .as("re-derived on save — a stale read-only flag would lock a concept we now own")
                 .isFalse();
     }

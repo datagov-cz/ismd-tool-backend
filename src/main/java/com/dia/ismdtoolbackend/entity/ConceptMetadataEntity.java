@@ -32,10 +32,10 @@ public class ConceptMetadataEntity {
     @Enumerated(EnumType.STRING)
     private ConceptType conceptType;
 
-    @Column(name = "graph_name")
+    @Column(name = "graph_name", nullable = false)
     private String graphName;
 
-    @Column(name = "concept_iri", unique = true)
+    @Column(name = "concept_iri", unique = true, nullable = false)
     private String conceptIri;
 
     @Column(name = "user_id")

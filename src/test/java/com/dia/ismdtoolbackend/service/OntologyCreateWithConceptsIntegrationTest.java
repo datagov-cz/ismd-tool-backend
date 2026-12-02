@@ -301,7 +301,7 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
         var ontology = ontologies.findByGraphName(GRAPH).orElseThrow();
         var collision = new ConceptMetadataEntity();
         collision.setSlug("doprava-řidič");
-        collision.setConceptIri("https://elsewhere.example/driver");
+        collision.setConceptIri(GRAPH + "/jinde/řidič");
         collision.setGraphName(GRAPH);
         collision.setUserId("creator");
         collision.setIsPublished(false);
@@ -325,6 +325,7 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
         collision.setId(null);
         collision.setOntologyMetadata(otherOntology);
         collision.setGraphName(otherOntology.getGraphName());
+        collision.setConceptIri(otherOntology.getGraphName() + "/jinde/řidič");
         concepts.save(collision);
         service.createWithConcepts(sample(), "creator");
         var batch = concepts.findByConceptIri(concept.getIdentifier()).orElseThrow();
