@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.repository;
 
+import java.time.LocalDateTime;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -150,4 +151,14 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
     List<ConceptMetadataEntity> findByGraphName(String graphName);
 
     List<ConceptMetadataEntity> findByOntologyMetadataId(Long ontologyMetadataId);
+
+    /** A concept's {@code updatedAt} as stored, which an entity holding an unrounded value may not equal. */
+    interface StoredUpdatedAt {
+        Long getId();
+        LocalDateTime getUpdatedAt();
+    }
+
+    @Query("SELECT c.id AS id, c.updatedAt AS updatedAt FROM ConceptMetadataEntity c "
+            + "WHERE c.ontologyMetadata.id = :ontologyId")
+    List<StoredUpdatedAt> findStoredUpdatedAt(@Param("ontologyId") Long ontologyId);
 }

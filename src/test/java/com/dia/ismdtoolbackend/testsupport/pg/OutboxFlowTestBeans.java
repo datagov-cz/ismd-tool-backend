@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.outbox.OutboxRelay;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayScheduler;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxRetentionScheduler;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
@@ -24,6 +25,7 @@ import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import java.util.List;
 
 /**
  * The real outbox (writer, relay, nudge, schedulers) over an {@link InMemoryTdb2}, and a real
@@ -56,13 +58,18 @@ public class OutboxFlowTestBeans {
     }
 
     @Bean
-    OutboxWriter outboxWriter(OutboxEntryRepository repository) {
-        return new OutboxWriter(repository);
+    GraphWriteLock graphWriteLock() {
+        return new GraphWriteLock();
+    }
+
+    @Bean
+    OutboxWriter outboxWriter(OutboxEntryRepository repository, GraphWriteLock graphWriteLock) {
+        return new OutboxWriter(repository, graphWriteLock);
     }
 
     @Bean
     OutboxRelay outboxRelay(OutboxEntryRepository repository, InMemoryTdb2 tdb2, OutboxConfig config) {
-        return new OutboxRelay(repository, tdb2, config);
+        return new OutboxRelay(repository, tdb2, config, List.of());
     }
 
     @Bean

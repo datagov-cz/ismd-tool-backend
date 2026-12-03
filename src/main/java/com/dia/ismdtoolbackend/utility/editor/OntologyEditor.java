@@ -17,16 +17,14 @@ import org.springframework.stereotype.Component;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
-import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class OntologyEditor {
-
-    private final URIGenerator uriGenerator = new URIGenerator();
 
     public EditResult editOntology(OntologyEditModel editModel, Model model, String oldNamespace, String iri) {
         Resource existingOntology = model.getResource(iri);
@@ -35,21 +33,15 @@ public class OntologyEditor {
             throw new IllegalArgumentException("Ontology with IRI " + iri + " not found in the model");
         }
 
-        String newName = getNameForUriGeneration(editModel.getNameModel());
-        String oldName = getNameForUriGeneration(existingOntology);
-        boolean nameChanged = newName != null && !newName.isEmpty() && !newName.equals(oldName);
-
-        String newOntologyIRI = iri;
+        String newOntologyIRI = renamedIri(existingOntology,
+                editModel.getNameModel() == null ? null : editModel.getNameModel().getName());
+        boolean nameChanged = !newOntologyIRI.equals(iri);
         String newNamespace = oldNamespace;
 
         if (nameChanged) {
-            String baseNamespace = iri.replaceFirst("^(https?://[^/]+/).*", "$1");
-
-            newOntologyIRI = uriGenerator.generateVocabularyURIFromGivenNamespace(newName, baseNamespace);
             newNamespace = UtilityMethods.ensureNamespaceEndsWithDelimiter(newOntologyIRI);
 
-            log.info("Ontology name changed from '{}' to '{}', updating IRI from {} to {}",
-                    oldName, newName, iri, newOntologyIRI);
+            log.info("Ontology name changed, updating IRI from {} to {}", iri, newOntologyIRI);
 
             if (!newOntologyIRI.equals(iri)) {
                 Resource targetResource = model.getResource(newOntologyIRI);
@@ -70,7 +62,7 @@ public class OntologyEditor {
 
         boolean committed = false;
         try {
-            boolean iriChanged = nameChanged && !iri.equals(newOntologyIRI);
+            boolean iriChanged = nameChanged;
             if (iriChanged) {
                 renameVocabulary(model, iri, newOntologyIRI, oldNamespace, newNamespace,
                         statementsToRemove, statementsToAdd);
@@ -97,7 +89,7 @@ public class OntologyEditor {
                 committed = true;
             }
 
-            boolean iriActuallyChanged = nameChanged && !iri.equals(newOntologyIRI);
+            boolean iriActuallyChanged = nameChanged;
             return new EditResult(newOntologyIRI, iriActuallyChanged);
 
         } catch (Exception e) {
@@ -159,25 +151,13 @@ public class OntologyEditor {
     private void applyMergedLangProperty(Resource writeResource, Property property,
                                          Map<String, String> existing, Map<String, String> incoming,
                                          Model model, Set<Statement> toRemove, Set<Statement> toAdd) {
-        Map<String, String> merged = new HashMap<>(existing);
-        for (Map.Entry<String, String> entry : incoming.entrySet()) {
-            if (entry.getValue() == null || entry.getValue().trim().isEmpty()) {
-                merged.remove(entry.getKey());
-            } else {
-                merged.put(entry.getKey(), entry.getValue().trim());
-            }
-        }
+        Map<String, String> merged = RdfLangValues.mergeByLanguage(existing, incoming);
 
         if (existing.equals(merged)) return;
 
         RdfLangValues.removeAllByPredicate(writeResource, property, toRemove, toAdd);
-        for (Map.Entry<String, String> entry : merged.entrySet()) {
-            String languageTag = entry.getKey() != null && !entry.getKey().trim().isEmpty()
-                    ? entry.getKey()
-                    : DEFAULT_LANG;
-            toAdd.add(model.createStatement(writeResource, property,
-                    model.createLiteral(entry.getValue(), languageTag)));
-        }
+        merged.forEach((language, value) ->
+                toAdd.add(model.createStatement(writeResource, property, model.createLiteral(value, language))));
     }
 
     /**
@@ -215,29 +195,43 @@ public class OntologyEditor {
         }
     }
 
+    /**
+     * The IRI of a concept after its vocabulary moves: the part below the namespace is kept. Empty for an IRI
+     * outside the namespace, which does not move. The graph and the metadata rows both follow this rule.
+     */
+    public static Optional<String> movedIri(String iri, String oldNamespace, String newNamespace) {
+        return iri.startsWith(oldNamespace)
+                ? Optional.of(newNamespace + iri.substring(oldNamespace.length()))
+                : Optional.empty();
+    }
+
     private Map<Resource, Resource> conceptRenames(Model model, String oldNamespace, String newNamespace) {
-        String oldOntologyIRI = oldNamespace.replaceAll("[/#]$", "");
         Map<Resource, Resource> renames = new HashMap<>();
         ResIterator resIter = model.listSubjects();
         while (resIter.hasNext()) {
             Resource resource = resIter.next();
-            if (resource.isURIResource()
-                && resource.getURI().startsWith(oldNamespace)
-                && !resource.getURI().equals(oldOntologyIRI)
-                && resource.hasProperty(RDF.type, SKOS.Concept)) {
-                String localPart = resource.getURI().substring(oldNamespace.length());
-                renames.put(resource, model.getResource(newNamespace + localPart));
+            if (resource.isURIResource() && resource.hasProperty(RDF.type, SKOS.Concept)) {
+                movedIri(resource.getURI(), oldNamespace, newNamespace)
+                        .ifPresent(iri -> renames.put(resource, model.getResource(iri)));
             }
         }
         return renames;
     }
 
-    private String getNameForUriGeneration(NameModel nameModel) {
-        return RdfLangValues.preferredName(nameModel == null ? null : nameModel.getName());
-    }
-
-    private String getNameForUriGeneration(Resource resource) {
-        return RdfLangValues.preferredName(RdfLangValues.byLanguage(resource, SKOS.prefLabel));
+    /**
+     * The vocabulary's IRI once {@code names} are merged into its labels: derived from the preferred name under the
+     * same host when that name changes, otherwise the current IRI. Stateless, so a pre-save check gets the IRI the
+     * save will.
+     */
+    public static String renamedIri(Resource vocabulary, Map<String, String> names) {
+        String iri = vocabulary.getURI();
+        String oldName = RdfLangValues.preferredName(RdfLangValues.byLanguage(vocabulary, SKOS.prefLabel));
+        String newName = RdfLangValues.preferredNameAfterEdit(RdfLangValues.byLanguage(vocabulary, SKOS.prefLabel), names);
+        if (newName == null || newName.isEmpty() || newName.equals(oldName)) {
+            return iri;
+        }
+        return new URIGenerator().generateVocabularyURIFromGivenNamespace(newName,
+                iri.replaceFirst("^(https?://[^/]+/).*", "$1"));
     }
 
     public static class EditResult {

@@ -6,10 +6,12 @@ import com.dia.ismdtoolbackend.enums.SearchSource;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel;
 import com.dia.ismdtoolbackend.query.NKDSPARQLConstructQuery;
 import com.dia.ismdtoolbackend.repository.ConceptResolutionProjection;
+import com.dia.ismdtoolbackend.repository.IriReference;
 import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import com.dia.ismdtoolbackend.utility.sparql.HttpSparqlExecutor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.QuerySolution;
 import org.springframework.cache.annotation.Cacheable;
 import org.apache.jena.rdf.model.Model;
@@ -424,6 +426,41 @@ public class NkdSparqlClient {
         });
         log.debug("NKD SELECT returned {} rows", results.size());
         return results;
+    }
+
+    /**
+     * Triples in NKD that name one of {@code iris} as object from another subject, at most {@code limit};
+     * empty when NKD did not answer.
+     */
+    public Optional<List<IriReference>> findReferencesTo(Collection<String> iris, int limit) {
+        List<String> safe = iris.stream().filter(SparqlIriValidator::isSafeHttpIri).distinct().toList();
+        if (safe.isEmpty()) {
+            return Optional.of(List.of());
+        }
+        if (!executor.isConfigured()) {
+            return Optional.empty();
+        }
+        ParameterizedSparqlString pss = new ParameterizedSparqlString();
+        pss.append("SELECT DISTINCT ?s ?o WHERE { VALUES ?o { ");
+        safe.forEach(iri -> {
+            pss.appendIri(iri);
+            pss.append(" ");
+        });
+        pss.append("} ?s ?p ?o . FILTER(isIRI(?s) && ?s != ?o) } LIMIT " + limit);
+        try {
+            return Optional.of(executor.select("NKD references to " + safe.size() + " IRI(s)", pss.toString(), rs -> {
+                List<IriReference> references = new ArrayList<>();
+                while (rs.hasNext()) {
+                    QuerySolution row = rs.next();
+                    references.add(new IriReference(null, row.getResource("s").getURI(),
+                            row.getResource("o").getURI()));
+                }
+                return references;
+            }));
+        } catch (RuntimeException e) {
+            log.warn("NKD reference check failed: {}", e.getMessage());
+            return Optional.empty();
+        }
     }
 
     public boolean isEndpointConfigured() {

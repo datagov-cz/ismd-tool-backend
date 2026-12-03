@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.repository;
 
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Query;
 import com.dia.ismdtoolbackend.entity.DiagramEdgeEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -13,4 +15,12 @@ public interface DiagramEdgeRepository extends JpaRepository<DiagramEdgeEntity, 
 
     /** All persisted waypoint rows of a diagram (read-side assembly). */
     List<DiagramEdgeEntity> findByDiagramId(Long diagramId);
+
+    /**
+     * The edges, on any diagram, that name an IRI of the namespace in their key or last known ends.
+     * A wildcard character in the namespace only widens the match; the caller compares whole IRIs.
+     */
+    @Query("select e from DiagramEdgeEntity e join fetch e.diagram where e.edgeKey like concat('%', :namespace, '%') "
+            + "or e.lastKnownSource like concat(:namespace, '%') or e.lastKnownTarget like concat(:namespace, '%')")
+    List<DiagramEdgeEntity> findNaming(@Param("namespace") String namespace);
 }

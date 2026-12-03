@@ -18,6 +18,19 @@ import java.util.concurrent.Executor;
 public class AsyncConfig {
 
     public static final String UPLOAD_VALIDATION_EXECUTOR = "uploadValidationExecutor";
+    public static final String RENAME_REFERENCE_CHECK_EXECUTOR = "renameReferenceCheckExecutor";
+
+    /** Runs the reference check a rename starts after its commit; a full queue drops the check. */
+    @Bean(name = RENAME_REFERENCE_CHECK_EXECUTOR, destroyMethod = "shutdown")
+    public Executor renameReferenceCheckExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(50);
+        executor.setThreadNamePrefix("rename-references-");
+        executor.initialize();
+        return executor;
+    }
 
     /** Runs the advisory validation an upload starts after its commit; the call blocks up to the validator's read timeout. */
     @Bean(name = UPLOAD_VALIDATION_EXECUTOR, destroyMethod = "shutdown")

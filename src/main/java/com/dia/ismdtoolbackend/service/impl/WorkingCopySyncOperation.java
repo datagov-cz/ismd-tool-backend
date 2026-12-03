@@ -23,8 +23,11 @@ import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.StmtIterator;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.LinkedHashSet;
@@ -32,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.NEVEREJNY_UDAJ;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.OFN_NAMESPACE_LEGAL;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.USTANOVENI_NEVEREJNOST;
@@ -96,6 +100,7 @@ class WorkingCopySyncOperation {
         Set<String> effectiveAccepted = resolvePublicPrivateSync(accepted, nkdConcept);
 
         ConceptEditModel editModel = buildEditModelFromAcceptedFields(metadata, effectiveAccepted, nkdConcept);
+        requireOwnTargetsLive(metadata, editModel);
         // Sever iff the user took only SOME of what deviates: they have chosen to diverge, so the concept
         // stops being a working copy. Accepting everything leaves it a faithful copy, still tracked.
         // Uses the EFFECTIVE accepted set: a privacy provision co-synced by accepting public/private is
@@ -120,12 +125,9 @@ class WorkingCopySyncOperation {
             throw new OntologyValidationException(
                     "Pojem byl mezitím upraven. Načtěte jej znovu a synchronizaci zopakujte.");
         }
-        // false: a name/identifier sync relocates the IRI too, but sync owns the sever decision below —
-        // accepting ALL deviating fields must leave the concept a faithful, still-tracked working copy.
+        // false: the sync keeps the IRI (the twin's) and owns the sever decision below.
         editOperation.editConcept(conceptId, plan.editModel(), false, plan.nkd());
 
-        // Re-read after the edit: editConcept may have relocated the IRI (a name/identifier sync renames),
-        // and this must flip the flag on the post-edit row, in the same transaction as the RDF delta.
         if (plan.sever()) {
             ConceptMetadataEntity postEdit = accessGuard.fetchAndValidateMetadata(conceptId);
             postEdit.setIsPublished(false);
@@ -133,7 +135,54 @@ class WorkingCopySyncOperation {
             log.info("Working copy {} severed: {} of {} deviating field(s) accepted → now a draft",
                     postEdit.getConceptIri(), plan.accepted(), plan.deviating());
         }
-        return plan.slug();   // an edit never changes the slug, only conceptIri/name
+        return plan.slug();   // an edit never changes the slug
+    }
+
+    /**
+     * An accepted value naming this vocabulary's own namespace must name one of its concepts: NKD's value can name
+     * a concept renamed or deleted here, and writing it would leave a reference to nothing.
+     */
+    void requireOwnTargetsLive(ConceptMetadataEntity metadata, ConceptEditModel editModel) {
+        String graphName = metadata.getGraphName();
+        List<String> own = conceptIrisNamed(editModel).stream()
+                .filter(iri -> OfnIris.isOwnedBy(iri, graphName))
+                .toList();
+        if (own.isEmpty()) {
+            return;
+        }
+        Set<String> live = conceptMetadataRepository.findByConceptIriIn(own).stream()
+                .filter(concept -> graphName.equals(concept.getGraphName()))
+                .map(ConceptMetadataEntity::getConceptIri)
+                .collect(Collectors.toSet());
+        List<String> missing = own.stream().filter(iri -> !live.contains(iri)).toList();
+        if (!missing.isEmpty()) {
+            throw new OntologyValidationException("Synchronizace by odkázala na pojem, který v tomto slovníku "
+                    + "neexistuje (byl přejmenován nebo smazán): " + missing);
+        }
+    }
+
+    /** The concept IRIs an edit model names: superclasses and -properties, domain, range, exact matches. */
+    static Set<String> conceptIrisNamed(ConceptEditModel editModel) {
+        Set<String> iris = new LinkedHashSet<>();
+        if (editModel.getExactMatch() != null) {
+            iris.addAll(editModel.getExactMatch());
+        }
+        if (editModel instanceof ClassConceptEditModel c && c.getBroaderConcept() != null) {
+            iris.addAll(c.getBroaderConcept());
+        } else if (editModel instanceof PropertyConceptEditModel p) {
+            iris.add(p.getDomain());
+            if (p.getSuperProperty() != null) {
+                iris.addAll(p.getSuperProperty());
+            }
+        } else if (editModel instanceof RelationshipConceptEditModel r) {
+            iris.add(r.getDomain());
+            iris.add(r.getRange());
+            if (r.getSuperRelation() != null) {
+                iris.addAll(r.getSuperRelation());
+            }
+        }
+        iris.removeIf(iri -> iri == null || iri.isBlank());
+        return iris;
     }
 
     private static void requireWorkingCopy(ConceptMetadataEntity metadata) {
@@ -223,7 +272,24 @@ class WorkingCopySyncOperation {
 
         carryCurrentDataClassification(editModel, metadata);
         accepted.forEach(key -> syncFields.apply(key, editModel, nkd));
+        if (accepted.contains(WorkingCopySyncFields.NAME_KEY)) {
+            clearNamesTheTwinLacks(editModel, metadata);
+        }
         return editModel;
+    }
+
+    /** An edit merges names by language: without this, a language only the local copy has would keep deviating. */
+    private void clearNamesTheTwinLacks(ConceptEditModel editModel, ConceptMetadataEntity metadata) {
+        Map<String, String> names = editModel.getNameModel().getName();
+        if (names == null || names.get(DEFAULT_LANG) == null || names.get(DEFAULT_LANG).isBlank()) {
+            return;   // a concept keeps a Czech name
+        }
+        Map<String, String> complete = new HashMap<>(names);
+        jenaTDB2Repository.fetchGraph(metadata.getGraphName()).getResource(metadata.getConceptIri())
+                .listProperties(SKOS.prefLabel)
+                .forEachRemaining(label -> complete.putIfAbsent(
+                        label.getLanguage().isEmpty() ? DEFAULT_LANG : label.getLanguage(), ""));
+        editModel.getNameModel().setName(complete);
     }
 
     ConceptEditModel newEditModelFor(ConceptType conceptType) {

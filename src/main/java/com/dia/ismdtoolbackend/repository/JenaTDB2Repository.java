@@ -54,6 +54,7 @@ public class JenaTDB2Repository {
     private final FusekiSparqlExecutor executor;
     private final FusekiGraphWriter graphWriter;
     private final FusekiConceptQueries conceptQueries;
+    private final FusekiReferenceQueries referenceQueries;
     private final FusekiTextSearch textSearch;
 
     public JenaTDB2Repository(FusekiConnectionConfig connectionConfig, Environment environment) {
@@ -62,6 +63,7 @@ public class JenaTDB2Repository {
                 connectionConfig.getFusekiSemaphoreTimeout(), this::createConnection);
         this.graphWriter = new FusekiGraphWriter(executor);
         this.conceptQueries = new FusekiConceptQueries(executor);
+        this.referenceQueries = new FusekiReferenceQueries(executor);
         this.textSearch = new FusekiTextSearch(executor, this::createConnection, environment);
     }
 
@@ -395,5 +397,10 @@ public class JenaTDB2Repository {
 
     public Set<String> filterByRelationTypes(List<String> conceptIris, List<RelationType> relationTypes) {
         return textSearch.filterByRelationTypes(conceptIris, relationTypes);
+    }
+
+    public List<IriReference> findReferencesFromOtherGraphs(Collection<String> iris,
+                                                            Collection<String> excludedGraphs, int limit) {
+        return referenceQueries.findReferencesFromOtherGraphs(iris, excludedGraphs, limit);
     }
 }

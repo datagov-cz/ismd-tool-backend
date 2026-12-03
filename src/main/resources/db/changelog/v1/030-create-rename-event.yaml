@@ -1,0 +1,102 @@
+databaseChangeLog:
+  # Append-only record of IRI changes made by a rename, written in the rename's transaction.
+  # No foreign keys: the rows outlive what they describe.
+  - changeSet:
+      id: 030-create-rename-event
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: rename_event
+                schemaName: ismd_schema
+      changes:
+        - createTable:
+            schemaName: ismd_schema
+            tableName: rename_event
+            remarks: One row per IRI a rename changed; a vocabulary rename writes one for the vocabulary and one per moved concept.
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: renamed_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actor_id
+                  type: VARCHAR(255)
+                  remarks: Keycloak sub of the user who renamed.
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cause
+                  type: VARCHAR(32)
+                  remarks: CONCEPT_RENAME or VOCABULARY_RENAME.
+                  constraints:
+                    nullable: false
+              - column:
+                  name: entity_type
+                  type: VARCHAR(32)
+                  remarks: VOCABULARY or CONCEPT.
+                  constraints:
+                    nullable: false
+              - column:
+                  name: old_iri
+                  type: VARCHAR(1024)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: new_iri
+                  type: VARCHAR(1024)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: old_name
+                  type: VARCHAR(1024)
+                  remarks: Czech name before the rename; the old IRI no longer resolves to it.
+              - column:
+                  name: new_name
+                  type: VARCHAR(1024)
+              - column:
+                  name: ontology_id
+                  type: BIGINT
+                  remarks: Vocabulary the renamed entity belongs to.
+                  constraints:
+                    nullable: false
+              - column:
+                  name: graph_name
+                  type: VARCHAR(1024)
+                  remarks: Vocabulary graph after the rename.
+                  constraints:
+                    nullable: false
+        - createIndex:
+            schemaName: ismd_schema
+            tableName: rename_event
+            indexName: idx_rename_event_old_iri
+            columns:
+              - column:
+                  name: old_iri
+        - createIndex:
+            schemaName: ismd_schema
+            tableName: rename_event
+            indexName: idx_rename_event_new_iri
+            columns:
+              - column:
+                  name: new_iri
+        - createIndex:
+            schemaName: ismd_schema
+            tableName: rename_event
+            indexName: idx_rename_event_renamed_at
+            columns:
+              - column:
+                  name: renamed_at
+      rollback:
+        - dropTable:
+            schemaName: ismd_schema
+            tableName: rename_event

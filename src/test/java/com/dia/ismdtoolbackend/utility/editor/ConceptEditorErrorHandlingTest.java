@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ConceptEditorErrorHandlingTest extends ConceptEditorTestBase {
 
     private static final String OLD_IRI = "https://slovnik.gov.cz/pojem/old-class";
-    private static final String RENAMED_IRI = DEFAULT_NS + "pojem/id-1";
+    private static final String RENAMED_IRI = DEFAULT_NS + "pojem/new-name";
 
     private void seedOldClass() {
         Ttl.add(model, "<" + OLD_IRI + "> a owl:Class ; skos:prefLabel \"Old name\"@cs .");

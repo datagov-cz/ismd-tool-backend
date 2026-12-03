@@ -16,7 +16,7 @@ import java.util.Set;
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
 /** Small RDF read / staging helpers shared by the concept and ontology editors. */
-final class RdfLangValues {
+public final class RdfLangValues {
 
     private RdfLangValues() {
     }
@@ -26,7 +26,7 @@ final class RdfLangValues {
      * {@code resource} as a {@code lang -> value} map. Literals with no language
      * tag are keyed under {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG}.
      */
-    static Map<String, String> byLanguage(Resource resource, Property property) {
+    public static Map<String, String> byLanguage(Resource resource, Property property) {
         Map<String, String> valuesWithLang = new HashMap<>();
         StmtIterator iter = resource.listProperties(property);
         while (iter.hasNext()) {
@@ -67,11 +67,39 @@ final class RdfLangValues {
     }
 
     /**
+     * {@code incoming} merged into {@code existing} by language: a blank value removes that language, a blank tag
+     * stands for {@code DEFAULT_LANG}, values are trimmed.
+     */
+    static Map<String, String> mergeByLanguage(Map<String, String> existing, Map<String, String> incoming) {
+        Map<String, String> merged = new java.util.HashMap<>(existing);
+        if (incoming == null) {
+            return merged;
+        }
+        incoming.forEach((tag, value) -> {
+            String lang = tag == null || tag.isBlank() ? DEFAULT_LANG : tag.trim();
+            if (value == null || value.isBlank()) {
+                merged.remove(lang);
+            } else {
+                merged.put(lang, value.trim());
+            }
+        });
+        return merged;
+    }
+
+    /** The name an IRI is made from once {@code incoming} is merged in; empty when the edit names nothing. */
+    static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            return "";
+        }
+        return preferredName(mergeByLanguage(existing, incoming));
+    }
+
+    /**
      * Picks the name used for IRI generation from a {@code lang -> value} map,
      * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
      * then any value. Returns {@code ""} for a null/empty map.
      */
-    static String preferredName(Map<String, String> names) {
+    public static String preferredName(Map<String, String> names) {
         if (names == null || names.isEmpty()) {
             return "";
         }

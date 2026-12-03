@@ -20,7 +20,9 @@ import com.dia.ismdtoolbackend.models.diagram.DiagramPendingEdit;
 import com.dia.ismdtoolbackend.outbox.InMemoryTdb2;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
+import com.dia.ismdtoolbackend.repository.DiagramNodeRepository;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
 import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
@@ -52,6 +54,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import com.dia.ismdtoolbackend.rename.RenameEventRepository;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -338,14 +342,26 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
         }
 
         @Bean
+        RenamedIriReferences renamedIriReferences(InMemoryTdb2 tdb2, NkdSparqlClient nkdSparqlClient,
+                                                  RenameEventRepository renameEventRepository) {
+            return new RenamedIriReferences(tdb2, nkdSparqlClient, java.util.concurrent.Executors.newSingleThreadExecutor(),
+                    new RenameEventWriter(renameEventRepository, java.time.Clock.systemUTC()));
+        }
+
+        @Bean
         ConceptServiceFixture nkdConceptFixture(ConceptMetadataRepository conceptRepository,
                                                 OntologyMetadataRepository ontologyRepository,
                                                 MetadataTouchService touchService, ConceptMetadataMapper mapper,
                                                 InMemoryTdb2 tdb2, OutboxWriter writer,
                                                 OutboxEntryRepository outboxRepository, OutboxRelayTrigger trigger,
                                                 NkdSparqlClient nkdSparqlClient, NkdSnapshotService snapshotService,
-                                                PlatformTransactionManager txManager) {
+                                                PlatformTransactionManager txManager, DiagramNodeRepository nodes,
+                                                DiagramEdgeRepository diagramEdges,
+                                                DiagramPendingEditRepository diagramPendingEdits,
+                                                RenamedIriReferences renamedIriReferences) {
             return new ConceptServiceFixture()
+                    .renamedIriReferences(renamedIriReferences)
+                    .diagramIriMover(new DiagramIriMover(nodes, diagramEdges, diagramPendingEdits))
                     .conceptMetadataRepository(conceptRepository)
                     .ontologyMetadataRepository(ontologyRepository)
                     .metadataTouchService(touchService)
@@ -380,8 +396,18 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
                                                OutboxWriter writer, OutboxEntryRepository outboxRepository,
                                                OutboxRelayTrigger trigger, NkdSparqlClient nkdSparqlClient,
                                                NkdSnapshotService snapshotService,
-                                               PlatformTransactionManager txManager) {
+                                               PlatformTransactionManager txManager, GraphWriteLock graphWriteLock,
+                                               NkdConceptSnapshotRepository snapshots, DiagramNodeRepository nodes,
+                                               DiagramEdgeRepository diagramEdges,
+                                               DiagramPendingEditRepository diagramPendingEdits,
+                                               RenamedIriReferences renamedIriReferences) {
             return new OntologyServiceFixture()
+                    .renamedIriReferences(renamedIriReferences)
+                    .graphWriteLock(graphWriteLock)
+                    .nkdSnapshotRepository(snapshots)
+                    .diagramNodeRepository(nodes)
+                    .diagramEdgeRepository(diagramEdges)
+                    .diagramPendingEditRepository(diagramPendingEdits)
                     .vocabularyLock(vocabularyLock)
                     .writeTransaction(new ConceptWriteTransaction(txManager))
                     .ontologyMetadataRepository(ontologyRepository)

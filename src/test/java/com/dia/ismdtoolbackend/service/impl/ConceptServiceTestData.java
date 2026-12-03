@@ -35,6 +35,7 @@ final class ConceptServiceTestData {
         entity.setGraphName(GRAPH_NAME);
         entity.setUserId(USER_ID);
         entity.setIsPublished(false);
+        entity.setOntologyMetadata(ontology());
         return entity;
     }
 

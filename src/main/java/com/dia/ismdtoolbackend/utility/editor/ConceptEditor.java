@@ -40,13 +40,19 @@ public class ConceptEditor {
     }
 
     /**
-     * Edits a concept, renaming it when the supplied name derives a new IRI.
+     * Edits a concept, renaming it when the supplied name derives a new IRI (from the name only).
      *
      * @param iriTaken tests whether a candidate IRI is taken: claimed by another owned concept, or holding
      *                 stored triples without a concept row; a rename onto a taken IRI is rejected with HTTP 400
      */
     public EditResult editConcept(String conceptIri, ConceptEditModel editModel, Model model, String graphName,
                                   Predicate<String> iriTaken) {
+        return editConcept(conceptIri, editModel, model, graphName, iriTaken, false);
+    }
+
+    /** As above; with {@code keepIri} a name change only changes the labels. */
+    public EditResult editConcept(String conceptIri, ConceptEditModel editModel, Model model, String graphName,
+                                  Predicate<String> iriTaken, boolean keepIri) {
         Resource existingConcept = model.getResource(conceptIri);
 
         if (existingConcept == null || !model.containsResource(existingConcept)) {
@@ -66,18 +72,15 @@ public class ConceptEditor {
 
         iriFactory.useEffectiveNamespace(graphName);
 
-        String newName = getNameForUriGeneration(editModel.getNameModel());
-        String oldName = getNameForUriGeneration(existingConcept);
-        boolean nameChanged = newName != null && !newName.isEmpty() && !newName.equals(oldName);
-
-        String newConceptIRI = conceptIri;
+        String newConceptIRI = keepIri ? conceptIri
+                : renamedIri(existingConcept, graphName,
+                        editModel.getNameModel() == null ? null : editModel.getNameModel().getName());
+        boolean nameChanged = !newConceptIRI.equals(conceptIri);
         if (nameChanged) {
-            newConceptIRI = iriFactory.generateConceptURI(newName, editModel.getIdentifier());
-            log.info("Name changed from '{}' to '{}', updating IRI from {} to {}",
-                    oldName, newName, conceptIri, newConceptIRI);
+            log.info("Name changed, updating IRI from {} to {}", conceptIri, newConceptIRI);
 
             // The caller decides what counts as taken (see the iriTaken parameter).
-            if (!newConceptIRI.equals(conceptIri) && iriTaken.test(newConceptIRI)) {
+            if (iriTaken.test(newConceptIRI)) {
                 throw new ConceptValidationException(
                         "Pojem se stejným názvem již v ontologii existuje: " + newConceptIRI);
             }
@@ -95,7 +98,7 @@ public class ConceptEditor {
 
         boolean committed = false;
         try {
-            if (nameChanged && !conceptIri.equals(newConceptIRI)) {
+            if (nameChanged) {
                 renameConceptIRI(model, conceptIri, newConceptIRI, statementsToRemove, statementsToAdd);
             }
 
@@ -166,32 +169,20 @@ public class ConceptEditor {
         }
     }
 
-    private String getNameForUriGeneration(com.dia.ismdtoolbackend.models.NameModel nameModel) {
-        if (nameModel == null || nameModel.getName() == null || nameModel.getName().isEmpty()) {
-            return "";
+    /**
+     * The concept's IRI once {@code names} are merged into its labels: derived from the preferred name when that name
+     * changes, otherwise the current IRI. The edit's identifier plays no part. Stateless, so a pre-save check gets
+     * the IRI the save will.
+     */
+    public static String renamedIri(Resource concept, String graphName, Map<String, String> names) {
+        String oldName = RdfLangValues.preferredName(RdfLangValues.byLanguage(concept, SKOS.prefLabel));
+        String newName = RdfLangValues.preferredNameAfterEdit(RdfLangValues.byLanguage(concept, SKOS.prefLabel), names);
+        if (newName == null || newName.isEmpty() || newName.equals(oldName)) {
+            return concept.getURI();
         }
-        Map<String, String> names = nameModel.getName();
-        if (names.containsKey("cs")) {
-            return names.get("cs");
-        }
-        if (names.containsKey(DEFAULT_LANG)) {
-            return names.get(DEFAULT_LANG);
-        }
-        return names.values().iterator().next();
-    }
-
-    private String getNameForUriGeneration(Resource resource) {
-        Map<String, String> existingNames = RdfLangValues.byLanguage(resource, SKOS.prefLabel);
-        if (existingNames.isEmpty()) {
-            return "";
-        }
-        if (existingNames.containsKey("cs")) {
-            return existingNames.get("cs");
-        }
-        if (existingNames.containsKey(DEFAULT_LANG)) {
-            return existingNames.get(DEFAULT_LANG);
-        }
-        return existingNames.values().iterator().next();
+        ConceptIriFactory factory = new ConceptIriFactory();
+        factory.useEffectiveNamespace(graphName);
+        return factory.generateConceptURI(newName, null);
     }
 
     static class EditContext {
