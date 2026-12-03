@@ -54,6 +54,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import com.dia.ismdtoolbackend.rename.RenameEventRepository;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -340,8 +342,10 @@ class NkdWritePathsIntegrationTest extends OutboxFlowTestBase {
         }
 
         @Bean
-        RenamedIriReferences renamedIriReferences(InMemoryTdb2 tdb2, NkdSparqlClient nkdSparqlClient) {
-            return new RenamedIriReferences(tdb2, nkdSparqlClient, java.util.concurrent.Executors.newSingleThreadExecutor());
+        RenamedIriReferences renamedIriReferences(InMemoryTdb2 tdb2, NkdSparqlClient nkdSparqlClient,
+                                                  RenameEventRepository renameEventRepository) {
+            return new RenamedIriReferences(tdb2, nkdSparqlClient, java.util.concurrent.Executors.newSingleThreadExecutor(),
+                    new RenameEventWriter(renameEventRepository, java.time.Clock.systemUTC()));
         }
 
         @Bean

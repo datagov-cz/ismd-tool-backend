@@ -14,6 +14,9 @@ import com.dia.ismdtoolbackend.models.*;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapper;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
+import com.dia.ismdtoolbackend.rename.RenameCause;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
+import com.dia.ismdtoolbackend.rename.RenamedEntityType;
 import com.dia.ismdtoolbackend.repository.*;
 import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
@@ -23,8 +26,8 @@ import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -66,13 +69,15 @@ class OntologyEditOperation {
         Model model = fetchOntologyModel(oldOntologyIRI);
 
         String oldNamespace = UtilityMethods.ensureNamespaceEndsWithDelimiter(oldOntologyIRI);
+        String nameBefore = ConceptEditOperation.czechName(model, oldOntologyIRI).orElse(null);
         OntologyEditor.EditResult editResult = performOntologyEdit(ontologyEditModel, model, oldNamespace, metadataEntity.getGraphName());
 
         log.info("Ontology edit completed: IRI changed={}", editResult.iriChanged);
         ofnWriteGate.requireWritableVocabulary(model, editResult.iriChanged ? editResult.newOntologyIRI : oldOntologyIRI);
 
         if (editResult.iriChanged) {
-            metadataEntity = handleOntologyIRIChange(oldOntologyIRI, editResult.newOntologyIRI, model, metadataEntity);
+            metadataEntity = handleOntologyIRIChange(oldOntologyIRI, editResult.newOntologyIRI, model, metadataEntity,
+                    nameBefore, ConceptEditOperation.czechName(model, editResult.newOntologyIRI).orElse(null));
         } else {
             saveOntologyModel(oldOntologyIRI, model);
         }
@@ -120,14 +125,16 @@ class OntologyEditOperation {
     }
 
     OntologyMetadataEntity handleOntologyIRIChange(String oldOntologyIRI, String newOntologyIRI,
-                                                           Model model, OntologyMetadataEntity metadataEntity) {
+                                                   Model model, OntologyMetadataEntity metadataEntity,
+                                                   String oldName, String newName) {
         // The old IRI too: an upload may take it only once its graph is deleted.
         vocabularyLock.claimUntilCompletion(oldOntologyIRI, newOntologyIRI);
         // A queued delete of an earlier vocabulary with the new IRI would remove the moved graph.
         initialGraphGuard.requireNoUnappliedWrites(newOntologyIRI);
         requireFreeAndStorable(metadataEntity, oldOntologyIRI, newOntologyIRI);
         log.info("Starting ontology IRI change: {} -> {}", oldOntologyIRI, newOntologyIRI);
-        Map<String, String> moved = movedIris(metadataEntity, oldOntologyIRI, newOntologyIRI);
+        List<RenameEventWriter.Renamed> moved = movedIris(metadataEntity, oldOntologyIRI, newOntologyIRI,
+                oldName, newName);
 
         // The rows go first: the unique graph_name settles concurrent renames, and they roll back if a later
         // step fails. A refusal here has written no graph.
@@ -142,18 +149,21 @@ class OntologyEditOperation {
         }
 
         deleteLeftGraphAfterCompletion(oldOntologyIRI, newOntologyIRI);
-        renamedIriReferences.warnAfterCommit(moved, Set.of(oldOntologyIRI, newOntologyIRI));
+        renamedIriReferences.renamed(RenameCause.VOCABULARY_RENAME, updatedEntity.getId(), newOntologyIRI, moved,
+                Set.of(oldOntologyIRI, newOntologyIRI));
         return updatedEntity;
     }
 
-    /** The vocabulary's IRI and its concepts' IRIs, old to new. */
-    private Map<String, String> movedIris(OntologyMetadataEntity vocabulary, String oldOntologyIRI,
-                                          String newOntologyIRI) {
-        Map<String, String> moved = new HashMap<>();
-        moved.put(oldOntologyIRI, newOntologyIRI);
+    /** The vocabulary's IRI and its concepts' IRIs, old to new; a moved concept keeps its name. */
+    private List<RenameEventWriter.Renamed> movedIris(OntologyMetadataEntity vocabulary, String oldOntologyIRI,
+                                                      String newOntologyIRI, String oldName, String newName) {
+        List<RenameEventWriter.Renamed> moved = new ArrayList<>();
+        moved.add(new RenameEventWriter.Renamed(RenamedEntityType.VOCABULARY, oldOntologyIRI, newOntologyIRI,
+                oldName, newName));
         for (ConceptMetadataEntity concept : conceptMetadataRepository.findByOntologyMetadataId(vocabulary.getId())) {
             VocabularyRenameRows.movedIri(concept, oldOntologyIRI, newOntologyIRI)
-                    .ifPresent(iri -> moved.put(concept.getConceptIri(), iri));
+                    .ifPresent(iri -> moved.add(new RenameEventWriter.Renamed(RenamedEntityType.CONCEPT,
+                            concept.getConceptIri(), iri, concept.getConceptName(), concept.getConceptName())));
         }
         return moved;
     }

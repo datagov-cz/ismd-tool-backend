@@ -2,6 +2,8 @@ package com.dia.ismdtoolbackend.service.impl;
 
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.config.AsyncConfig;
+import com.dia.ismdtoolbackend.rename.RenameCause;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
 import com.dia.ismdtoolbackend.repository.IriReference;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,8 +23,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
 
 /**
- * Logs a WARN for every reference a rename leaves on an old IRI: from another ISMD vocabulary or from NKD.
- * References are not rewritten. Runs after the commit, off the request thread; a failure only logs.
+ * Records a rename: a {@code rename_event} row per changed IRI in the rename's transaction, then, after the commit and
+ * off the request thread, a WARN for every reference left on an old IRI from another ISMD vocabulary or from NKD.
+ * References are not rewritten; a failed check only logs.
  */
 @Slf4j
 @Component
@@ -34,12 +38,27 @@ class RenamedIriReferences {
     private final JenaTDB2Repository jenaTDB2Repository;
     private final NkdSparqlClient nkdSparqlClient;
     private final Executor executor;
+    private final RenameEventWriter renameEventWriter;
 
     RenamedIriReferences(JenaTDB2Repository jenaTDB2Repository, NkdSparqlClient nkdSparqlClient,
-                         @Qualifier(AsyncConfig.RENAME_REFERENCE_CHECK_EXECUTOR) Executor executor) {
+                         @Qualifier(AsyncConfig.RENAME_REFERENCE_CHECK_EXECUTOR) Executor executor,
+                         RenameEventWriter renameEventWriter) {
         this.jenaTDB2Repository = jenaTDB2Repository;
         this.nkdSparqlClient = nkdSparqlClient;
         this.executor = executor;
+        this.renameEventWriter = renameEventWriter;
+    }
+
+    /**
+     * @param graphName the vocabulary's graph after the rename
+     * @param ownGraphs the renamed vocabulary's graphs, whose references the rename has moved
+     */
+    void renamed(RenameCause cause, Long ontologyId, String graphName, List<RenameEventWriter.Renamed> renamed,
+                 Set<String> ownGraphs) {
+        renameEventWriter.write(cause, ontologyId, graphName, renamed);
+        Map<String, String> moved = new LinkedHashMap<>();
+        renamed.forEach(r -> moved.put(r.oldIri(), r.newIri()));
+        warnAfterCommit(moved, ownGraphs);
     }
 
     /**

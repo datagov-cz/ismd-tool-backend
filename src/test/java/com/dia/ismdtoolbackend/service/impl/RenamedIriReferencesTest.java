@@ -5,6 +5,9 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
+import com.dia.ismdtoolbackend.rename.RenameCause;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
+import com.dia.ismdtoolbackend.rename.RenamedEntityType;
 import com.dia.ismdtoolbackend.repository.IriReference;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import org.junit.jupiter.api.AfterEach;
@@ -41,7 +44,8 @@ class RenamedIriReferencesTest {
 
     private final JenaTDB2Repository tdb2 = mock(JenaTDB2Repository.class);
     private final NkdSparqlClient nkd = mock(NkdSparqlClient.class);
-    private final RenamedIriReferences references = new RenamedIriReferences(tdb2, nkd, Runnable::run);
+    private final RenameEventWriter writer = mock(RenameEventWriter.class);
+    private final RenamedIriReferences references = new RenamedIriReferences(tdb2, nkd, Runnable::run, writer);
     private final Logger logger = (Logger) LoggerFactory.getLogger(RenamedIriReferences.class);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
@@ -132,7 +136,7 @@ class RenamedIriReferencesTest {
     void aFullQueue_skipsTheCheck() {
         RenamedIriReferences rejecting = new RenamedIriReferences(tdb2, nkd, task -> {
             throw new RejectedExecutionException("full");
-        });
+        }, writer);
 
         rejecting.warnAfterCommit(Map.of(OLD, NEW), Set.of(OWN));
 
@@ -144,5 +148,16 @@ class RenamedIriReferencesTest {
         references.warnAfterCommit(Map.of(), Set.of(OWN));
 
         verifyNoInteractions(tdb2, nkd);
+    }
+
+    @Test
+    void aRename_writesItsRowsThenChecksEveryOldIri() {
+        List<RenameEventWriter.Renamed> renamed = List.of(
+                new RenameEventWriter.Renamed(RenamedEntityType.CONCEPT, OLD, NEW, "Auto", "Automobil"));
+
+        references.renamed(RenameCause.CONCEPT_RENAME, 7L, OWN, renamed, Set.of(OWN));
+
+        verify(writer).write(RenameCause.CONCEPT_RENAME, 7L, OWN, renamed);
+        verify(tdb2).findReferencesFromOtherGraphs(List.of(OLD), Set.of(OWN), RenamedIriReferences.LIMIT);
     }
 }

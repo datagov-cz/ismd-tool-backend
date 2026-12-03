@@ -21,6 +21,9 @@ import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
+import com.dia.ismdtoolbackend.rename.RenameCause;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
+import com.dia.ismdtoolbackend.rename.RenamedEntityType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -130,6 +133,7 @@ class ConceptEditOperation {
         // create's INSERT of them). Keying on the NEW IRI would make them different aggregates and reopen
         // the create→rename inversion (review #4 / M1).
         String aggregateIri = metadata.getConceptIri();
+        String nameBefore = metadata.getConceptName();
 
         // The sync path keeps the IRI: it is the twin's.
         ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model,
@@ -164,7 +168,10 @@ class ConceptEditOperation {
             // No updatedAt to carry over: the concept changed, so an edit staged on it is out of date.
             diagramIriMover.move(Map.of(aggregateIri, editResult.newConceptIRI), aggregateIri,
                     editResult.newConceptIRI, Map.of());
-            renamedIriReferences.warnAfterCommit(Map.of(aggregateIri, editResult.newConceptIRI), Set.of(graphName));
+            renamedIriReferences.renamed(RenameCause.CONCEPT_RENAME, metadata.getOntologyMetadata().getId(), graphName,
+                    List.of(new RenameEventWriter.Renamed(RenamedEntityType.CONCEPT, aggregateIri,
+                            editResult.newConceptIRI, nameBefore, metadata.getConceptName())),
+                    Set.of(graphName));
         }
         outboxRelayTrigger.nudgeAfterCommit();
         return saveAndReturnMetadata(metadata, editResult.newConceptIRI,

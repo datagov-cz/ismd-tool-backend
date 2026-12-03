@@ -4,6 +4,8 @@ import com.dia.ismdtoolbackend.config.JpaAuditingConfig;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.outbox.OutboxEntry;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
+import com.dia.ismdtoolbackend.rename.RenameEvent;
+import com.dia.ismdtoolbackend.rename.RenameEventRepository;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -37,8 +39,9 @@ import java.lang.annotation.Target;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("junit")
 @Import({OutboxFlowTestBeans.class, TransactionTemplateConfig.class, JpaAuditingConfig.class, PgTestData.class})
-@EntityScan(basePackageClasses = {OutboxEntry.class, ConceptMetadataEntity.class})
-@EnableJpaRepositories(basePackageClasses = {OutboxEntryRepository.class, ConceptMetadataRepository.class})
+@EntityScan(basePackageClasses = {OutboxEntry.class, ConceptMetadataEntity.class, RenameEvent.class})
+@EnableJpaRepositories(basePackageClasses = {OutboxEntryRepository.class, ConceptMetadataRepository.class,
+        RenameEventRepository.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 public @interface OutboxFlowIT {
 }

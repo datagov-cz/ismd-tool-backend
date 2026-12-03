@@ -12,6 +12,10 @@ import com.dia.ismdtoolbackend.models.OntologyEditModel;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
+import com.dia.ismdtoolbackend.rename.RenameCause;
+import com.dia.ismdtoolbackend.rename.RenameEvent;
+import com.dia.ismdtoolbackend.rename.RenameEventRepository;
+import com.dia.ismdtoolbackend.rename.RenamedEntityType;
 import com.dia.ismdtoolbackend.repository.IriReference;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowIT;
@@ -37,6 +41,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -53,6 +58,7 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
     @Autowired @Qualifier("nkdConceptService") private ConceptServiceImpl conceptService;
     @Autowired @Qualifier("nkdOntologyService") private OntologyServiceImpl ontologyService;
     @Autowired private ConceptMetadataRepository concepts;
+    @Autowired private RenameEventRepository renameEvents;
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(RenamedIriReferences.class);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -151,6 +157,17 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
         assertThat(awaitWarnings(w -> !w.isEmpty())).singleElement().asString()
                 .contains(logistikaGraph, referrer + " -> " + oldIri + " (now " + newIri + ")")
                 .doesNotContain(dopravaGraph + " ");
+        assertThat(renameEvents.findByOldIriInOrderByRenamedAtAscIdAsc(List.of(oldIri))).singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getCause()).isEqualTo(RenameCause.CONCEPT_RENAME);
+                    assertThat(event.getEntityType()).isEqualTo(RenamedEntityType.CONCEPT);
+                    assertThat(event.getNewIri()).isEqualTo(newIri);
+                    assertThat(event.getOldName()).isEqualTo("Auto");
+                    assertThat(event.getNewName()).isEqualTo("Automobil");
+                    assertThat(event.getOntologyId()).isEqualTo(doprava);
+                    assertThat(event.getGraphName()).isEqualTo(dopravaGraph);
+                    assertThat(event.getActorId()).isEqualTo(USER);
+                });
     }
 
     @Test
@@ -174,6 +191,16 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
                 .contains("ISMD vocabulary " + logistikaGraph, "2 reference(s)"));
         assertThat(warnings).anySatisfy(w -> assertThat(w)
                 .contains("from NKD: 1 reference(s)", "https://slovník.gov.cz/jiný/pojem/x -> " + auto));
+        List<RenameEvent> events = renameEvents.findByOldIriInOrderByRenamedAtAscIdAsc(List.of(dopravaGraph, auto));
+        assertThat(events).extracting(RenameEvent::getEntityType, RenameEvent::getOldName, RenameEvent::getNewName)
+                .containsExactlyInAnyOrder(tuple(RenamedEntityType.VOCABULARY, "Doprava", "Silnice"),
+                        tuple(RenamedEntityType.CONCEPT, "Auto", "Auto"));
+        assertThat(events).allSatisfy(event -> {
+            assertThat(event.getCause()).isEqualTo(RenameCause.VOCABULARY_RENAME);
+            assertThat(event.getGraphName()).isEqualTo(event.getEntityType() == RenamedEntityType.VOCABULARY
+                    ? event.getNewIri() : event.getNewIri().substring(0, event.getNewIri().indexOf("/pojem/")));
+            assertThat(event.getRenamedAt()).isEqualTo(events.get(0).getRenamedAt());
+        });
     }
 
     @Test
@@ -188,5 +215,6 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
 
         Thread.sleep(300);
         assertThat(logs.list).isEmpty();
+        assertThat(renameEvents.findByOldIriInOrderByRenamedAtAscIdAsc(List.of(iriOf(autoId)))).isEmpty();
     }
 }
