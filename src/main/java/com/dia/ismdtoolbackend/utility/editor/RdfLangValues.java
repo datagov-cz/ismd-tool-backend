@@ -16,7 +16,7 @@ import java.util.Set;
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
 /** Small RDF read / staging helpers shared by the concept and ontology editors. */
-final class RdfLangValues {
+public final class RdfLangValues {
 
     private RdfLangValues() {
     }
@@ -26,7 +26,7 @@ final class RdfLangValues {
      * {@code resource} as a {@code lang -> value} map. Literals with no language
      * tag are keyed under {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG}.
      */
-    static Map<String, String> byLanguage(Resource resource, Property property) {
+    public static Map<String, String> byLanguage(Resource resource, Property property) {
         Map<String, String> valuesWithLang = new HashMap<>();
         StmtIterator iter = resource.listProperties(property);
         while (iter.hasNext()) {
@@ -99,7 +99,7 @@ final class RdfLangValues {
      * preferring {@code "cs"}, then {@link com.dia.ismdtoolbackend.constants.ExportConstants.Common#DEFAULT_LANG},
      * then any value. Returns {@code ""} for a null/empty map.
      */
-    static String preferredName(Map<String, String> names) {
+    public static String preferredName(Map<String, String> names) {
         if (names == null || names.isEmpty()) {
             return "";
         }

@@ -16,7 +16,11 @@ import com.dia.ismdtoolbackend.rename.RenameCause;
 import com.dia.ismdtoolbackend.rename.RenameEvent;
 import com.dia.ismdtoolbackend.rename.RenameEventRepository;
 import com.dia.ismdtoolbackend.rename.RenamedEntityType;
+import com.dia.ismdtoolbackend.rename.RenamedReferenceStatus;
+import com.dia.ismdtoolbackend.rename.RenamedReferencesReader;
+import com.dia.ismdtoolbackend.rename.dto.RenameImpactDto;
 import com.dia.ismdtoolbackend.repository.IriReference;
+import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowIT;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowTestBase;
@@ -45,6 +49,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** A rename leaves references from other vocabularies and from NKD on the old IRI, and logs a WARN for them. */
@@ -59,12 +65,17 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
     @Autowired @Qualifier("nkdOntologyService") private OntologyServiceImpl ontologyService;
     @Autowired private ConceptMetadataRepository concepts;
     @Autowired private RenameEventRepository renameEvents;
+    @Autowired private OntologyMetadataRepository ontologies;
+    @Autowired private RenamedIriReferences renamedIriReferences;
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(RenamedIriReferences.class);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private Long doprava;
     private String dopravaGraph;
     private String logistikaGraph;
+    private String logistikaSlug;
+    private RenameImpactService impact;
+    private RenamedReferencesReader renamedReferences;
 
     @BeforeEach
     void setUp() {
@@ -76,7 +87,11 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
         var created = createVocabulary("Doprava");
         doprava = created.getId();
         dopravaGraph = created.getGraphName();
-        logistikaGraph = createVocabulary("Logistika").getGraphName();
+        var logistika = createVocabulary("Logistika");
+        logistikaGraph = logistika.getGraphName();
+        logistikaSlug = logistika.getSlug();
+        impact = new RenameImpactService(concepts, ontologies, tdb2, renamedIriReferences);
+        renamedReferences = new RenamedReferencesReader(ontologies, concepts, renameEvents, tdb2);
         logs.start();
         logger.addAppender(logs);
     }
@@ -216,5 +231,81 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
         Thread.sleep(300);
         assertThat(logs.list).isEmpty();
         assertThat(renameEvents.findByOldIriInOrderByRenamedAtAscIdAsc(List.of(iriOf(autoId)))).isEmpty();
+    }
+
+    @Test
+    void theConceptImpact_namesTheNewIriAndWhoPointsAtTheOldOne() {
+        Long autoId = createClass("Auto");
+        String oldIri = iriOf(autoId);
+        referFromLogistika(logistikaGraph + "/pojem/náklad", oldIri);
+        referFromLogistika(logistikaGraph + "/pojem/zásilka", oldIri);
+
+        RenameImpactDto found = impact.forConcept(autoId, name("Automobil"));
+
+        assertThat(found.renamed()).isTrue();
+        assertThat(found.oldIri()).isEqualTo(oldIri);
+        assertThat(found.newIri()).isEqualTo(dopravaGraph + "/pojem/automobil");
+        assertThat(found.ismd()).singleElement().satisfies(vocabulary -> {
+            assertThat(vocabulary.graphName()).isEqualTo(logistikaGraph);
+            assertThat(vocabulary.slug()).isEqualTo(logistikaSlug);
+            assertThat(vocabulary.name()).isEqualTo("Logistika");
+            assertThat(vocabulary.references()).isEqualTo(2);
+        });
+        assertThat(found.nkdReferences()).isZero();
+        assertThat(found.nkdAnswered()).isTrue();
+        assertThat(iriOf(autoId)).as("nothing saved").isEqualTo(oldIri);
+        assertThat(renameEvents.findByOldIriInOrderByRenamedAtAscIdAsc(List.of(oldIri))).isEmpty();
+    }
+
+    @Test
+    void theImpact_ofANameThatKeepsTheIri_checksNothing() {
+        Long autoId = createClass("Auto");
+
+        RenameImpactDto found = impact.forConcept(autoId, Texts.name("en", "Car"));
+
+        assertThat(found.renamed()).isFalse();
+        assertThat(found.newIri()).isEqualTo(found.oldIri());
+        verify(nkdSparqlClient, never()).findReferencesTo(anyCollection(), anyInt());
+    }
+
+    @Test
+    void theVocabularyImpact_countsTheMovedConceptsAndASilentNkd() {
+        String auto = iriOf(createClass("Auto"));
+        createClass("Řidič");
+        referFromLogistika(logistikaGraph + "/pojem/náklad", auto);
+        when(nkdSparqlClient.findReferencesTo(anyCollection(), anyInt())).thenReturn(Optional.empty());
+
+        RenameImpactDto found = impact.forVocabulary(doprava, name("Silnice"));
+
+        assertThat(found.newIri()).isEqualTo("https://example.org/silnice");
+        assertThat(found.movedConcepts()).isEqualTo(2);
+        assertThat(found.ismd()).singleElement().extracting(RenameImpactDto.ReferencingVocabularyDto::references)
+                .isEqualTo(1);
+        assertThat(found.nkdAnswered()).isFalse();
+    }
+
+    @Test
+    void afterARename_theOtherVocabularyReadsItsReferenceOnTheOldIri() {
+        Long autoId = createClass("Auto");
+        String oldIri = iriOf(autoId);
+        String referrer = logistikaGraph + "/pojem/náklad";
+        referFromLogistika(referrer, oldIri);
+        assertThat(renamedReferences.forVocabulary(logistikaSlug)).isEmpty();
+
+        renameConcept(autoId, "Automobil");
+
+        assertThat(renamedReferences.forVocabulary(logistikaSlug)).singleElement().satisfies(ref -> {
+            assertThat(ref.referrerIri()).isEqualTo(referrer);
+            assertThat(ref.property()).isEqualTo(RDFS.seeAlso.getURI());
+            assertThat(ref.oldIri()).isEqualTo(oldIri);
+            assertThat(ref.oldName()).isEqualTo("Auto");
+            assertThat(ref.currentIri()).isEqualTo(iriOf(autoId));
+            assertThat(ref.currentName()).isEqualTo("Automobil");
+            assertThat(ref.vocabularyName()).isEqualTo("Doprava");
+            assertThat(ref.status()).isEqualTo(RenamedReferenceStatus.RENAMED);
+        });
+
+        renameConcept(autoId, "Auto");
+        assertThat(renamedReferences.forVocabulary(logistikaSlug)).as("back on the old IRI").isEmpty();
     }
 }

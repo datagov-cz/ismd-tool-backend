@@ -13,7 +13,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -90,31 +92,45 @@ class RenamedIriReferences {
         }
     }
 
-    void check(Map<String, String> moved, Set<String> ownGraphs) {
-        List<String> oldIris = List.copyOf(moved.keySet());
+    /**
+     * What names {@code oldIris} outside {@code ownGraphs}: at most {@link #LIMIT} triples per chunk of {@link #CHUNK}
+     * IRIs from each store. A failing ISMD store is recorded, not thrown; a silent NKD is {@code nkdAnswered=false}.
+     */
+    record Findings(List<IriReference> ismd, List<IriReference> nkd, String ismdFailure, boolean nkdAnswered) {
+    }
+
+    Findings find(Collection<String> oldIris, Set<String> ownGraphs) {
+        List<String> iris = List.copyOf(new LinkedHashSet<>(oldIris));
         List<IriReference> ismd = new ArrayList<>();
         List<IriReference> nkd = new ArrayList<>();
+        String ismdFailure = null;
         boolean nkdAnswered = true;
-        for (int from = 0; from < oldIris.size(); from += CHUNK) {
-            List<String> chunk = oldIris.subList(from, Math.min(from + CHUNK, oldIris.size()));
+        for (int from = 0; from < iris.size(); from += CHUNK) {
+            List<String> chunk = iris.subList(from, Math.min(from + CHUNK, iris.size()));
             try {
                 ismd.addAll(jenaTDB2Repository.findReferencesFromOtherGraphs(chunk, ownGraphs, LIMIT));
             } catch (RuntimeException e) {
+                ismdFailure = e.getMessage();
                 log.warn("Reference check in ISMD failed for {} renamed IRI(s): {}", chunk.size(), e.getMessage());
             }
             Optional<List<IriReference>> answer = nkdSparqlClient.findReferencesTo(chunk, LIMIT);
             answer.ifPresent(nkd::addAll);
             nkdAnswered &= answer.isPresent();
         }
-        ismd.stream().collect(Collectors.groupingBy(IriReference::graph)).forEach((graph, references) ->
+        return new Findings(ismd, nkd, ismdFailure, nkdAnswered);
+    }
+
+    void check(Map<String, String> moved, Set<String> ownGraphs) {
+        Findings found = find(moved.keySet(), ownGraphs);
+        found.ismd().stream().collect(Collectors.groupingBy(IriReference::graph)).forEach((graph, references) ->
                 log.warn("Renamed IRIs are still referenced from ISMD vocabulary {}: {} reference(s), e.g. {}",
                         graph, references.size(), examples(references, moved)));
-        if (!nkd.isEmpty()) {
-            log.warn("Renamed IRIs are still referenced from NKD: {} reference(s), e.g. {}", nkd.size(),
-                    examples(nkd, moved));
+        if (!found.nkd().isEmpty()) {
+            log.warn("Renamed IRIs are still referenced from NKD: {} reference(s), e.g. {}", found.nkd().size(),
+                    examples(found.nkd(), moved));
         }
-        if (!nkdAnswered) {
-            log.warn("NKD did not answer the reference check of {} renamed IRI(s)", oldIris.size());
+        if (!found.nkdAnswered()) {
+            log.warn("NKD did not answer the reference check of {} renamed IRI(s)", moved.size());
         }
     }
 
