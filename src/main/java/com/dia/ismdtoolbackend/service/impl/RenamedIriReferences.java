@@ -113,9 +113,12 @@ class RenamedIriReferences {
                 ismdFailure = e.getMessage();
                 log.warn("Reference check in ISMD failed for {} renamed IRI(s): {}", chunk.size(), e.getMessage());
             }
-            Optional<List<IriReference>> answer = nkdSparqlClient.findReferencesTo(chunk, LIMIT);
-            answer.ifPresent(nkd::addAll);
-            nkdAnswered &= answer.isPresent();
+            if (nkdAnswered) {
+                // An NKD that misses one chunk is not asked again: each miss can cost the full NKD timeout.
+                Optional<List<IriReference>> answer = nkdSparqlClient.findReferencesTo(chunk, LIMIT);
+                answer.ifPresent(nkd::addAll);
+                nkdAnswered = answer.isPresent();
+            }
         }
         return new Findings(ismd, nkd, ismdFailure, nkdAnswered);
     }

@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -174,6 +175,22 @@ class RenamedReferencesReaderTest {
             assertThat(ref.vocabularyName()).isEqualTo("Zboží");
             assertThat(ref.renamedAt()).as("when the referenced IRI went away").isEqualTo(T0);
         });
+    }
+
+    @Test
+    void manyReferencesFromOneVocabularyRename_readItsRowOnce() {
+        rename(0, RenameCause.VOCABULARY_RENAME, RenamedEntityType.VOCABULARY, PREPRAVA, ZBOZI, "Přeprava", "Zboží", ZBOZI);
+        liveVocabulary(ZBOZI, "Zboží");
+        for (String name : List.of("kolo", "vůz", "náprava")) {
+            vezeRangesOver(PREPRAVA + "/pojem/" + name);
+            rename(0, RenameCause.VOCABULARY_RENAME, RenamedEntityType.CONCEPT, PREPRAVA + "/pojem/" + name,
+                    ZBOZI + "/pojem/" + name, name, name, ZBOZI);
+            concept(ZBOZI + "/pojem/" + name, name, ZBOZI);
+        }
+
+        assertThat(reader.forVocabulary("sklad")).hasSize(3)
+                .allSatisfy(ref -> assertThat(ref.newVocabularyName()).isEqualTo("Zboží"));
+        verify(events, times(1)).findByOntologyIdAndRenamedAtAndEntityType(any(), any(), any());
     }
 
     @Test

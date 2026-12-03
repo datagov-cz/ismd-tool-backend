@@ -118,6 +118,19 @@ class RenamedIriReferencesTest {
     }
 
     @Test
+    void anNkdThatMissesAChunkIsNotAskedAgain() {
+        Map<String, String> moved = IntStream.range(0, 250).boxed().collect(Collectors.toMap(
+                i -> OWN + "/pojem/p" + i, i -> OWN + "-nový/pojem/p" + i));
+        when(nkd.findReferencesTo(anyCollection(), anyInt())).thenReturn(Optional.empty());
+
+        RenamedIriReferences.Findings found = references.find(moved.keySet(), Set.of(OWN));
+
+        assertThat(found.nkdAnswered()).isFalse();
+        verify(tdb2, times(3)).findReferencesFromOtherGraphs(anyCollection(), eq(Set.of(OWN)), anyInt());
+        verify(nkd, times(1)).findReferencesTo(anyCollection(), anyInt());
+    }
+
+    @Test
     void runsOnlyOnceCommitted() {
         TransactionSynchronizationManager.initSynchronization();
 

@@ -16,6 +16,7 @@ import org.apache.jena.vocabulary.SKOS;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -50,6 +51,10 @@ public class RenamedReferencesReader {
     }
 
     private record Chain(RenameEvent first, RenameEvent last) {
+    }
+
+    /** One vocabulary rename: its rows share the ontology and the time. */
+    private record VocabularyRename(Long ontologyId, Instant renamedAt) {
     }
 
     @Transactional(readOnly = true)
@@ -94,9 +99,11 @@ public class RenamedReferencesReader {
             Optional.ofNullable(liveVocabularies.get(end)).map(OntologyMetadataEntity::getGraphName).ifPresent(graphs::add);
         });
         Map<String, String> vocabularyNames = vocabularyNames(graphs);
+        Map<VocabularyRename, Optional<RenameEvent>> vocabularyRows = new HashMap<>();
 
         return hits.stream()
-                .map(hit -> toDto(hit, model, chains.get(hit.oldIri()), liveConcepts, liveVocabularies, vocabularyNames))
+                .map(hit -> toDto(hit, model, chains.get(hit.oldIri()), liveConcepts, liveVocabularies, vocabularyNames,
+                        vocabularyRows))
                 .sorted(Comparator.comparing((RenamedReferenceDto d) -> d.referrerIri() == null ? "" : d.referrerIri())
                         .thenComparing(RenamedReferenceDto::property)
                         .thenComparing(RenamedReferenceDto::oldIri))
@@ -105,7 +112,8 @@ public class RenamedReferencesReader {
 
     private RenamedReferenceDto toDto(Hit hit, Model model, Chain chain, Map<String, ConceptMetadataEntity> liveConcepts,
                                       Map<String, OntologyMetadataEntity> liveVocabularies,
-                                      Map<String, String> vocabularyNames) {
+                                      Map<String, String> vocabularyNames,
+                                      Map<VocabularyRename, Optional<RenameEvent>> vocabularyRows) {
         String end = chain.last().getNewIri();
         ConceptMetadataEntity concept = liveConcepts.get(end);
         OntologyMetadataEntity vocabulary = liveVocabularies.get(end);
@@ -119,8 +127,10 @@ public class RenamedReferencesReader {
         String oldVocabularyName = null;
         String newVocabularyName = null;
         if (first.getCause() == RenameCause.VOCABULARY_RENAME) {
-            Optional<RenameEvent> vocabularyRow = renameEventRepository.findByOntologyIdAndRenamedAtAndEntityType(
-                    first.getOntologyId(), first.getRenamedAt(), RenamedEntityType.VOCABULARY).stream().findFirst();
+            Optional<RenameEvent> vocabularyRow = vocabularyRows.computeIfAbsent(
+                    new VocabularyRename(first.getOntologyId(), first.getRenamedAt()),
+                    key -> renameEventRepository.findByOntologyIdAndRenamedAtAndEntityType(
+                            key.ontologyId(), key.renamedAt(), RenamedEntityType.VOCABULARY).stream().findFirst());
             oldVocabularyName = vocabularyRow.map(RenameEvent::getOldName).orElse(null);
             newVocabularyName = vocabularyRow.map(RenameEvent::getNewName).orElse(null);
         }
