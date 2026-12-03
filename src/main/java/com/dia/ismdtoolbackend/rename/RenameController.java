@@ -8,6 +8,7 @@ import com.dia.ismdtoolbackend.service.impl.RenameImpactService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,7 @@ import java.util.List;
  *
  * <p>Every path must be registered in {@code SecurityConfig}'s authenticated chain or it 403s at {@code denyAll()}.
  */
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 public class RenameController {
@@ -39,8 +41,10 @@ public class RenameController {
     @PreAuthorize("@ontologySecurityService.canModifyConcept(#conceptId)")
     public ResponseEntity<ApiResponseDto<RenameImpactDto>> conceptRenameImpact(
             @PathVariable Long conceptId, @Valid @RequestBody RenameImpactRequest request) {
-        return ResponseEntity.ok(ApiResponseDto.success(
-                renameImpactService.forConcept(conceptId, request.nameModel()), "Dopad přejmenování pojmu"));
+        log.info("Concept rename impact requested, conceptId: {}", conceptId);
+        RenameImpactDto impact = renameImpactService.forConcept(conceptId, request.nameModel());
+        logImpact(impact);
+        return ResponseEntity.ok(ApiResponseDto.success(impact, "Dopad přejmenování pojmu"));
     }
 
     @Operation(summary = "Dopad přejmenování slovníku",
@@ -51,8 +55,10 @@ public class RenameController {
     @PreAuthorize("@ontologySecurityService.canModify(#ontologyId)")
     public ResponseEntity<ApiResponseDto<RenameImpactDto>> vocabularyRenameImpact(
             @PathVariable Long ontologyId, @Valid @RequestBody RenameImpactRequest request) {
-        return ResponseEntity.ok(ApiResponseDto.success(
-                renameImpactService.forVocabulary(ontologyId, request.nameModel()), "Dopad přejmenování slovníku"));
+        log.info("Vocabulary rename impact requested, ontologyId: {}", ontologyId);
+        RenameImpactDto impact = renameImpactService.forVocabulary(ontologyId, request.nameModel());
+        logImpact(impact);
+        return ResponseEntity.ok(ApiResponseDto.success(impact, "Dopad přejmenování slovníku"));
     }
 
     @Operation(summary = "Odkazy na přejmenované pojmy",
@@ -63,5 +69,11 @@ public class RenameController {
     public ResponseEntity<ApiResponseDto<List<RenamedReferenceDto>>> renamedReferences(@PathVariable String slug) {
         return ResponseEntity.ok(ApiResponseDto.success(renamedReferencesReader.forVocabulary(slug),
                 "Odkazy na přejmenované pojmy"));
+    }
+
+    private static void logImpact(RenameImpactDto impact) {
+        log.info("Rename impact: renamed {}, {} -> {}, ISMD vocabularies {}, NKD references {} (answered {})",
+                impact.renamed(), impact.oldIri(), impact.newIri(), impact.ismd().size(), impact.nkdReferences(),
+                impact.nkdAnswered());
     }
 }
