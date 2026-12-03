@@ -13,6 +13,7 @@ import com.dia.ismdtoolbackend.service.snapshot.NkdLinkDetector;
 import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputView;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -58,7 +59,8 @@ class UploadConceptGate {
 
     /**
      * The domain/range targets outside the vocabulary that must not be published in NKD.
-     * Targets owned locally are left out: a working copy is published, but it is ours.
+     * Working copies in {@code graphName} are left out: published, but ours. A concept of another ISMD
+     * vocabulary that NKD publishes is not.
      *
      * @param concepts the upload's owned concepts and their resolved types
      * @return concept IRI → its candidate targets; concepts without any are absent
@@ -75,7 +77,8 @@ class UploadConceptGate {
         }
 
         Set<String> all = targets.values().stream().flatMap(List::stream).collect(Collectors.toSet());
-        Set<String> locallyOwned = conceptMetadataRepository.findByConceptIriIn(new ArrayList<>(all)).stream()
+        Set<String> locallyOwned = conceptMetadataRepository
+                .findByGraphNameAndConceptIriIn(graphName, new ArrayList<>(all)).stream()
                 .map(ConceptMetadataEntity::getConceptIri)
                 .collect(Collectors.toSet());
         targets.replaceAll((iri, found) -> found.stream().filter(t -> !locallyOwned.contains(t)).toList());
@@ -100,6 +103,7 @@ class UploadConceptGate {
         List<RejectedConceptDto> rejected = new ArrayList<>();
         concepts.forEach((iri, type) -> {
             List<String> problems = new ArrayList<>();
+            StoredLengthRule.conceptIriProblem(iri).ifPresent(problems::add);
 
             OntologyDetailModel.ConceptDetailModel detail = details.get(iri);
             if (detail != null) {

@@ -3,8 +3,6 @@ package com.dia.ismdtoolbackend.config;
 import com.dia.ismdtoolbackend.controller.dto.ApiResponseDto;
 import com.dia.ismdtoolbackend.controller.dto.DownloadBlockedByValidationDto;
 import com.dia.ismdtoolbackend.controller.dto.MissingInSchemeDecisionDto;
-import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramConflictDto;
-import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramReadbackFailureDto;
 import com.dia.ismdtoolbackend.controller.dto.ValidationErrorSummaryDto;
 import com.dia.ismdtoolbackend.enums.ErrorCode;
 import com.dia.ismdtoolbackend.exception.*;
@@ -16,6 +14,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -38,7 +37,13 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 
 import java.util.List;
 import java.io.IOException;
+import java.util.concurrent.RejectedExecutionException;
 
+import static com.dia.ismdtoolbackend.config.ErrorResponses.craftedError;
+import static com.dia.ismdtoolbackend.config.ErrorResponses.error;
+import static com.dia.ismdtoolbackend.config.ErrorResponses.ownMessage;
+
+/** Maps exceptions to {@link ApiResponseDto} errors; {@link ErrorResponses} decides which message the client gets. */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -46,7 +51,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EntityNotFoundException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleEntityNotFound(EntityNotFoundException e) {
         log.error("Entity not found: {}", e.getMessage());
-        return error(ErrorCode.RESOURCE_NOT_FOUND, e.getMessage());
+        return error(ErrorCode.RESOURCE_NOT_FOUND, ownMessage(e));
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -58,70 +63,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OntologyCreationConflictException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleOntologyCreationConflict(OntologyCreationConflictException e) {
         return error(ErrorCode.ONTOLOGY_CREATION_CONFLICT, e.getMessage());
-    }
-
-    /** Another editor saved the diagram first; membership is a full replace, so a stale save would delete. */
-    @ExceptionHandler(DiagramVersionConflictException.class)
-    public ResponseEntity<ApiResponseDto<Void>> handleDiagramVersionConflict(
-            DiagramVersionConflictException e) {
-        log.warn("Diagram version conflict: {}", e.getMessage());
-        return error(ErrorCode.DIAGRAM_VERSION_CONFLICT, e.getMessage());
-    }
-
-    /** A diagram name is already taken within its ontology (names identify a canvas to the user). */
-    @ExceptionHandler(DiagramNameConflictException.class)
-    public ResponseEntity<ApiResponseDto<Void>> handleDiagramNameConflict(DiagramNameConflictException e) {
-        log.warn("Diagram name conflict: {}", e.getMessage());
-        return error(ErrorCode.DIAGRAM_NAME_CONFLICT, e.getMessage());
-    }
-
-    /**
-     * The resolution itself is unusable — {@code ACCEPT_THEIRS} with no {@code winnerDiagramId}, or one
-     * naming a diagram that is not in the conflict set. 400, not 409: re-sending the same request cannot
-     * succeed, so the FE must correct it rather than let the user choose again.
-     */
-    @ExceptionHandler(DiagramConflictResolutionException.class)
-    public ResponseEntity<ApiResponseDto<Void>> handleDiagramConflictResolution(
-            DiagramConflictResolutionException e) {
-        log.warn("Invalid diagram conflict resolution: {}", e.getMessage());
-        return error(ErrorCode.DIAGRAM_CONFLICT_RESOLUTION_INVALID, e.getMessage());
-    }
-
-    /**
-     * Sibling diagrams stage competing edits on the same concept and the caller named no resolution.
-     * 409 with the report: nothing was written, and the FE re-calls with {@code onConflict} once the
-     * user has chosen a side.
-     */
-    @ExceptionHandler(DiagramEditConflictException.class)
-    public ResponseEntity<ApiResponseDto<DiagramConflictDto>> handleDiagramEditConflict(
-            DiagramEditConflictException e) {
-        log.warn("Diagram materialize blocked by cross-diagram conflict: {} concept(s)",
-                e.getReport().conflicts().size());
-        return error(ErrorCode.DIAGRAM_EDIT_CONFLICT, e.getMessage(), e.getReport());
-    }
-
-    /**
-     * The write COMMITTED; only the Fuseki read that renders it failed. 502 (not 500): the failure is in an
-     * upstream dependency, and the code + version tell the FE to reload rather than retry the save — a retry
-     * would carry the stale version and 409.
-     */
-    @ExceptionHandler(DiagramReadbackFailedException.class)
-    public ResponseEntity<ApiResponseDto<DiagramReadbackFailureDto>> handleDiagramReadbackFailed(
-            DiagramReadbackFailedException e) {
-        log.error("Diagram write committed but content read-back failed (version {}): {}",
-                e.getVersion(), e.getMessage(), e);
-        return error(ErrorCode.DIAGRAM_SAVED_READBACK_FAILED, e.getMessage(), new DiagramReadbackFailureDto(e.getVersion()));
-    }
-
-    /**
-     * A diagram read could not reach the ontology's own graph. 502, like the read-back failure above, so one
-     * unreachable Fuseki does not report 500 on a read and 502 on a save.
-     */
-    @ExceptionHandler(DiagramContentUnavailableException.class)
-    public ResponseEntity<ApiResponseDto<Void>> handleDiagramContentUnavailable(
-            DiagramContentUnavailableException e) {
-        log.error("Diagram content could not be read: {}", e.getMessage(), e);
-        return error(ErrorCode.DIAGRAM_CONTENT_UNAVAILABLE, e.getMessage());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -151,10 +92,24 @@ public class GlobalExceptionHandler {
         return error(ErrorCode.EXTERNAL_SERVICE_INVALID_RESPONSE);
     }
 
+    /** A full executor (search, for one): the caller may retry, unlike after the 500 a generic failure gives. */
+    @ExceptionHandler(RejectedExecutionException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleRejected(RejectedExecutionException e) {
+        log.warn("Task rejected, executor full: {}", e.getMessage());
+        return error(ErrorCode.SERVER_BUSY);
+    }
+
     @ExceptionHandler(JenaTDB2Exception.class)
     public ResponseEntity<ApiResponseDto<Void>> handleJenaTDB2Exception(JenaTDB2Exception e) {
         log.error("Database operation failed: {}", e.getMessage(), e);
         return error(ErrorCode.RDF_STORE_ERROR, e.getMessage());
+    }
+
+    @ExceptionHandler(RdfDataMissingException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleRdfDataMissing(RdfDataMissingException e) {
+        log.error("PG record without RDF data: {}", e.getMessage());
+        // The message names the missing vocabulary or concept, so it stays on this 500.
+        return craftedError(ErrorCode.RDF_DATA_MISSING, ownMessage(e));
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
@@ -194,7 +149,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(OntologyNotFoundException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleOntologyNotFoundException(OntologyNotFoundException e) {
-        log.warn("Ontology not found: {}", e.getMessage());
+        log.debug("Ontology not found: {}", e.getMessage());
         return error(ErrorCode.ONTOLOGY_NOT_FOUND, e.getMessage());
     }
 
@@ -245,7 +200,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleIllegalArgumentException(IllegalArgumentException e) {
         log.warn("Illegal argument: {}", e.getMessage());
-        return error(ErrorCode.INVALID_ARGUMENT, e.getMessage());
+        return error(ErrorCode.INVALID_ARGUMENT, ownMessage(e));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -267,18 +222,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(TypeMismatchException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleTypeMismatch(TypeMismatchException e) {
         log.warn("Bad request: {}", e.getMessage());
-        return error(ErrorCode.INVALID_PARAMETER, e.getMessage());
+        return error(ErrorCode.INVALID_PARAMETER);
     }
 
     @ExceptionHandler(SecurityException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleSecurityException(SecurityException e) {
         log.warn("Unauthorized: {}", e.getMessage());
-        return error(ErrorCode.UNAUTHORIZED, e.getMessage());
+        return error(ErrorCode.UNAUTHORIZED, ownMessage(e));
     }
 
     @ExceptionHandler(ConceptNotFoundException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleConceptNotFoundException(ConceptNotFoundException e) {
-        log.warn("Concept not found: {}", e.getMessage());
+        log.debug("Concept not found: {}", e.getMessage());
         return error(ErrorCode.CONCEPT_NOT_FOUND, e.getMessage());
     }
 
@@ -296,7 +251,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(CommentNotFoundException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleCommentNotFoundException(CommentNotFoundException e) {
-        log.warn("Comment not found: {}", e.getMessage());
+        log.debug("Comment not found: {}", e.getMessage());
         return error(ErrorCode.COMMENT_NOT_FOUND, e.getMessage());
     }
 
@@ -309,7 +264,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OntologyException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleOntologyException(OntologyException e) {
         log.error("Operation failed: {}", e.getMessage(), e);
-        return error(ErrorCode.ONTOLOGY_PROCESSING_FAILED, e.getMessage());
+        return error(ErrorCode.ONTOLOGY_PROCESSING_FAILED);
+    }
+
+    @ExceptionHandler(OntologyInputException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleOntologyInput(OntologyInputException e) {
+        log.warn("Invalid vocabulary or concept input: {}", e.getMessage());
+        return error(ErrorCode.INVALID_ARGUMENT, e.getMessage());
+    }
+
+    @ExceptionHandler(OntologyProcessingException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleOntologyProcessing(OntologyProcessingException e) {
+        log.error("Operation failed: {}", e.getMessage(), e);
+        return error(ErrorCode.ONTOLOGY_PROCESSING_FAILED);
     }
 
     /** The tool's own {@link ValidationException}: a failure to store or read a validation report. */
@@ -361,6 +328,23 @@ public class GlobalExceptionHandler {
         log.warn("Ontology upload rejected, concepts typed as both property and relationship: {}",
                 e.getConceptIris());
         return error(ErrorCode.UPLOAD_CONCEPT_TYPE_CONFLICT, e.getMessage(), e.getConceptIris());
+    }
+
+    @ExceptionHandler(PublicationInProgressException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handlePublicationInProgress(PublicationInProgressException e) {
+        log.warn("Publication rejected: {}", e.getMessage());
+        return error(ErrorCode.PUBLICATION_IN_PROGRESS, e.getMessage());
+    }
+
+    @ExceptionHandler(PublicationFilePrunedException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handlePublicationFilePruned(PublicationFilePrunedException e) {
+        return error(ErrorCode.PUBLICATION_FILE_PRUNED, e.getMessage());
+    }
+
+    /** The service has already logged the cause. */
+    @ExceptionHandler(PublicationFailedException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handlePublicationFailed(PublicationFailedException e) {
+        return craftedError(ErrorCode.PUBLICATION_FAILED, ownMessage(e));
     }
 
     @ExceptionHandler(OntologyUploadInProgressException.class)
@@ -421,13 +405,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(SparqlEndpointUnavailableException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleSparqlEndpointUnavailable(SparqlEndpointUnavailableException e) {
         log.error("{} unavailable: {}", e.getEndpointLabel(), e.getMessage(), e);
-        return error(ErrorCode.SPARQL_ENDPOINT_UNAVAILABLE, e.getEndpointLabel() + " data nejsou momentálně dostupná.");
+        return craftedError(ErrorCode.SPARQL_ENDPOINT_UNAVAILABLE, e.getEndpointLabel() + " data nejsou momentálně dostupná.");
     }
 
     @ExceptionHandler(ValidationServiceUnavailableException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleValidationServiceUnavailable(ValidationServiceUnavailableException e) {
         log.error("{} unavailable: {}", e.getEndpointLabel(), e.getMessage(), e);
-        return error(ErrorCode.VALIDATION_SERVICE_UNAVAILABLE, e.getEndpointLabel() + " není momentálně dostupná.");
+        return craftedError(ErrorCode.VALIDATION_SERVICE_UNAVAILABLE, e.getEndpointLabel() + " není momentálně dostupná.");
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -455,18 +439,5 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponseDto<Void>> handleNotReadable(HttpMessageNotReadableException e) {
         log.warn("Request body unreadable: {}", e.getMessage());
         return error(ErrorCode.MALFORMED_REQUEST);
-    }
-
-    private static ResponseEntity<ApiResponseDto<Void>> error(ErrorCode code) {
-        return error(code, null, null);
-    }
-
-    private static ResponseEntity<ApiResponseDto<Void>> error(ErrorCode code, String message) {
-        return error(code, message, null);
-    }
-
-    /** The status comes from the code, so the two cannot disagree. */
-    private static <T> ResponseEntity<ApiResponseDto<T>> error(ErrorCode code, String message, T data) {
-        return ResponseEntity.status(code.getStatus()).body(ApiResponseDto.error(code, message, data));
     }
 }

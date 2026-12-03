@@ -154,7 +154,9 @@ Scoped to the **diagram**, with `ontology_metadata_id` kept alongside it. Each c
 
 **`diagram_edges`** — `edge_key` (the projected edge id this row belongs to: a VZTAH's concept IRI, or the composite `edge|KIND|source|target` of a hierarchy link) and `segments_json`, unique per `(diagram_id, edge_key)`. **Membership plus waypoints** — no endpoints, no kind, no content. A row whose edge no longer projects finds no match on read and is cleared by the next Save; nothing has to hunt down orphans.
 
-The overlay content model (`DiagramPendingEdit`) is **structural-only**: `domain`, `range`, `broaderConcept` (`subClassOf`, TRIDA), `exactMatch`, a `convertToHierarchy` marker for op 6, and `baseUpdatedAt` (the stale-base fingerprint, server-stamped, never accepted on write). It deliberately excludes **label/name editing** — a name change renames the concept's IRI (relocating all its triples), which would strand the diagram node's IRI reference. Label editing stays in the normal concept editor, outside the diagram.
+The overlay content model (`DiagramPendingEdit`) is **structural-only**: `domain`, `range`, `broaderConcept` (`subClassOf`, TRIDA), `exactMatch`, a `convertToHierarchy` marker for op 6, and `baseUpdatedAt` (the stale-base fingerprint, server-stamped, never accepted on write). It deliberately excludes **label/name editing** — a name change renames the concept's IRI (relocating all its triples and the diagram rows that name it). Label editing stays in the normal concept editor, outside the diagram.
+
+**A vocabulary or concept rename** moves the concept IRIs in nodes, edges and staged edits of every diagram (`DiagramIriMover`). A staged edit that was current stays current after a vocabulary rename; after a concept rename it is out of date, as after any edit of the concept. A row already under the new IRI names a concept that is gone and is removed. A changed diagram gets a new `version`, so a canvas opened before the rename gets the version conflict instead of saving the old IRIs.
 
 ## Save-time reconciliation
 

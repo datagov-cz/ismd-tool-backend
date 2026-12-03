@@ -21,4 +21,15 @@ class InitialGraphGuard {
             throw new OntologyCreationConflictException("Počáteční zápis slovníku ještě nebyl dokončen: " + graph);
         }
     }
+
+    /**
+     * Rejects while any queued write of the graph is not applied (pending, or failed until an admin retries it):
+     * replacing or moving the graph would lose it.
+     */
+    void requireNoUnappliedWrites(String graph) {
+        if (outboxRepository.existsEarlierUnappliedForGraph(graph, Long.MAX_VALUE)) {
+            throw new OntologyCreationConflictException(
+                    "Předchozí změny slovníku ještě nebyly zapsány, zkuste to za chvíli znovu: " + graph);
+        }
+    }
 }

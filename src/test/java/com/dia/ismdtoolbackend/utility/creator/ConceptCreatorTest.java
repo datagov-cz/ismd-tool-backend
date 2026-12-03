@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.creator;
 
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.DigitalObjectModel;
@@ -9,7 +10,6 @@ import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
@@ -213,7 +213,7 @@ class ConceptCreatorTest {
         void broaderConceptsAreWrittenAsSubClassOfOnly() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Dítě", m -> {
                 m.setType("objekt");
-                m.setBroaderConcept(List.of("Rodič jedna", "https://example.org/pojem/rodič-dva", " "));
+                m.setBroaderConcept(List.of(DEFAULT_NS + "pojem/rodič-jedna", "https://example.org/pojem/rodič-dva", " "));
             }));
 
             List<String> expected = List.of(DEFAULT_NS + "pojem/rodič-jedna", "https://example.org/pojem/rodič-dva");
@@ -308,7 +308,7 @@ class ConceptCreatorTest {
             });
 
             assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
-                    .isExactlyInstanceOf(OntologyException.class)
+                    .isExactlyInstanceOf(OntologyInputException.class)
                     .hasMessage("Je uvedena datová sada v NKOD, ale chybí IRI číselníku");
         }
 
@@ -320,7 +320,7 @@ class ConceptCreatorTest {
             });
 
             assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
-                    .isExactlyInstanceOf(OntologyException.class)
+                    .isExactlyInstanceOf(OntologyInputException.class)
                     .hasMessage("Je uvedeno IRI číselníku, ale chybí IRI zastřešující datové sady v NKOD");
         }
 
@@ -333,7 +333,7 @@ class ConceptCreatorTest {
             });
 
             assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
-                    .isExactlyInstanceOf(OntologyException.class)
+                    .isExactlyInstanceOf(OntologyInputException.class)
                     .hasMessage("Neplatná URL datové sady v NKOD: https://example.org/dataset");
         }
 
@@ -504,7 +504,7 @@ class ConceptCreatorTest {
             PropertyConceptModel model = ConceptModels.vlastnost("Hmotnost", m -> {
                 m.setOntologyGraphName(GRAPH);
                 m.setDataType("xsd:double");
-                m.setDomain("Vozidlo");
+                m.setDomain(GRAPH + "/pojem/vozidlo");
                 m.setSuperProperty(List.of("https://example.org/pojem/velicina", " "));
                 m.setIsPublic(true);
             });
@@ -586,8 +586,8 @@ class ConceptCreatorTest {
             RelationshipConceptModel model = ConceptModels.vztah("Řídí", m -> {
                 m.setOntologyGraphName(GRAPH + "/");
                 m.setDomain("https://example.org/pojem/řidič");
-                m.setRange("Vozidlo");
-                m.setSuperRelation(List.of("Ovládá"));
+                m.setRange(GRAPH + "/pojem/vozidlo");
+                m.setSuperRelation(List.of(GRAPH + "/pojem/ovládá"));
                 m.setIsPublic(true);
             });
 

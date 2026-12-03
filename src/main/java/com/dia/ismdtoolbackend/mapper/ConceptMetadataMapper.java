@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.enums.ConceptSourceTag;
 import com.dia.ismdtoolbackend.models.concept.ConceptMetadataModel;
 import com.dia.ismdtoolbackend.models.UserModel;
 import com.dia.ismdtoolbackend.models.CommentModel;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import org.mapstruct.AfterMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -14,7 +15,7 @@ import org.mapstruct.Named;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = StoredTimestamps.class)
 public interface ConceptMetadataMapper {
     @Mapping(target = "user", source = "userId", qualifiedByName = "userIdToUser")
     @Mapping(target = "comments", ignore = true)
@@ -23,8 +24,7 @@ public interface ConceptMetadataMapper {
     ConceptMetadataModel toDto(ConceptMetadataEntity entity);
 
     /**
-     * Derives {@code sourceTag} from {@code isPublished} on every {@code toDto}, so both {@code getAll} and
-     * {@code getConceptDetail} carry it. A null flag stays null rather than defaulting to DRAFT — "not
+     * Derives {@code sourceTag} from {@code isPublished} on every {@code toDto}. A null flag stays null rather than defaulting to DRAFT — "not
      * recorded" and "confirmed local" are different claims.
      */
     @AfterMapping

@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntModel;
@@ -17,12 +18,14 @@ import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.ResIterator;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 import static com.dia.ismdtoolbackend.service.impl.UploadConceptRoleResolver.POJEM_GENERIC;
 
@@ -37,11 +40,12 @@ class UploadMetadataWriter {
     private final ConceptMetadataRepository conceptMetadataRepository;
     private final UploadConceptRoleResolver roleResolver;
 
-    void checkSlugUniqueness(String graphName) {
+    void requireNotStored(String graphName) {
         String slug = UtilityMethods.extractNameFromIRI(graphName);
         Optional<OntologyMetadataEntity> existingBySlug = ontologyMetadataRepository.findBySlug(slug);
-        if (existingBySlug.isPresent()) {
-            log.info("Ontology already exists with slug: {} (graph name: {})", slug, graphName);
+        // A vocabulary whose IRI once changed kept its slug, so its IRI is found only by graph name.
+        if (existingBySlug.isPresent() || graphHasMetadata(graphName)) {
+            log.info("Ontology already exists with slug: {} or graph name: {}", slug, graphName);
             throw new OntologyAlreadyExistsException(
                     "Slovník se stejným IRI již v Nástroji existuje: " + graphName);
         }
@@ -85,6 +89,7 @@ class UploadMetadataWriter {
             ontologyMetadataRepository.save(ontologyMetadata);
         }
 
+        // Owned subjects without slovníky:pojem were rejected by the OFN gate and lost skos:inScheme.
         Resource pojemResource = model.createResource(POJEM_GENERIC);
         ResIterator conceptIterator = model.listResourcesWithProperty(RDF.type, pojemResource);
         List<ConceptMetadataEntity> conceptEntities = new ArrayList<>();
@@ -106,12 +111,12 @@ class UploadMetadataWriter {
             }
             ConceptType conceptType = role.conceptType();
 
-            String conceptName = UtilityMethods.extractNameFromIRI(conceptIri);
-            String slug = generateConceptSlug(graphName, conceptName);
+            String localName = UtilityMethods.extractNameFromIRI(conceptIri);
+            String slug = generateConceptSlug(graphName, localName);
 
             ConceptMetadataEntity conceptEntity = new ConceptMetadataEntity();
             conceptEntity.setSlug(slug);
-            conceptEntity.setConceptName(conceptName);
+            conceptEntity.setConceptName(storedName(conceptResource, localName));
             conceptEntity.setConceptType(conceptType);
             conceptEntity.setGraphName(graphName);
             conceptEntity.setConceptIri(conceptIri);
@@ -149,6 +154,16 @@ class UploadMetadataWriter {
         }
 
         return ontologyPublished;
+    }
+
+    /** The Czech label, or the IRI's last part when there is none or it does not fit the column. */
+    private static String storedName(Resource concept, String localName) {
+        return concept.listProperties(SKOS.prefLabel, DEFAULT_LANG).toList().stream()
+                .map(label -> label.getString().trim())
+                .filter(name -> !name.isEmpty() && name.codePointCount(0, name.length()) <= StoredLengthRule.MAX_LENGTH)
+                .sorted()
+                .findFirst()
+                .orElse(localName);
     }
 
     private boolean shouldSkipConcept(Resource conceptResource, String graphName) {

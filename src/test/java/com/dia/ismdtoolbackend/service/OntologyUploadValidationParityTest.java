@@ -50,6 +50,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -120,7 +121,7 @@ class OntologyUploadValidationParityTest {
     }
 
     private OntologyUploadResultDto upload(String turtle) throws Exception {
-        when(file.getBytes()).thenReturn((PREFIXES + turtle).getBytes(StandardCharsets.UTF_8));
+        when(file.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream((PREFIXES + turtle).getBytes(StandardCharsets.UTF_8)));
         return service.uploadFromFile(file, "user", null, null);
     }
 
@@ -316,7 +317,7 @@ class OntologyUploadValidationParityTest {
                 .addProperty(RDF.type, graph.createResource(OfnIris.SLOVNIK));
         StringWriter turtle = new StringWriter();
         graph.write(turtle, "TTL");
-        when(file.getBytes()).thenReturn(turtle.toString().getBytes(StandardCharsets.UTF_8));
+        when(file.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(turtle.toString().getBytes(StandardCharsets.UTF_8)));
 
         OntologyUploadResultDto uploaded = service.uploadFromFile(file, "user", null, null);
 
@@ -327,7 +328,7 @@ class OntologyUploadValidationParityTest {
     // --- Domain/range pointing at a concept published in NKD ------------------
 
     private void nkdReportsPublished(String... iris) {
-        when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any())).thenReturn(List.of(iris));
+        when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(List.of(iris));
     }
 
     @Test
@@ -349,9 +350,21 @@ class OntologyUploadValidationParityTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Collection<String>> extra = ArgumentCaptor.forClass(Collection.class);
-        verify(publishedResourceUtil).checkPublishedResourcesInNKD(any(), extra.capture());
+        verify(publishedResourceUtil).checkPublishedResourcesInNKD(any(), extra.capture(), any());
         assertThat(extra.getValue()).contains(NKD_CLASS);
         verify(publishedResourceUtil, never()).checkPublishedResourcesInNKD(any());
+    }
+
+    @Test
+    void conceptsWithADomainRangeTargetAreTheOnesReportedIfNkdSkips() throws Exception {
+        upload(vocabulary()
+                + concept(GOOD, "owl:Class", "")
+                + concept(BAD, "owl:DatatypeProperty", "; rdfs:domain <" + NKD_CLASS + ">"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<String>> relying = ArgumentCaptor.forClass(Collection.class);
+        verify(publishedResourceUtil).checkPublishedResourcesInNKD(any(), any(), relying.capture());
+        assertThat(relying.getValue()).containsExactly(BAD);
     }
 
     @Test
@@ -379,13 +392,30 @@ class OntologyUploadValidationParityTest {
         nkdReportsPublished(NKD_CLASS);
         ConceptMetadataEntity workingCopy = new ConceptMetadataEntity();
         workingCopy.setConceptIri(NKD_CLASS);
-        when(conceptMetadataRepository.findByConceptIriIn(anyList())).thenReturn(List.of(workingCopy));
+        when(conceptMetadataRepository.findByGraphNameAndConceptIriIn(eq(VOCABULARY), anyList()))
+                .thenReturn(List.of(workingCopy));
 
         OntologyUploadResultDto uploaded = upload(vocabulary()
                 + concept(GOOD, "owl:DatatypeProperty", "; rdfs:domain <" + NKD_CLASS + ">"));
 
         assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
         assertThat(uploaded.rejectedConcepts()).isEmpty();
+    }
+
+    /** Only the uploaded vocabulary's own concepts are exempt; one owned by another vocabulary is not. */
+    @Test
+    void domainPointingAtAPublishedConceptOfAnotherVocabularyIsRejected() throws Exception {
+        nkdReportsPublished(NKD_CLASS);
+        ConceptMetadataEntity elsewhere = new ConceptMetadataEntity();
+        elsewhere.setConceptIri(NKD_CLASS);
+        lenient().when(conceptMetadataRepository.findByConceptIriIn(anyList())).thenReturn(List.of(elsewhere));
+
+        OntologyUploadResultDto uploaded = upload(vocabulary()
+                + concept(GOOD, "owl:Class", "")
+                + concept(BAD, "owl:DatatypeProperty", "; rdfs:domain <" + NKD_CLASS + ">"));
+
+        assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
+        assertThat(uploaded.rejectedConcepts()).extracting(r -> r.iri()).containsExactly(BAD);
     }
 
     // --- Role guard -----------------------------------------------------------

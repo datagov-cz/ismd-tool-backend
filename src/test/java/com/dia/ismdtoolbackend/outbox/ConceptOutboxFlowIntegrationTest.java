@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.outbox;
 
+import org.junit.jupiter.api.extension.ExtendWith;
+import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
@@ -40,6 +42,7 @@ import static org.assertj.core.api.Assertions.tuple;
  * after-commit nudge fires on a real commit.
  */
 @OutboxFlowIT
+@ExtendWith(SignedInAdmin.class)
 class ConceptOutboxFlowIntegrationTest extends OutboxFlowTestBase {
 
     private static final String GRAPH = "https://slovnik.gov.cz/g";
@@ -91,6 +94,42 @@ class ConceptOutboxFlowIntegrationTest extends OutboxFlowTestBase {
         assertThat(conceptMetadataRepository.count()).as("no metadata row survives the failed batch").isZero();
         assertThat(outboxRepository.count()).as("no RDF write is queued").isZero();
         assertThat(tdb2.dataset().getNamedModel(GRAPH).isEmpty()).as("nothing reached TDB2").isTrue();
+    }
+
+    private static final String CODE_LIST = "https://data.mvcr.gov.cz/zdroj/číselníky/sdílený";
+
+    private ClassConceptModel classWithCodeList(String name, String dataset) {
+        ClassConceptModel m = classModel(name);
+        m.setCodeListIri(CODE_LIST);
+        m.setCodeListDataset(dataset);
+        return m;
+    }
+
+    private List<String> storedDatasets() {
+        return tdb2.fetchCodeListDatasets(CODE_LIST, GRAPH);
+    }
+
+    @Test
+    void createWithAStoredCodeList_replacesItsDataset() {
+        service.createConcept(classWithCodeList("Alpha", "https://data.gov.cz/zdroj/datové-sady/stara"), USER);
+
+        service.createConcept(classWithCodeList("Beta", "https://data.gov.cz/zdroj/datové-sady/nova"), USER);
+
+        assertThat(storedDatasets()).containsExactly("https://data.gov.cz/zdroj/datové-sady/nova");
+    }
+
+    @Test
+    void deleteConcept_removesItsCodeListWithTheLastLink() {
+        String dataset = "https://data.gov.cz/zdroj/datové-sady/stara";
+        service.createConcept(classWithCodeList("Alpha", dataset), USER);
+        service.createConcept(classWithCodeList("Beta", dataset), USER);
+        List<Long> ids = conceptMetadataRepository.findAll().stream().map(ConceptMetadataEntity::getId).toList();
+
+        service.deleteConcept(ids.get(0));
+        assertThat(storedDatasets()).containsExactly(dataset);
+
+        service.deleteConcept(ids.get(1));
+        assertThat(storedDatasets()).isEmpty();
     }
 
     @Test

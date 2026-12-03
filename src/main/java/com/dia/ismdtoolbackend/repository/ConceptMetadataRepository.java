@@ -1,12 +1,14 @@
 package com.dia.ismdtoolbackend.repository;
 
+import java.time.LocalDateTime;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import jakarta.persistence.LockModeType;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
@@ -36,6 +38,7 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
      * never reach this method (forced to NKD at
      * {@code SearchServiceImpl.resolveSource}).
      */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT * FROM ismd_schema.concepts c
             WHERE (ismd_schema.unaccent(c.concept_name) ILIKE ismd_schema.unaccent(CONCAT('%', :query, '%'))
@@ -66,6 +69,7 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
      * because they answer different response slots and only this one is reachable by
      * the {@code UNPUBLISHED} source. Anonymous callers are rejected upstream.
      */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT * FROM ismd_schema.concepts c
             WHERE (ismd_schema.unaccent(c.concept_name) ILIKE ismd_schema.unaccent(CONCAT('%', :query, '%'))
@@ -80,6 +84,7 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
                                                          @Param("hasTypeFilter") boolean hasTypeFilter,
                                                          @Param("conceptType") String conceptType);
 
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT COUNT(*) FROM ismd_schema.concepts c
             WHERE (ismd_schema.unaccent(c.concept_name) ILIKE ismd_schema.unaccent(CONCAT('%', :query, '%'))
@@ -97,6 +102,7 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
      * Count companion to {@link #searchByTextUnpublished}. Carries the identical
      * predicate so the reported total and the returned rows agree.
      */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT COUNT(*) FROM ismd_schema.concepts c
             WHERE (ismd_schema.unaccent(c.concept_name) ILIKE ismd_schema.unaccent(CONCAT('%', :query, '%'))
@@ -136,6 +142,8 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
 
     List<ConceptMetadataEntity> findByConceptIriIn(List<String> conceptIris);
 
+    List<ConceptMetadataEntity> findByGraphNameAndConceptIriIn(String graphName, List<String> conceptIris);
+
     @EntityGraph(attributePaths = "ontologyMetadata")
     Optional<ConceptMetadataEntity> findBySlug(String slug);
 
@@ -144,29 +152,13 @@ public interface ConceptMetadataRepository extends JpaRepository<ConceptMetadata
 
     List<ConceptMetadataEntity> findByOntologyMetadataId(Long ontologyMetadataId);
 
-    @EntityGraph(attributePaths = "ontologyMetadata")
-    List<ConceptMetadataEntity> findAllByUserIdAndIsPublished(String userId, Boolean isPublished);
+    /** A concept's {@code updatedAt} as stored, which an entity holding an unrounded value may not equal. */
+    interface StoredUpdatedAt {
+        Long getId();
+        LocalDateTime getUpdatedAt();
+    }
 
-    @EntityGraph(attributePaths = "ontologyMetadata")
-    List<ConceptMetadataEntity> findAllByUserId(String userId);
-
-    @EntityGraph(attributePaths = "ontologyMetadata")
-    List<ConceptMetadataEntity> findAllByIsPublished(Boolean isPublished);
-
-    /**
-     * Overridden solely to attach the {@code ontologyMetadata} fetch graph.
-     * <p>
-     * The association is {@link jakarta.persistence.FetchType#LAZY}, and callers map
-     * every row through {@code ConceptMetadataMapper} which reads
-     * {@code ontologyMetadata.slug} — without the graph that is one extra query per
-     * concept. Behaviour is otherwise identical to the inherited method.
-     * <p>
-     * {@code @NonNull} restates the nullness the inherited declaration already
-     * carries: Spring Data marks {@code org.springframework.data.repository}
-     * {@code @NullMarked}, so an unannotated override is read as opting out.
-     */
-    @Override
-    @NonNull
-    @EntityGraph(attributePaths = "ontologyMetadata")
-    List<ConceptMetadataEntity> findAll();
+    @Query("SELECT c.id AS id, c.updatedAt AS updatedAt FROM ConceptMetadataEntity c "
+            + "WHERE c.ontologyMetadata.id = :ontologyId")
+    List<StoredUpdatedAt> findStoredUpdatedAt(@Param("ontologyId") Long ontologyId);
 }

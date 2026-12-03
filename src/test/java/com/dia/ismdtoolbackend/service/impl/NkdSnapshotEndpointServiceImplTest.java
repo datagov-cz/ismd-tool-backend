@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.audit.DeleteAuditWriter;
 import com.dia.ismdtoolbackend.controller.dto.LinkSnapshotDto;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.NkdConceptSnapshotEntity;
@@ -24,7 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
+
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -56,14 +57,21 @@ class NkdSnapshotEndpointServiceImplTest {
     @Mock private ConceptMetadataRepository conceptMetadataRepository;
     @Mock private OutboxWriter outboxWriter;
     @Mock private OutboxRelayTrigger outboxRelayTrigger;
+    @Mock private com.dia.ismdtoolbackend.client.NkdSparqlClient nkdSparqlClient;
+    @Mock private DeviationResolutionEnricher deviationEnricher;
+    @Mock private DeleteAuditWriter deleteAuditWriter;
+    @Mock private org.springframework.transaction.PlatformTransactionManager txManager;
 
-    @InjectMocks private NkdSnapshotEndpointServiceImpl service;
+    private NkdSnapshotEndpointServiceImpl service;
 
     private ConceptMetadataEntity owner;
     private NkdConceptSnapshotEntity snapshot;
 
     @BeforeEach
     void setUp() {
+        service = new NkdSnapshotEndpointServiceImpl(snapshotRepository, nkdSnapshotService, jenaTDB2Repository,
+                conceptMetadataRepository, outboxWriter, outboxRelayTrigger, nkdSparqlClient, deviationEnricher,
+                new ConceptWriteTransaction(txManager), deleteAuditWriter);
         owner = new ConceptMetadataEntity();
         owner.setId(CONCEPT_ID);
         owner.setConceptIri(OWNER_IRI);
@@ -71,7 +79,8 @@ class NkdSnapshotEndpointServiceImplTest {
 
         snapshot = new NkdConceptSnapshotEntity();
         snapshot.setNkdIri(NKD_IRI);
-        snapshot.setGraphName(GRAPH);
+        // A row left behind by an earlier vocabulary rename: the owner says where the concept is.
+        snapshot.setGraphName("https://example.org/slovnik/stary-nazev");
         snapshot.setOrigin(SnapshotOrigin.LINK_TARGET);
         snapshot.setLinkPredicate(SnapshotLinkType.BROADER_CLASS.value());
         snapshot.setOwningConcept(owner);
@@ -98,13 +107,13 @@ class NkdSnapshotEndpointServiceImplTest {
         Statement copyLabel = copyLabelStatement();
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
         when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI),
-                eq(SnapshotLinkType.BROADER_CLASS.value()), any()))
+                eq(SnapshotLinkType.BROADER_CLASS.value()), any(), any()))
                 .thenAnswer(inv -> {
                     OwnerChangeSet cs = inv.getArgument(3);
                     cs.toAdd.add(copyLabel);
                     return snapshot;
                 });
-        when(nkdSnapshotService.evaluateDeviation(snapshot))
+        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any()))
                 .thenReturn(PublishedConceptDeviationModel.builder().status(DeviationStatus.HAS_DEVIATIONS).build());
 
         LinkSnapshotDto dto = service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
@@ -117,11 +126,35 @@ class NkdSnapshotEndpointServiceImplTest {
         verify(outboxRelayTrigger).nudgeAfterCommit();
     }
 
+    /** NKD is read before the transaction opens; the deviation's labels are resolved after it commits. */
+    @Test
+    void update_readsNkdBeforeTheTransaction_andEnrichesAfterCommit() {
+        when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
+        when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI)).thenAnswer(inv -> {
+            org.mockito.Mockito.verifyNoInteractions(txManager);
+            return Optional.empty();
+        });
+        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
+                .thenReturn(snapshot);
+        PublishedConceptDeviationModel deviation =
+                PublishedConceptDeviationModel.builder().status(DeviationStatus.HAS_DEVIATIONS).build();
+        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any())).thenReturn(deviation);
+
+        LinkSnapshotDto dto = service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
+
+        assertThat(dto.getDeviation()).isSameAs(deviation);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(nkdSparqlClient, txManager, deviationEnricher);
+        order.verify(nkdSparqlClient).fetchPublishedConceptWithScheme(NKD_IRI);
+        order.verify(txManager).getTransaction(any());
+        order.verify(txManager).commit(any());
+        order.verify(deviationEnricher).enrich(deviation);
+    }
+
     @Test
     void update_nkdGone_cascadesUpstreamDeletion_removesLink() {
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
         // Service returns null = NKD confirmed gone; it folded copy-removal into the change set.
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any()))
+        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
                 .thenReturn(null);
         // Owner graph contains the link triple owner -> nkdIri, which the cascade must remove,
         // next to owner statements and another subject's link that must stay.
@@ -138,7 +171,7 @@ class NkdSnapshotEndpointServiceImplTest {
 
         assertThat(dto.getStatus()).isEqualTo(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
         // Deviation is NOT evaluated for a gone concept (no live compare).
-        verify(nkdSnapshotService, never()).evaluateDeviation(any());
+        verify(nkdSnapshotService, never()).evaluateDeviation(any(), any());
         // Only the owner→nkdIri link is removed, in the owner-keyed flush.
         FlushedDelta delta = capturedFlush();
         assertThat(delta.removed()).containsExactly(link);
@@ -156,6 +189,7 @@ class NkdSnapshotEndpointServiceImplTest {
         service.removeSnapshot(CONCEPT_ID, SNAPSHOT_ID);
 
         verify(nkdSnapshotService).removeSnapshotAndLink(eq(snapshot), any(), any());
+        verify(deleteAuditWriter).localCopy(SNAPSHOT_ID, NKD_IRI, GRAPH, OWNER_IRI);
     }
 
     // ---- M4: the owner's stale-base fingerprint must move with its RDF ---------------------------
@@ -169,13 +203,13 @@ class NkdSnapshotEndpointServiceImplTest {
         owner.setUpdatedAt(before);
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
         Statement copyLabel = copyLabelStatement();
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any()))
+        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
                 .thenAnswer(inv -> {
                     OwnerChangeSet cs = inv.getArgument(3);
                     cs.toAdd.add(copyLabel);
                     return snapshot;
                 });
-        when(nkdSnapshotService.evaluateDeviation(snapshot))
+        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any()))
                 .thenReturn(PublishedConceptDeviationModel.builder().status(DeviationStatus.HAS_DEVIATIONS).build());
 
         service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
@@ -214,9 +248,9 @@ class NkdSnapshotEndpointServiceImplTest {
         owner.setUpdatedAt(before);
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
         // Refresh yields no change-set entries at all.
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any()))
+        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
                 .thenReturn(snapshot);
-        when(nkdSnapshotService.evaluateDeviation(snapshot))
+        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any()))
                 .thenReturn(PublishedConceptDeviationModel.builder().status(DeviationStatus.NO_DEVIATION).build());
 
         service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
@@ -245,6 +279,6 @@ class NkdSnapshotEndpointServiceImplTest {
         assertThatThrownBy(() -> service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID))
                 .isInstanceOf(OntologyValidationException.class)
                 .hasMessageContaining("nepatří");
-        verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
+        verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
     }
 }

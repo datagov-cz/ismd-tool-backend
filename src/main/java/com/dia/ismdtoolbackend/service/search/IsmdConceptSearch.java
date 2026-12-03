@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.enums.SearchSourceStatus;
 import com.dia.ismdtoolbackend.enums.SearchType;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,7 +26,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Concept rows of an ISMD search: PG and Fuseki in parallel, merged by IRI, backfilled and filtered. */
@@ -45,7 +45,7 @@ class IsmdConceptSearch {
                       JenaTDB2Repository jenaTDB2Repository,
                       IsmdFusekiSearch fusekiSearch,
                       VisibleGraphResolver visibleGraphs,
-                      @Qualifier("searchExecutor") Executor searchExecutor,
+                      @Qualifier("searchQueryExecutor") Executor searchExecutor,
                       @Value("${search.fuseki-timeout-ms:10000}") long fusekiTimeoutMs,
                       @Value("${search.pg-timeout-ms:10000}") long pgTimeoutMs) {
         this.conceptMetadataRepository = conceptMetadataRepository;
@@ -115,7 +115,7 @@ class IsmdConceptSearch {
         boolean hasTypeFilter = roleFilter != null;
         String conceptTypeName = roleFilter != null ? roleFilter.name() : null;
 
-        CompletableFuture<List<SearchResultDto>> pgFuture = CompletableFuture.supplyAsync(() -> {
+        CompletableFuture<List<SearchResultDto>> pgFuture = SearchTasks.supply(searchExecutor, pgTimeoutMs, () -> {
             List<ConceptMetadataEntity> entities = unpublishedOnly
                     ? conceptMetadataRepository.searchByTextUnpublished(
                             query, filter.hasGraphFilter(), filter.graphNames(),
@@ -126,11 +126,10 @@ class IsmdConceptSearch {
             return entities.stream()
                     .map(this::mapConceptEntity)
                     .toList();
-        }, searchExecutor).orTimeout(pgTimeoutMs, TimeUnit.MILLISECONDS);
+        });
 
-        CompletableFuture<List<SearchResultDto>> fusekiFuture = CompletableFuture.supplyAsync(
-                        () -> fusekiSearch.searchFuseki(query, filter.searchGraphs(), limit, roleFilter), searchExecutor)
-                .orTimeout(fusekiTimeoutMs, TimeUnit.MILLISECONDS);
+        CompletableFuture<List<SearchResultDto>> fusekiFuture = SearchTasks.supply(searchExecutor, fusekiTimeoutMs,
+                () -> fusekiSearch.searchFuseki(query, filter.searchGraphs(), limit, roleFilter));
 
         List<SearchResultDto> pgResults;
         try {
@@ -235,7 +234,7 @@ class IsmdConceptSearch {
             if (dto.getOntologyIri() == null) dto.setOntologyIri(e.getGraphName());
             if (dto.getIsPublished() == null) dto.setIsPublished(e.getIsPublished());
             if (dto.getLastModified() == null && e.getUpdatedAt() != null) {
-                dto.setLastModified(e.getUpdatedAt().toString());
+                dto.setLastModified(StoredTimestamps.format(e.getUpdatedAt()));
             }
         }
         log.debug("PG id backfill: matched {}/{} Fuseki-only IRIs to PG rows",
@@ -312,7 +311,7 @@ class IsmdConceptSearch {
                 .conceptType(e.getConceptType())
                 .ontologyIri(e.getGraphName())
                 .isPublished(e.getIsPublished())
-                .lastModified(e.getUpdatedAt() != null ? e.getUpdatedAt().toString() : null)
+                .lastModified(StoredTimestamps.format(e.getUpdatedAt()))
                 .build();
     }
 

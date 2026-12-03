@@ -6,10 +6,12 @@ import com.dia.ismdtoolbackend.enums.SearchSource;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel;
 import com.dia.ismdtoolbackend.query.NKDSPARQLConstructQuery;
 import com.dia.ismdtoolbackend.repository.ConceptResolutionProjection;
+import com.dia.ismdtoolbackend.repository.IriReference;
 import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import com.dia.ismdtoolbackend.utility.sparql.HttpSparqlExecutor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.QuerySolution;
 import org.springframework.cache.annotation.Cacheable;
 import org.apache.jena.rdf.model.Model;
@@ -23,6 +25,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Component
 @Slf4j
@@ -100,14 +103,49 @@ public class NkdSparqlClient {
                 log.debug("No data found for concept in NKD: {}", conceptIri);
                 continue;
             }
-            String inSchemeIri = extractInSchemeIri(slice, conceptIri);
-            Model processedModel = detailExtractor.applyOFNTransformationsForNkd(slice);
-            OntologyDetailModel.ConceptDetailModel conceptDetail =
-                    detailExtractor.extractConceptDetail(processedModel, conceptIri,
-                            OntologyDetailExtractor.iriResolver());
-            out.put(conceptIri, Optional.of(new PublishedConcept(conceptDetail, inSchemeIri)));
+            out.put(conceptIri, Optional.of(toPublishedConcept(slice, conceptIri)));
         }
         return out;
+    }
+
+    /**
+     * One CONSTRUCT for {@code conceptIris}, each concept with its detail and raw triples. Empty value: NKD has
+     * no such concept. A concept whose triples could not be processed has no entry.
+     */
+    public Map<String, Optional<PublishedConceptWithRaw>> fetchPublishedConceptsWithRaw(List<String> conceptIris) {
+        List<String> safeIris = conceptIris.stream()
+                .filter(SparqlIriValidator::isSafeHttpIri)
+                .distinct()
+                .toList();
+        Map<String, Optional<PublishedConceptWithRaw>> out = new LinkedHashMap<>();
+        if (safeIris.isEmpty()) {
+            return out;
+        }
+        Model batched = executor.construct("NKD batched concept fetch (" + safeIris.size() + " IRIs)",
+                        NKDSPARQLConstructQuery.buildBatchedConstructQuery(safeIris))
+                .orElseGet(ModelFactory::createDefaultModel);
+        for (String conceptIri : safeIris) {
+            Model raw = sliceForSubject(batched, conceptIri);
+            if (raw.isEmpty()) {
+                out.put(conceptIri, Optional.empty());
+                continue;
+            }
+            try {
+                PublishedConcept concept = toPublishedConcept(sliceForSubject(batched, conceptIri), conceptIri);
+                out.put(conceptIri, Optional.of(new PublishedConceptWithRaw(concept, raw)));
+            } catch (RuntimeException e) {
+                log.warn("NKD concept {} could not be processed: {}", conceptIri, e.getMessage());
+            }
+        }
+        return out;
+    }
+
+    private PublishedConcept toPublishedConcept(Model slice, String conceptIri) {
+        String inSchemeIri = extractInSchemeIri(slice, conceptIri);
+        Model processedModel = detailExtractor.applyOFNTransformationsForNkd(slice);
+        OntologyDetailModel.ConceptDetailModel conceptDetail = detailExtractor.extractConceptDetail(
+                processedModel, conceptIri, OntologyDetailExtractor.iriResolver());
+        return new PublishedConcept(conceptDetail, inSchemeIri);
     }
 
     /**
@@ -136,12 +174,7 @@ public class NkdSparqlClient {
                 log.debug("Concept not present in NKD ontology model: {}", conceptIri);
                 continue;
             }
-            String inSchemeIri = extractInSchemeIri(slice, conceptIri);
-            Model processedModel = detailExtractor.applyOFNTransformationsForNkd(slice);
-            OntologyDetailModel.ConceptDetailModel conceptDetail =
-                    detailExtractor.extractConceptDetail(processedModel, conceptIri,
-                            OntologyDetailExtractor.iriResolver());
-            out.put(conceptIri, Optional.of(new PublishedConcept(conceptDetail, inSchemeIri)));
+            out.put(conceptIri, Optional.of(toPublishedConcept(slice, conceptIri)));
         }
         return out;
     }
@@ -203,6 +236,9 @@ public class NkdSparqlClient {
      * level so the service layer doesn't need to re-parse the raw NKD model.
      */
     public record PublishedConcept(OntologyDetailModel.ConceptDetailModel detail, String ontologyIri) {}
+
+    /** A published concept with the raw triples a local copy is materialized from. */
+    public record PublishedConceptWithRaw(PublishedConcept concept, Model raw) {}
 
     /**
      * Raw NKD concept model — the same single-concept CONSTRUCT as
@@ -316,42 +352,50 @@ public class NkdSparqlClient {
     /**
      * Returns which of {@code resourceIris} exist as published resources in NKD, in a single batched CONSTRUCT
      * rather than one round-trip per IRI — so wall-time is independent of the batch size.
-     * Best-effort: an NKD outage returns an empty list, never an exception.
+     * Best-effort: an NKD outage returns an empty list, never an exception; callers that must tell an outage
+     * from "none published" use {@link #findPublishedAmong}.
      */
     public List<String> getPublishedResourcesList(List<String> resourceIris) {
-        if (resourceIris == null || resourceIris.isEmpty()) {
-            log.debug("No resource IRIs provided for NKD verification");
-            return new ArrayList<>();
-        }
+        return findPublishedAmong(resourceIris).map(List::copyOf).orElseGet(ArrayList::new);
+    }
 
+    /**
+     * Which of {@code resourceIris} NKD publishes, or empty when NKD did not answer (endpoint not configured,
+     * busy, timed out or failed). An answered check with nothing published is an empty set, not an empty
+     * {@link Optional}.
+     */
+    public Optional<Set<String>> findPublishedAmong(List<String> resourceIris) {
+        if (resourceIris == null || resourceIris.isEmpty()) {
+            return Optional.of(Set.of());
+        }
         if (!executor.isConfigured()) {
             log.warn("NKD SPARQL endpoint not configured, skipping verification");
-            return new ArrayList<>();
+            return Optional.empty();
         }
 
         log.debug("Verifying {} resources against NKD", resourceIris.size());
-
+        String label = "NKD publication check for " + resourceIris.size() + " resource(s)";
         String query = NKDSPARQLConstructQuery.buildPublicationCheckQuery(resourceIris);
-        Optional<Model> result = executor.constructLenient(
-                "NKD publication check for " + resourceIris.size() + " resource(s)", query);
-        if (result.isEmpty()) {
-            log.info("Found 0 published resources out of {} total resources", resourceIris.size());
-            return new ArrayList<>();
+        Optional<Model> result;
+        try {
+            result = executor.construct(label, query);
+        } catch (RuntimeException e) {
+            log.warn("{} failed: {}", label, e.getMessage());
+            return Optional.empty();
         }
 
-        // Intersect the requested IRIs with the subjects NKD returned, so a lenient result
-        // can only ever confirm IRIs the caller actually asked about.
+        // Intersect the requested IRIs with the subjects NKD returned, so the result can only ever
+        // confirm IRIs the caller actually asked about.
         Set<String> requested = new HashSet<>(resourceIris);
-        List<String> publishedResources = result.get().listSubjects().toList().stream()
-                .filter(Resource::isURIResource)
-                .map(Resource::getURI)
-                .filter(requested::contains)
-                .distinct()
-                .toList();
+        Set<String> published = result.map(model -> model.listSubjects().toList().stream()
+                        .filter(Resource::isURIResource)
+                        .map(Resource::getURI)
+                        .filter(requested::contains)
+                        .collect(Collectors.toUnmodifiableSet()))
+                .orElse(Set.of());
 
-        log.info("Found {} published resources out of {} total resources",
-                publishedResources.size(), resourceIris.size());
-        return publishedResources;
+        log.info("Found {} published resources out of {} total resources", published.size(), resourceIris.size());
+        return Optional.of(published);
     }
 
     /**
@@ -382,6 +426,41 @@ public class NkdSparqlClient {
         });
         log.debug("NKD SELECT returned {} rows", results.size());
         return results;
+    }
+
+    /**
+     * Triples in NKD that name one of {@code iris} as object from another subject, at most {@code limit};
+     * empty when NKD did not answer.
+     */
+    public Optional<List<IriReference>> findReferencesTo(Collection<String> iris, int limit) {
+        List<String> safe = iris.stream().filter(SparqlIriValidator::isSafeHttpIri).distinct().toList();
+        if (safe.isEmpty()) {
+            return Optional.of(List.of());
+        }
+        if (!executor.isConfigured()) {
+            return Optional.empty();
+        }
+        ParameterizedSparqlString pss = new ParameterizedSparqlString();
+        pss.append("SELECT DISTINCT ?s ?o WHERE { VALUES ?o { ");
+        safe.forEach(iri -> {
+            pss.appendIri(iri);
+            pss.append(" ");
+        });
+        pss.append("} ?s ?p ?o . FILTER(isIRI(?s) && ?s != ?o) } LIMIT " + limit);
+        try {
+            return Optional.of(executor.select("NKD references to " + safe.size() + " IRI(s)", pss.toString(), rs -> {
+                List<IriReference> references = new ArrayList<>();
+                while (rs.hasNext()) {
+                    QuerySolution row = rs.next();
+                    references.add(new IriReference(null, row.getResource("s").getURI(),
+                            row.getResource("o").getURI()));
+                }
+                return references;
+            }));
+        } catch (RuntimeException e) {
+            log.warn("NKD reference check failed: {}", e.getMessage());
+            return Optional.empty();
+        }
     }
 
     public boolean isEndpointConfigured() {

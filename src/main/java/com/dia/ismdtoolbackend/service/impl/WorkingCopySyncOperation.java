@@ -23,12 +23,19 @@ import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.StmtIterator;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.ArrayList;
+import java.util.Objects;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.NEVEREJNY_UDAJ;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.OFN_NAMESPACE_LEGAL;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.USTANOVENI_NEVEREJNOST;
@@ -50,13 +57,20 @@ class WorkingCopySyncOperation {
     private final ConceptEditOperation editOperation;
     private final ConceptDetailReader detailReader;
 
-    /** Returns the concept's slug; the caller reads the detail once this transaction has committed. */
-    String syncWorkingCopy(Long conceptId, List<String> fieldsToAccept) {
-        ConceptMetadataEntity metadata = accessGuard.fetchAndValidateMetadata(conceptId, true);
-        if (!Boolean.TRUE.equals(metadata.getIsPublished())) {
-            throw new OntologyValidationException(
-                    "Pojem není pracovní kopií publikovaného pojmu v NKD — není co synchronizovat.");
-        }
+    /**
+     * What a sync will write, decided before its transaction: everything that reads NKD (the twin, the
+     * current detail and its deviation, the edit's NKD answers) runs here, holding no lock.
+     *
+     * @param updatedAt the concept row's {@code updatedAt} the plan was made against
+     * @param sever     whether the user accepted only some of what deviates
+     */
+    record SyncPlan(LocalDateTime updatedAt, String slug, ConceptEditModel editModel, boolean sever,
+                    int accepted, int deviating, NkdLookup nkd) {
+    }
+
+    SyncPlan planSync(Long conceptId, List<String> fieldsToAccept) {
+        ConceptMetadataEntity metadata = accessGuard.fetchAndValidateMetadata(conceptId);
+        requireWorkingCopy(metadata);
 
         // ONE read of the NKD twin, used for BOTH the deviation and the values written. Reading twice
         // would decide the (irreversible) sever against one snapshot of NKD and write another, so a
@@ -85,29 +99,97 @@ class WorkingCopySyncOperation {
         // Going private requires a valid provision; accepting the flag pulls the twin's provisions in.
         Set<String> effectiveAccepted = resolvePublicPrivateSync(accepted, nkdConcept);
 
-        String slug = metadata.getSlug();   // an edit never changes the slug, only conceptIri/name
         ConceptEditModel editModel = buildEditModelFromAcceptedFields(metadata, effectiveAccepted, nkdConcept);
-        // false: a name/identifier sync relocates the IRI too, but sync owns the sever decision below —
-        // accepting ALL deviating fields must leave the concept a faithful, still-tracked working copy.
-        editOperation.editConcept(conceptId, editModel, false);
-
+        requireOwnTargetsLive(metadata, editModel);
         // Sever iff the user took only SOME of what deviates: they have chosen to diverge, so the concept
         // stops being a working copy. Accepting everything leaves it a faithful copy, still tracked.
         // Uses the EFFECTIVE accepted set: a privacy provision co-synced by accepting public/private is
         // part of that one coupled decision, so it counts as accepted (a private twin whose only other
         // deviation is its own required provision stays a faithful working copy, not severed).
-        // Re-read after the edit: editConcept may have relocated the IRI (a name/identifier sync renames),
-        // and this must flip the flag on the post-edit row, in the same transaction as the RDF delta.
         Set<String> acceptedForSever = intersect(effectiveAccepted, deviatingKeys);
-        if (acceptedForSever.size() < deviatingKeys.size()) {
+        return new SyncPlan(metadata.getUpdatedAt(), metadata.getSlug(), editModel,
+                acceptedForSever.size() < deviatingKeys.size(), acceptedForSever.size(), deviatingKeys.size(),
+                editOperation.prefetchNkd(conceptId, editModel));
+    }
+
+    /**
+     * Writes {@code plan} inside the caller's transaction. The row lock comes first; a concept changed since
+     * the plan was made is refused, since the plan's deviation and carried values describe the old state.
+     *
+     * @return the concept's slug; the caller reads the detail once this transaction has committed
+     */
+    String applySync(Long conceptId, SyncPlan plan) {
+        ConceptMetadataEntity locked = accessGuard.fetchAndValidateMetadata(conceptId, true);
+        requireWorkingCopy(locked);
+        if (!Objects.equals(locked.getUpdatedAt(), plan.updatedAt())) {
+            throw new OntologyValidationException(
+                    "Pojem byl mezitím upraven. Načtěte jej znovu a synchronizaci zopakujte.");
+        }
+        // false: the sync keeps the IRI (the twin's) and owns the sever decision below.
+        editOperation.editConcept(conceptId, plan.editModel(), false, plan.nkd());
+
+        if (plan.sever()) {
             ConceptMetadataEntity postEdit = accessGuard.fetchAndValidateMetadata(conceptId);
             postEdit.setIsPublished(false);
             conceptMetadataRepository.save(postEdit);
             log.info("Working copy {} severed: {} of {} deviating field(s) accepted → now a draft",
-                    postEdit.getConceptIri(), acceptedForSever.size(), deviatingKeys.size());
+                    postEdit.getConceptIri(), plan.accepted(), plan.deviating());
         }
+        return plan.slug();   // an edit never changes the slug
+    }
 
-        return slug;
+    /**
+     * An accepted value naming this vocabulary's own namespace must name one of its concepts: NKD's value can name
+     * a concept renamed or deleted here, and writing it would leave a reference to nothing.
+     */
+    void requireOwnTargetsLive(ConceptMetadataEntity metadata, ConceptEditModel editModel) {
+        String graphName = metadata.getGraphName();
+        List<String> own = conceptIrisNamed(editModel).stream()
+                .filter(iri -> OfnIris.isOwnedBy(iri, graphName))
+                .toList();
+        if (own.isEmpty()) {
+            return;
+        }
+        Set<String> live = conceptMetadataRepository.findByConceptIriIn(own).stream()
+                .filter(concept -> graphName.equals(concept.getGraphName()))
+                .map(ConceptMetadataEntity::getConceptIri)
+                .collect(Collectors.toSet());
+        List<String> missing = own.stream().filter(iri -> !live.contains(iri)).toList();
+        if (!missing.isEmpty()) {
+            throw new OntologyValidationException("Synchronizace by odkázala na pojem, který v tomto slovníku "
+                    + "neexistuje (byl přejmenován nebo smazán): " + missing);
+        }
+    }
+
+    /** The concept IRIs an edit model names: superclasses and -properties, domain, range, exact matches. */
+    static Set<String> conceptIrisNamed(ConceptEditModel editModel) {
+        Set<String> iris = new LinkedHashSet<>();
+        if (editModel.getExactMatch() != null) {
+            iris.addAll(editModel.getExactMatch());
+        }
+        if (editModel instanceof ClassConceptEditModel c && c.getBroaderConcept() != null) {
+            iris.addAll(c.getBroaderConcept());
+        } else if (editModel instanceof PropertyConceptEditModel p) {
+            iris.add(p.getDomain());
+            if (p.getSuperProperty() != null) {
+                iris.addAll(p.getSuperProperty());
+            }
+        } else if (editModel instanceof RelationshipConceptEditModel r) {
+            iris.add(r.getDomain());
+            iris.add(r.getRange());
+            if (r.getSuperRelation() != null) {
+                iris.addAll(r.getSuperRelation());
+            }
+        }
+        iris.removeIf(iri -> iri == null || iri.isBlank());
+        return iris;
+    }
+
+    private static void requireWorkingCopy(ConceptMetadataEntity metadata) {
+        if (!Boolean.TRUE.equals(metadata.getIsPublished())) {
+            throw new OntologyValidationException(
+                    "Pojem není pracovní kopií publikovaného pojmu v NKD — není co synchronizovat.");
+        }
     }
 
     /** Every accepted key must be both known and actually deviating; {@code typ} is never acceptable. */
@@ -190,7 +272,24 @@ class WorkingCopySyncOperation {
 
         carryCurrentDataClassification(editModel, metadata);
         accepted.forEach(key -> syncFields.apply(key, editModel, nkd));
+        if (accepted.contains(WorkingCopySyncFields.NAME_KEY)) {
+            clearNamesTheTwinLacks(editModel, metadata);
+        }
         return editModel;
+    }
+
+    /** An edit merges names by language: without this, a language only the local copy has would keep deviating. */
+    private void clearNamesTheTwinLacks(ConceptEditModel editModel, ConceptMetadataEntity metadata) {
+        Map<String, String> names = editModel.getNameModel().getName();
+        if (names == null || names.get(DEFAULT_LANG) == null || names.get(DEFAULT_LANG).isBlank()) {
+            return;   // a concept keeps a Czech name
+        }
+        Map<String, String> complete = new HashMap<>(names);
+        jenaTDB2Repository.fetchGraph(metadata.getGraphName()).getResource(metadata.getConceptIri())
+                .listProperties(SKOS.prefLabel)
+                .forEachRemaining(label -> complete.putIfAbsent(
+                        label.getLanguage().isEmpty() ? DEFAULT_LANG : label.getLanguage(), ""));
+        editModel.getNameModel().setName(complete);
     }
 
     ConceptEditModel newEditModelFor(ConceptType conceptType) {
@@ -208,10 +307,10 @@ class WorkingCopySyncOperation {
      * {@code updateDataClassification} reads it, so a sync that does not accept these fields is a no-op on
      * them instead of a deletion. An accepted key overwrites the seed afterwards.
      *
-     * <p>This graph read is separate from the one {@link ConceptEditOperation#editConcept} performs, which is safe:
-     * both run inside the caller's transaction, and {@code editConcept} takes the concept
-     * row lock before its own read, so a concurrent edit of this concept cannot land between them.
-     * Do not reuse this read-then-edit shape where that lock is not held.
+     * <p>This graph read runs before the sync's transaction, separate from the one
+     * {@link ConceptEditOperation#editConcept} performs. That is safe because {@link #applySync} takes the row
+     * lock and refuses a concept whose {@code updatedAt} moved since, which every change of its RDF bumps.
+     * Do not reuse this read-then-edit shape without that check.
      */
     void carryCurrentDataClassification(
             ConceptEditModel editModel, ConceptMetadataEntity metadata) {

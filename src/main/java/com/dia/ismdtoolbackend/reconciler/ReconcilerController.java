@@ -31,7 +31,8 @@ public class ReconcilerController {
 
     private final ReconcilerRunService runService;
 
-    @Operation(summary = "Run a PG↔TDB2 consistency scan on demand (detection-only; no repair).")
+    @Operation(operationId = "runReconciliation",
+            summary = "Run a PG↔TDB2 consistency scan on demand (detection-only; no repair).")
     @PostMapping("/run")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponseDto<ReconciliationReportDto>> run(

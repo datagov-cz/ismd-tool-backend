@@ -59,19 +59,21 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
 
         ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
 
-        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/b3-id");
+        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nová-vlastnost");
         assertThat(iris(model, result.newConceptIRI, RDFS.domain)).containsExactly("https://example.com/domain");
         assertThat(model.containsResource(model.getResource(CONCEPT))).isFalse();
     }
 
     @Test
-    void domainGivenAsANameResolvesToTheConceptIriInTheNamespace() {
+    void domainGivenAsANameIsRejected_notTurnedIntoAnIri() {
         seedProperty("");
         propertyConceptEditModel.setDomain("Osoba");
 
-        conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
-
-        assertThat(iris(model, CONCEPT, RDFS.domain)).containsExactly(DEFAULT_NS + "pojem/osoba");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null))
+                .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                .hasMessageContaining("domain='Osoba'");
+        assertThat(iris(model, CONCEPT, RDFS.domain)).isEmpty();
     }
 
     @ParameterizedTest(name = "data type \"{0}\" → range {1}")

@@ -1,8 +1,12 @@
 package com.dia.ismdtoolbackend.repository;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -10,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
+
+    long countByOntologyMetadataId(Long ontologyMetadataId);
 
     /** Every diagram of an ontology, oldest first. */
     List<DiagramEntity> findByOntologyMetadataIdOrderByIdAsc(Long ontologyMetadataId);
@@ -44,6 +50,27 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
             """)
     List<DiagramSummaryRow> findSummaries(@Param("ontologyMetadataId") Long ontologyMetadataId,
                                           @Param("userId") String userId);
+
+    /**
+     * One page of the all-diagrams list, most recently updated first; {@code userId} as in
+     * {@link #findSummaries}. The id ends the order so diagrams saved in the same instant page stably.
+     */
+    @Query(value = """
+            select d.id as diagramId, d.name as name, o.slug as slug, o.graphName as graphName,
+                   d.updatedAt as updatedAt, count(n.id) as nodeCount
+            from DiagramEntity d
+            join d.ontologyMetadata o
+            left join d.nodes n
+            where (:userId is null or o.userId = :userId)
+            group by d.id, d.name, o.slug, o.graphName, d.updatedAt
+            order by d.updatedAt desc nulls last, d.id desc
+            """,
+            countQuery = """
+            select count(d) from DiagramEntity d
+            join d.ontologyMetadata o
+            where (:userId is null or o.userId = :userId)
+            """)
+    Page<DiagramSummaryRow> findSummaryPage(@Param("userId") String userId, Pageable pageable);
 
     /**
      * A diagram, resolved only if it belongs to the given ontology. The endpoints authorize the slug and
@@ -152,6 +179,7 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
      * <p>{@code ORDER BY} is total ({@code d.id} is unique), which is what makes LIMIT/OFFSET stable —
      * an unordered paginated search silently hides rows (see {@code search_unordered_pagination_hid_drafts}).
      */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT d.id AS diagramId, d.name AS name, o.slug AS slug, o.graph_name AS graphName,
                    o.is_published AS isPublished, d.updated_at AS updatedAt
@@ -169,6 +197,7 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
                                                 @Param("offset") int offset);
 
     /** Total matches for {@link #searchByOntologyText}, for the paging header. */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT COUNT(*) FROM ismd_schema.diagrams d
             JOIN ismd_schema.ontologies o ON o.id = d.ontology_metadata_id

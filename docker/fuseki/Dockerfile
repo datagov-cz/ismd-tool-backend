@@ -1,15 +1,15 @@
 # Digest-pinned so builds are reproducible; Dependabot raises a PR when the tag moves.
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 
-ARG JENA_VERSION=5.4.0
+ARG JENA_VERSION=5.6.0
 ARG FUSEKI_HOME=/opt/fuseki
 ARG JENA_HOME=/opt/jena
 
 # SHA-512 checksums from https://archive.apache.org/dist/jena/binaries/
 # When bumping JENA_VERSION, update both checksums to the values published
 # alongside the tarballs (the *.tar.gz.sha512 files).
-ARG FUSEKI_SHA512=41a161d058e3f5ee96f2f4e49494cb4b1ca7413d575465f90e312e2a2711adc2e4bb91dcc6fb6f7006ff5d7c095beb4bb84fab3f055520d51b6d71ef975d601f
-ARG JENA_SHA512=0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed
+ARG FUSEKI_SHA512=53dfe13cdd5f6387a0c62917e275fde2cd2e2f2052bfe7515384934f24915228b8512a2dd2b50b7060cc300c976254349d991fcea239484cae48e0a59d67cd54
+ARG JENA_SHA512=220ff50c3b6803c2cdade5479f8812700b281f4153fd73cdb83277b30f3d2c9e8a4a49d09717cfa7dde4fe5c7132a2aaaeeef3fbc474a6773b3d9deb5d63cbaa
 
 # Download official Fuseki distribution (includes jena-text + Lucene JARs)
 # and verify integrity against the published SHA-512 checksums before
@@ -43,10 +43,13 @@ RUN addgroup -S fuseki && adduser -S fuseki -G fuseki && \
 # default /ds endpoint behaves read-only.
 COPY --chown=fuseki:fuseki fuseki-config.ttl ${FUSEKI_HOME}/run/configuration/config.ttl
 
+COPY docker/fuseki/fuseki-entrypoint.sh docker/fuseki/fuseki-supervise.sh docker/fuseki/fuseki-health.sh ${FUSEKI_HOME}/
+RUN chmod 755 ${FUSEKI_HOME}/fuseki-entrypoint.sh ${FUSEKI_HOME}/fuseki-supervise.sh ${FUSEKI_HOME}/fuseki-health.sh
+
 ENV FUSEKI_HOME=${FUSEKI_HOME}
 ENV JENA_HOME=${JENA_HOME}
 
-EXPOSE 3030
+EXPOSE 3030 3031
 
 USER fuseki
 WORKDIR ${FUSEKI_HOME}
@@ -55,5 +58,5 @@ WORKDIR ${FUSEKI_HOME}
 # run/configuration/. Do NOT pass --conf — it causes double-loading
 # (--conf + auto-discovery both open the Lucene index, the second
 # fails with LockObtainFailedException that silently breaks text search).
-ENTRYPOINT ["/opt/fuseki/fuseki-server"]
+ENTRYPOINT ["/opt/fuseki/fuseki-entrypoint.sh"]
 CMD []

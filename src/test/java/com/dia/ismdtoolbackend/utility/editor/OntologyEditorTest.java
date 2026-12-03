@@ -1,10 +1,10 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.query.Dataset;
 import org.apache.jena.query.DatasetFactory;
 import org.apache.jena.rdf.model.Model;
@@ -258,6 +258,30 @@ class OntologyEditorTest {
         }
 
         @Test
+        void englishOnlyEditOfAVocabularyWithACzechName_keepsTheIri() {
+            Ttl.add(model, "<%s> skos:prefLabel \"Old name\"@cs .".formatted(OLD_IRI));
+            OntologyEditModel editModel = new OntologyEditModel();
+            editModel.setNameModel(Texts.name("en", "New ontology"));
+
+            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
+
+            assertThat(result.iriChanged).isFalse();
+            assertModelIs("<%s> skos:prefLabel \"Old name\"@cs, \"New ontology\"@en .".formatted(OLD_IRI));
+        }
+
+        @Test
+        void aNameUnderABlankTag_replacesTheCzechName() {
+            Ttl.add(model, "<%s> skos:prefLabel \"Old name\"@cs .".formatted(OLD_IRI));
+            OntologyEditModel editModel = new OntologyEditModel();
+            editModel.setNameModel(Texts.name("", "New ontology"));
+
+            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
+
+            assertThat(result.newOntologyIRI).isEqualTo(NEW_IRI);
+            assertModelIs("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(NEW_IRI));
+        }
+
+        @Test
         void editWithNeitherNameNorDescriptionChangesNothing() {
             Ttl.add(model, "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(IRI));
 
@@ -307,9 +331,10 @@ class OntologyEditorTest {
             };
 
             assertThatThrownBy(() -> ontologyEditor.editOntology(failing, txnModel, OLD_NS, OLD_IRI))
-                    .isExactlyInstanceOf(OntologyException.class)
-                    .hasMessage("Failed to edit ontology: " + OLD_IRI + " - boom")
-                    .hasRootCauseInstanceOf(IllegalStateException.class);
+                    .isExactlyInstanceOf(OntologyProcessingException.class)
+                    .hasMessage("Failed to edit ontology: " + OLD_IRI)
+                    .hasRootCauseInstanceOf(IllegalStateException.class)
+                    .hasRootCauseMessage("boom");
             assertThat(dataset.isInTransaction()).isFalse();
             assertThat(dataset.calculateRead(() -> txnModel.isIsomorphicWith(before))).isTrue();
         }

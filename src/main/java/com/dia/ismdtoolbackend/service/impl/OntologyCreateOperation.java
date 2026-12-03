@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.controller.dto.OntologySummaryDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsResponseDto;
@@ -7,33 +9,36 @@ import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckRequestDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckResponseDto;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
-import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
+import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.concept.ConceptCreateModel;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
 import com.dia.ismdtoolbackend.utility.creator.VocabularyConceptBuilder;
 import org.springframework.dao.DataIntegrityViolationException;
+import com.dia.ismdtoolbackend.controller.dto.ai.AiConceptReferenceDto;
+import com.dia.ismdtoolbackend.enums.ConceptType;
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
+import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.Set;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.*;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapper;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
-import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
-import com.dia.ismdtoolbackend.outbox.OutboxOperation;
-import com.dia.ismdtoolbackend.outbox.OutboxStatus;
-import com.dia.ismdtoolbackend.outbox.OutboxTriples;
 import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.*;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
+import com.dia.ismdtoolbackend.utility.UniqueViolation;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
+import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.DCTerms;
@@ -54,10 +59,11 @@ class OntologyCreateOperation {
     private final ConceptMetadataRepository conceptMetadataRepository;
     private final OntologyMetadataMapper ontologyMetadataMapper;
     private final OutboxWriter outboxWriter;
-    private final OutboxEntryRepository outboxRepository;
     private final OutboxRelayTrigger outboxRelayTrigger;
     private final OntologyMetadataEnricher metadataEnricher;
     private final OfnWriteGate ofnWriteGate;
+    private final NkdLinkReconciler nkdLinkReconciler;
+    private final VocabularyLock vocabularyLock;
 
     OntologySummaryDto createOntology(OntologyCreateModel ontologyCreateModel, String userId) {
         validateOntologyCreateModel(ontologyCreateModel);
@@ -66,33 +72,12 @@ class OntologyCreateOperation {
 
         if (!UtilityMethods.isValidIRI(ontologyIRI)) {
             log.error("ontologyIRI {} not valid", ontologyCreateModel.getNameModel().getName());
-            throw new OntologyException("IRI slovníku " + ontologyIRI + " není platné.");
+            throw new OntologyInputException("IRI slovníku " + ontologyIRI + " není platné.");
         }
+        StoredLengthRule.requireVocabularyFits(ontologyIRI);
+        vocabularyLock.claimUntilCompletion(ontologyIRI);
 
-        Optional<OntologyMetadataEntity> ontologyMetadataOpt = findLocalCollision(ontologyIRI);
-        if (ontologyMetadataOpt.isPresent() && ontologyIRI.equals(ontologyMetadataOpt.get().getGraphName())) {
-            log.error("ontologyId {} already present", ontologyIRI);
-            OntologyMetadataEntity existingEntity = ontologyMetadataOpt.get();
-            OntologySummaryDto model = ontologyMetadataMapper.toSummary(existingEntity);
-            model.setConceptCount((int) conceptMetadataRepository.countByGraphName(ontologyIRI));
-            var pending = outboxRepository.findFirstByGraphNameAndOperationAndStatusNotOrderBySeqAsc(
-                    ontologyIRI, OutboxOperation.CREATE_GRAPH, OutboxStatus.DONE);
-            if (pending.isPresent()) {
-                Model initial = OutboxTriples.parse(pending.get().getInsertTriples());
-                try {
-                    metadataEnricher.enrichMetadataFromModel(model, existingEntity, initial);
-                } finally {
-                    initial.close();
-                }
-            } else {
-                metadataEnricher.enrichMetadataFromRDF(model, existingEntity);
-            }
-            return model;
-        }
-
-        if (ontologyMetadataOpt.isPresent()) {
-            throw new OntologyCreationConflictException("Slovník s tímto IRI nebo identifikátorem již existuje: " + ontologyIRI);
-        }
+        requireFree(ontologyIRI);
         Model graphModel = OntologyModelFactory.create(ontologyIRI, ontologyCreateModel);
         try {
             ofnWriteGate.requireWritableVocabulary(graphModel, ontologyIRI);
@@ -101,7 +86,10 @@ class OntologyCreateOperation {
                 metadataEntity = createOntologyMetadata(ontologyIRI, userId);
                 ontologyMetadataRepository.flush();
             } catch (Exception e) {
-                throw new OntologyException("Nepodařilo se uložit metadata slovníku: " + e.getMessage());
+                if (e instanceof DataIntegrityViolationException refused && UniqueViolation.is(refused)) {
+                    throw taken(ontologyIRI);
+                }
+                throw new OntologyProcessingException("Nepodařilo se uložit metadata slovníku.", e);
             }
             outboxWriter.enqueueCreateGraph(ontologyIRI, graphModel);
             outboxRelayTrigger.nudgeAfterCommit();
@@ -115,15 +103,54 @@ class OntologyCreateOperation {
     }
 
     OntologyCreateWithConceptsResponseDto createWithConcepts(OntologyCreateWithConceptsRequestDto request, String userId) {
+        return createWithConcepts(request, userId, nkdLinkReconciler.live());
+    }
+
+    /**
+     * What NKD holds about the request's external link targets, asked now, before the create's transaction:
+     * parents, domains, relationship targets and attribute datatypes (a Vlastnost's range).
+     */
+    NkdLookup prefetchNkd(OntologyCreateWithConceptsRequestDto request) {
+        List<String> targets = new ArrayList<>();
+        request.classes().forEach(c -> {
+            if (c.specializes() != null) {
+                c.specializes().forEach(parent -> addExternal(targets, parent));
+            }
+        });
+        request.attributes().forEach(a -> {
+            addExternal(targets, a.associatedClass());
+            if (a.dataType() != null) {
+                targets.add(ConceptIriNormalizer.iri(a.dataType()));
+            }
+        });
+        request.relationships().forEach(r -> {
+            addExternal(targets, r.sourceClass());
+            addExternal(targets, r.targetClass());
+        });
+        // A new vocabulary holds no working copies, so no graph narrows the exemption.
+        return nkdLinkReconciler.prefetchPublished(null, targets);
+    }
+
+    private static void addExternal(List<String> iris, AiConceptReferenceDto reference) {
+        if (reference != null && reference.iri() != null) {
+            iris.add(ConceptIriNormalizer.iri(reference.iri()));
+        }
+    }
+
+    /** The create, reading NKD only through {@code nkd}; a domain on a published NKD concept fails it whole. */
+    OntologyCreateWithConceptsResponseDto createWithConcepts(OntologyCreateWithConceptsRequestDto request, String userId,
+                                                            NkdLookup nkd) {
         validateOntologyCreateModel(request.ontology());
         if (userId == null || userId.isBlank()) throw new OntologyValidationException("ID uživatele je povinné.");
         String graph = generateOntologyIri(request.ontology().getNameModel(), request.ontology().getNamespace());
         if (!UtilityMethods.isValidIRI(graph)) throw new OntologyValidationException("Neplatné IRI slovníku: " + graph);
-        if (findLocalCollision(graph).isPresent()) {
-            throw new OntologyCreationConflictException("Slovník s tímto IRI nebo identifikátorem již existuje: " + graph);
-        }
+        StoredLengthRule.requireVocabularyFits(graph);
+        vocabularyLock.claimUntilCompletion(graph);
+        requireFree(graph);
 
         var prepared = VocabularyConceptBuilder.prepare(request, graph, userId);
+        prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
+                ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
         for (String iri : prepared.conceptIris().values()) {
             if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
                 throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);
@@ -139,15 +166,22 @@ class OntologyCreateOperation {
                 resource.getModel().close();
             }
             ofnWriteGate.requireWritableVocabulary(graphModel, graph);
+            Map<String, ConceptType> types = new LinkedHashMap<>();
+            prepared.concepts().forEach(c -> types.put(c.getIdentifier(), c.getConceptTypeEnum()));
+            nkdLinkReconciler.rejectPublishedDomainRange(graph, types, graphModel, nkd);
             // Metadata and the serialized graph task commit together. The unique slug arbitrates concurrent creates.
             OntologyMetadataEntity ontology;
             try {
                 ontology = createOntologyMetadata(graph, userId);
                 ontologyMetadataRepository.flush();
-                saveDraftConceptMetadata(prepared.concepts(), ontology, userId);
+                List<ConceptMetadataEntity> saved = saveDraftConceptMetadata(prepared.concepts(), ontology, userId);
                 conceptMetadataRepository.flush();
+                saved.forEach(concept -> nkdLinkReconciler.takeNkdCopies(concept, graphModel, nkd));
             } catch (DataIntegrityViolationException e) {
-                throw new OntologyCreationConflictException("IRI nebo identifikátor slovníku či pojmu již existuje.");
+                if (UniqueViolation.is(e)) {
+                    throw new OntologyAlreadyExistsException("IRI nebo identifikátor slovníku či pojmu již existuje.");
+                }
+                throw new OntologyProcessingException("Nepodařilo se uložit metadata slovníku.", e);
             }
 
             OntologySummaryDto result = ontologyMetadataMapper.toSummary(ontology);
@@ -164,7 +198,8 @@ class OntologyCreateOperation {
         }
     }
 
-    void saveDraftConceptMetadata(List<ConceptCreateModel> concepts, OntologyMetadataEntity ontology, String userId) {
+    List<ConceptMetadataEntity> saveDraftConceptMetadata(List<ConceptCreateModel> concepts,
+                                                         OntologyMetadataEntity ontology, String userId) {
         Set<String> slugs = new HashSet<>();
         List<ConceptMetadataEntity> entities = new ArrayList<>();
         for (ConceptCreateModel concept : concepts) {
@@ -173,6 +208,18 @@ class OntologyCreateOperation {
             entities.add(entity);
         }
         conceptMetadataRepository.saveAll(entities);
+        return entities;
+    }
+
+    private void requireFree(String graph) {
+        if (findLocalCollision(graph).isPresent()) {
+            throw taken(graph);
+        }
+    }
+
+    /** The holder may have another name: a renamed vocabulary keeps its slug. */
+    private static OntologyAlreadyExistsException taken(String graph) {
+        return new OntologyAlreadyExistsException("Slovník s tímto IRI nebo identifikátorem již existuje: " + graph);
     }
 
     Optional<OntologyMetadataEntity> findLocalCollision(String graph) {
@@ -204,10 +251,11 @@ class OntologyCreateOperation {
 
     void validateOntologyCreateModel(OntologyCreateModel model) {
         if (model == null) {
-            throw new OntologyException("Data pro vytvoření slovníku jsou prázdná");
+            throw new OntologyInputException("Data pro vytvoření slovníku jsou prázdná");
         }
 
         validateOntologyName(model.getNameModel());
+        UsableNameRule.requireVocabularyName(model.getNameModel());
 
         // description is optional, but if present it must include a non-blank cs variant
         Map<String, String> description = model.getDescriptionModel() != null

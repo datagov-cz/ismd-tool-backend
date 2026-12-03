@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.outbox;
 
+import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ public class OutboxWriter {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final OutboxEntryRepository repository;
+    private final GraphWriteLock graphWriteLock;
 
     /**
      * Enqueues a concept upsert: remove {@code statementsToRemove}, add {@code statementsToAdd}.
@@ -41,6 +43,7 @@ public class OutboxWriter {
      */
     public OutboxEntry enqueueUpsert(String graphName, String aggregateIri,
                                      Set<Statement> statementsToRemove, Set<Statement> statementsToAdd) {
+        enterGraph(graphName);
         OutboxEntry entry = newEntry(graphName, aggregateIri, OutboxOperation.UPSERT_CONCEPT);
         entry.setDeleteTriples(OutboxTriples.toNTriples(statementsToRemove));
         entry.setInsertTriples(OutboxTriples.toNTriples(statementsToAdd));
@@ -58,6 +61,7 @@ public class OutboxWriter {
      * Enqueues deletion of a set of concept IRIs (and their related triples) from a graph.
      */
     public void enqueueDeleteConcepts(String graphName, String aggregateIri, List<String> conceptIris) {
+        enterGraph(graphName);
         OutboxEntry entry = newEntry(graphName, aggregateIri, OutboxOperation.DELETE_CONCEPTS);
         entry.setTargetIris(writeIriListJson(conceptIris));
         persist(entry);
@@ -67,7 +71,21 @@ public class OutboxWriter {
      * Enqueues deletion of an entire named graph (aggregate = the graph itself; no payload).
      */
     public void enqueueDeleteGraph(String graphName) {
+        enterGraph(graphName);
         persist(newEntry(graphName, graphName, OutboxOperation.DELETE_GRAPH));
+    }
+
+    /**
+     * Keeps a vocabulary edit from running beside this write, and refuses a write prepared against a graph the
+     * vocabulary has left by a rename committed meanwhile: it would bring the old graph back and be lost.
+     */
+    private void enterGraph(String graphName) {
+        requireTransaction();
+        graphWriteLock.enterUntilCompletion(graphName);
+        if (!repository.vocabularyExists(graphName)) {
+            throw new OntologyCreationConflictException(
+                    "Slovník byl mezitím přejmenován nebo smazán, načtěte jej znovu: " + graphName);
+        }
     }
 
     private OutboxEntry newEntry(String graphName, String aggregateIri, OutboxOperation operation) {
@@ -82,16 +100,20 @@ public class OutboxWriter {
     }
 
     private OutboxEntry persist(OutboxEntry entry) {
+        requireTransaction();
+        OutboxEntry saved = repository.save(entry);
+        log.debug("Outbox enqueued: op={} aggregate={} graph={} seq={}",
+                saved.getOperation(), saved.getAggregateIri(), saved.getGraphName(), saved.getSeq());
+        return saved;
+    }
+
+    private static void requireTransaction() {
         // Enforce the atomicity invariant: this MUST run inside the caller's transaction so the row
         // commits with the metadata change. With no active tx, repository.save() would auto-commit
         // the row independently — a silent atomicity hole. Fail loudly instead.
         Assert.state(TransactionSynchronizationManager.isActualTransactionActive(),
                 "OutboxWriter must be called within an active transaction (the caller's business "
                         + "tx) so the outbox row commits atomically with the metadata change.");
-        OutboxEntry saved = repository.save(entry);
-        log.debug("Outbox enqueued: op={} aggregate={} graph={} seq={}",
-                saved.getOperation(), saved.getAggregateIri(), saved.getGraphName(), saved.getSeq());
-        return saved;
     }
 
     private String writeIriListJson(List<String> conceptIris) {

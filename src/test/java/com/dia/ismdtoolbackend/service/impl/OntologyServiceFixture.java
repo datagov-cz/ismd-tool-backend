@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.audit.DeleteAuditWriter;
+import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.config.NkdConfig;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapperImpl;
@@ -8,8 +10,13 @@ import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
+import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
+import com.dia.ismdtoolbackend.repository.DiagramNodeRepository;
+import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
 import com.dia.ismdtoolbackend.repository.CommentRepository;
+import com.dia.ismdtoolbackend.repository.DiagramRepository;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.NkdConceptSnapshotRepository;
@@ -52,6 +59,8 @@ public final class OntologyServiceFixture {
     private OutboxWriter outboxWriter = mock(OutboxWriter.class);
     private OutboxEntryRepository outboxRepository = mock(OutboxEntryRepository.class);
     private OutboxRelayTrigger outboxRelayTrigger = mock(OutboxRelayTrigger.class);
+    DiagramRepository diagramRepository = mock(DiagramRepository.class);
+    DeleteAuditWriter deleteAuditWriter = mock(DeleteAuditWriter.class);
     private NkdConceptSnapshotRepository nkdSnapshotRepository = mock(NkdConceptSnapshotRepository.class);
     private NkdSnapshotWarmer nkdSnapshotWarmer = mock(NkdSnapshotWarmer.class);
     private NkdSnapshotService nkdSnapshotService = mock(NkdSnapshotService.class);
@@ -59,10 +68,22 @@ public final class OntologyServiceFixture {
     private NkdConfig nkdConfig = new NkdConfig();
     /** Real: pure, so every create and edit test also passes the OFN safety net. */
     private OfnWriteGate ofnWriteGate = OntologyUploadServiceFixture.ofnWriteGate();
+    /** A mock: the real one needs a transaction. */
+    private VocabularyLock vocabularyLock = mock(VocabularyLock.class);
+    /** A mock: the real one needs a transaction. */
+    private GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
+    RenamedIriReferences renamedIriReferences = mock(RenamedIriReferences.class);
+    private DiagramNodeRepository diagramNodeRepository = mock(DiagramNodeRepository.class);
+    private DiagramEdgeRepository diagramEdgeRepository = mock(DiagramEdgeRepository.class);
+    private DiagramPendingEditRepository diagramPendingEditRepository = mock(DiagramPendingEditRepository.class);
+    private NkdSparqlClient nkdSparqlClient = mock(NkdSparqlClient.class);
+    /** Over a mock manager the write runs without a transaction; PG tests pass one over the real manager. */
+    private ConceptWriteTransaction writeTransaction =
+            new ConceptWriteTransaction(mock(org.springframework.transaction.PlatformTransactionManager.class));
 
     public OntologyServiceImpl build() {
         return new OntologyServiceImpl(createOperation(), editOperation(), deleteOperation(), detailReader(),
-                metadataReader(), new OntologyTurtleExport(jenaTDB2Repository));
+                metadataReader(), new OntologyTurtleExport(jenaTDB2Repository), writeTransaction);
     }
 
     OntologyMetadataEnricher metadataEnricher() {
@@ -71,19 +92,31 @@ public final class OntologyServiceFixture {
 
     OntologyCreateOperation createOperation() {
         return new OntologyCreateOperation(ontologyMetadataRepository, conceptMetadataRepository,
-                ontologyMetadataMapper, outboxWriter, outboxRepository, outboxRelayTrigger, metadataEnricher(), ofnWriteGate);
+                ontologyMetadataMapper, outboxWriter, outboxRelayTrigger, metadataEnricher(), ofnWriteGate,
+                nkdLinkReconciler(), vocabularyLock);
+    }
+
+    NkdLinkReconciler nkdLinkReconciler() {
+        return new NkdLinkReconciler(conceptMetadataRepository, nkdSparqlClient, nkdSnapshotService,
+                new com.dia.ismdtoolbackend.service.snapshot.NkdLinkDetector());
     }
 
     OntologyEditOperation editOperation() {
         return new OntologyEditOperation(ontologyMetadataRepository, conceptMetadataRepository, jenaTDB2Repository,
                 ontologyEditor, metadataTouchService, ontologyMetadataMapper, metadataEnricher(),
-                new InitialGraphGuard(outboxRepository), ofnWriteGate);
+                new InitialGraphGuard(outboxRepository), ofnWriteGate, vocabularyLock, graphWriteLock, renameRows(),
+                renamedIriReferences);
+    }
+
+    VocabularyRenameRows renameRows() {
+        return new VocabularyRenameRows(ontologyMetadataRepository, conceptMetadataRepository, nkdSnapshotRepository,
+                new DiagramIriMover(diagramNodeRepository, diagramEdgeRepository, diagramPendingEditRepository));
     }
 
     OntologyDeleteOperation deleteOperation() {
         return new OntologyDeleteOperation(ontologyMetadataRepository, conceptMetadataRepository,
                 validationReportRepository, nkdSnapshotService, outboxWriter, outboxRelayTrigger,
-                new InitialGraphGuard(outboxRepository));
+                new InitialGraphGuard(outboxRepository), diagramRepository, commentRepository, deleteAuditWriter);
     }
 
     OntologyDetailReader detailReader() {

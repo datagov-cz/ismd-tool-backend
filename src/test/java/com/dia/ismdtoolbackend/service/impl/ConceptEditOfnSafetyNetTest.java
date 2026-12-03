@@ -1,7 +1,9 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.enums.ConceptType;
+import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.concept.ConceptCreateModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
 import com.dia.ismdtoolbackend.models.concept.DigitalObjectModel;
@@ -17,6 +19,7 @@ import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -28,10 +31,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -40,6 +45,7 @@ import static org.mockito.Mockito.when;
  * T1 or T2 fails here instead of in production. Each edit runs once in place and once with a rename.
  */
 @ExtendWith(MockitoExtension.class)
+@ExtendWith(SignedInAdmin.class)
 class ConceptEditOfnSafetyNetTest {
 
     private static final Long CONCEPT_ID = 7L;
@@ -152,6 +158,22 @@ class ConceptEditOfnSafetyNetTest {
         verify(outboxWriter).enqueueUpsert(eq(GRAPH), eq(conceptIri), anySet(), anySet());
     }
 
+    /** The gate alone accepts a číselník on a Vlastnost, so the payload type has to be refused before it. */
+    @Test
+    void aClassPayloadOnAPropertyIsRefusedAndNothingIsQueued() {
+        givenStoredConcept(ConceptModels.vlastnost("Výška"), ConceptType.VLASTNOST);
+        ConceptEditModel edit = EditModels.trida(m -> {
+            m.setCodeListIri(CODE_LIST);
+            m.setCodeListDataset(DATASET);
+        });
+
+        assertThatExceptionOfType(ConceptValidationException.class)
+                .isThrownBy(() -> operation.editConcept(CONCEPT_ID, edit))
+                .withMessageContaining("conceptType");
+
+        verifyNoInteractions(outboxWriter);
+    }
+
     /** Writes the concept with the real creator and serves it as the stored graph; returns its IRI. */
     private String givenStoredConcept(ConceptCreateModel created, ConceptType type) {
         created.setOntologyGraphName(GRAPH);
@@ -165,6 +187,7 @@ class ConceptEditOfnSafetyNetTest {
         entity.setConceptType(type);
         entity.setGraphName(GRAPH);
         entity.setUserId("user");
+        entity.setOntologyMetadata(ConceptServiceTestData.ontology());
         when(conceptMetadataRepository.findWithLockById(CONCEPT_ID)).thenReturn(Optional.of(entity));
         when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(graph);
         return concept.getURI();

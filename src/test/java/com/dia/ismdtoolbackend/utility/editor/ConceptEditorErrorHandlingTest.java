@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ConceptEditorErrorHandlingTest extends ConceptEditorTestBase {
 
     private static final String OLD_IRI = "https://slovnik.gov.cz/pojem/old-class";
-    private static final String RENAMED_IRI = DEFAULT_NS + "pojem/id-1";
+    private static final String RENAMED_IRI = DEFAULT_NS + "pojem/new-name";
 
     private void seedOldClass() {
         Ttl.add(model, "<" + OLD_IRI + "> a owl:Class ; skos:prefLabel \"Old name\"@cs .");
@@ -60,23 +60,22 @@ class ConceptEditorErrorHandlingTest extends ConceptEditorTestBase {
     void validGraphNameIsTheNamespaceOfGeneratedConceptIris() {
         String conceptIri = DEFAULT_NS + "pojem/třída";
         Ttl.add(model, "<" + conceptIri + "> a owl:Class ; skos:prefLabel \"Třída\"@cs .");
-        classConceptEditModel.setBroaderConcept(java.util.List.of("Rodič"));
+        classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
 
-        conceptEditor.editConcept(conceptIri, classConceptEditModel, model, "https://custom.cz/vocab/");
+        ConceptEditor.EditResult result =
+                conceptEditor.editConcept(conceptIri, classConceptEditModel, model, "https://custom.cz/vocab/");
 
-        assertThat(Ttl.iris(model, conceptIri, org.apache.jena.vocabulary.RDFS.subClassOf))
-                .containsExactly("https://custom.cz/vocab/pojem/rodič");
+        assertThat(result.newConceptIRI).isEqualTo("https://custom.cz/vocab/pojem/nová-třída");
     }
 
     @Test
     void invalidGraphNameFallsBackToTheDefaultNamespace() {
         String conceptIri = DEFAULT_NS + "pojem/třída";
         Ttl.add(model, "<" + conceptIri + "> a owl:Class ; skos:prefLabel \"Třída\"@cs .");
-        classConceptEditModel.setBroaderConcept(java.util.List.of("Rodič"));
+        classConceptEditModel.setNameModel(Texts.name("cs", "Nová třída"));
 
-        conceptEditor.editConcept(conceptIri, classConceptEditModel, model, "not an iri");
+        ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, classConceptEditModel, model, "not an iri");
 
-        assertThat(Ttl.iris(model, conceptIri, org.apache.jena.vocabulary.RDFS.subClassOf))
-                .containsExactly(DEFAULT_NS + "pojem/rodič");
+        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nová-třída");
     }
 }

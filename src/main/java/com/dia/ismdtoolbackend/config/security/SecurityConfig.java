@@ -25,6 +25,42 @@ import org.springframework.util.StringUtils;
 @EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    /** Served by the search chain: anonymous allowed, a token is validated when sent. */
+    public static final String[] SEARCH_PATHS = {"/api/search/**"};
+
+    /** Served by the public chain without authentication. Everything else needs a valid token. */
+    public static final String[] PUBLIC_PATHS = {
+            "/actuator/health",
+            "/actuator/health/*",
+            "/actuator/info",
+            "/api/ontology/*/download",
+            "/api/ontology/*/detail",
+            "/api/ontology/*/validation-report",
+            "/api/ontology/concepts",
+            "/api/ontology/concepts/resolve",
+            "/api/ontology/list",
+            "/api/concept/*/detail",
+            "/api/nkd/ontology/list",
+            "/api/nkd/ontology/detail",
+            "/api/nkd/ontology/all",
+            "/api/nkd/ontology/download",
+            "/api/nkd/concept/detail",
+            "/api/nkod/dataset/all",
+            "/api/nkod/dataset/detail",
+            "/api/nkod/concept/datasets",
+            "/api/rpp/agenda/search",
+            "/api/rpp/ais/search",
+            "/api/eli/law/search/grouped",
+            "/api/eli/law/versions",
+            "/api/eli/law/content",
+            "/api/eli/resolve",
+            "/api/codelist/**",
+            "/v3/api-docs/**",
+            "/swagger-ui/**",
+            "/swagger-ui.html",
+    };
+
     private final JwtAuthenticationConverter jwtAuthenticationConverter;
     private final org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource;
 
@@ -83,7 +119,7 @@ public class SecurityConfig {
 
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
-                .securityMatcher("/api/search/**")
+                .securityMatcher(SEARCH_PATHS)
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().permitAll()
                 )
@@ -134,37 +170,7 @@ public class SecurityConfig {
                 // CORS configuration
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 // Only apply this chain to public endpoints
-                .securityMatcher(
-                        "/actuator/health",
-                        "/actuator/health/*",
-                        "/actuator/info",
-                        "/api/ontology/*/download",
-                        "/api/ontology/*/detail",
-                        "/api/ontology/*/validation-report",
-                        "/api/ontology/concepts",
-                        "/api/ontology/concepts/resolve",
-                        "/api/ontology/list",
-                        "/api/concept/list",
-                        "/api/concept/*/detail",
-                        "/api/nkd/ontology/list",
-                        "/api/nkd/ontology/detail",
-                        "/api/nkd/ontology/all",
-                        "/api/nkd/ontology/download",
-                        "/api/nkd/concept/detail",
-                        "/api/nkod/dataset/all",
-                        "/api/nkod/dataset/detail",
-                        "/api/nkod/concept/datasets",
-                        "/api/rpp/agenda/search",
-                        "/api/rpp/ais/search",
-                        "/api/eli/law/search/grouped",
-                        "/api/eli/law/versions",
-                        "/api/eli/law/content",
-                        "/api/eli/resolve",
-                        "/api/codelist/**",
-                        "/v3/api-docs/**",
-                        "/swagger-ui/**",
-                        "/swagger-ui.html"
-                )
+                .securityMatcher(PUBLIC_PATHS)
                 // Allow all requests to these endpoints
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().permitAll()
@@ -209,6 +215,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/ontology/*/edit").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/ontology/*/delete").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/*/validate").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/ontology/*/rename-impact").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/renamed-references").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/create").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/create/bulk").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/concept/*/edit").authenticated()
@@ -216,6 +224,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/localcopy/*/update").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/concept/*/localcopy/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/sync").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/concept/*/rename-impact").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/comment/post").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/comment/*/delete").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/diagram/all").authenticated()
@@ -239,6 +248,10 @@ public class SecurityConfig {
                         // is enforced by @PreAuthorize on the controller; this only lets the request
                         // reach it (otherwise denyAll() 403s first).
                         .requestMatchers("/api/admin/outbox/**").authenticated()
+                        // Admin-only on-demand publication of the open data. Same pattern.
+                        .requestMatchers("/api/admin/publikace/**").authenticated()
+                        // Admin-only delete audit trail. Same pattern as the outbox.
+                        .requestMatchers(HttpMethod.GET, "/api/admin/audit/deletes").authenticated()
                         .anyRequest().denyAll()
                 )
                 // CSRF disabled: auth is stateless Bearer-JWT only (no cookie/session

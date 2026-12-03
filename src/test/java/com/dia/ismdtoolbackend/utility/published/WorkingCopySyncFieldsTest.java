@@ -57,15 +57,16 @@ class WorkingCopySyncFieldsTest {
     }
 
     @Test
-    void nameIsNeverSyncable() {
-        // An OFN concept's IRI is derived from its name; syncing the name would rewrite the IRI and break
-        // the twin match, so "název" is not in the vocabulary and is never offered even if set.
-        assertThat(fields.syncableKeys()).doesNotContain("název");
-
+    void theNameIsOfferedAndApplied() {
         PublishedConceptDeviationModel deviation = PublishedConceptDeviationModel.builder()
                 .name(deviating(Map.of("cs", "Místní"), Map.of("cs", "Publikovaný")))
                 .build();
-        assertThat(fields.deviatingSyncableKeys(deviation)).as("a name deviation offers no syncable key").isEmpty();
+        ClassConceptEditModel edit = new ClassConceptEditModel();
+
+        fields.apply("název", edit, ConceptDetailModel.builder().name(Map.of("cs", "Publikovaný")).build());
+
+        assertThat(fields.deviatingSyncableKeys(deviation)).isEqualTo(java.util.Set.of("název"));
+        assertThat(edit.getNameModel().getName()).isEqualTo(Map.of("cs", "Publikovaný"));
     }
 
     @Test
@@ -261,6 +262,7 @@ class WorkingCopySyncFieldsTest {
     void everySyncableKeyIsReportedWhenItsFieldDeviates() {
         PublishedConceptDeviationModel everything = PublishedConceptDeviationModel.builder()
                 .types(deviating(null, null))
+                .name(deviating(null, null))
                 .alternativeName(deviating(null, null))
                 .definition(deviating(null, null))
                 .description(deviating(null, null))
@@ -285,7 +287,7 @@ class WorkingCopySyncFieldsTest {
                 .build();
 
         assertThat(fields.deviatingSyncableKeys(everything)).containsExactlyElementsOf(fields.syncableKeys());
-        assertThat(fields.syncableKeys()).hasSize(21);
+        assertThat(fields.syncableKeys()).hasSize(22);
     }
 
     private static final ConceptDetailModel NKD = ConceptDetailModel.builder()
