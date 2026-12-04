@@ -267,7 +267,9 @@ class OntologyDetailReader {
                         ConceptMetadataEntity::getSlug,
                         (a, b) -> a));
 
+        // Only concepts with a metadata row, as in the detail (keepOwnedConcepts).
         return concepts.stream()
+                .filter(c -> slugByIri.containsKey(c.getIri()))
                 .map(c -> MinimalConceptDto.builder()
                         .iri(c.getIri())
                         .slug(slugByIri.get(c.getIri()))
