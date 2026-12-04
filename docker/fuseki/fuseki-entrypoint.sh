@@ -41,6 +41,7 @@ umask 077
 cat > "$shiro_file" <<EOF
 [main]
 ssl.enabled = false
+securityManager.subjectDAO.sessionStorageEvaluator.sessionStorageEnabled = false
 plainMatcher=org.apache.shiro.authc.credential.SimpleCredentialsMatcher
 iniRealm.credentialsMatcher = \$plainMatcher
 localhostFilter=org.apache.jena.fuseki.authz.LocalhostFilter
