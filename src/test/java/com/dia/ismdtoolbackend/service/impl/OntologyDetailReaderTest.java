@@ -168,6 +168,24 @@ class OntologyDetailReaderTest {
             verify(nkdSnapshotWarmer).warmGraph(GRAPH);
         }
 
+        /** Foreign and excluded-but-referenced concepts stay in the graph as context, without a metadata row. */
+        @Test
+        void fullDto_listsOnlyConceptsWithAMetadataRow() {
+            String owned = GRAPH + "/pojem/vlastní";
+            String excluded = GRAPH + "/pojem/vyloučený";
+            String foreign = "https://example.org/jiný-slovník/pojem/cizí";
+            givenStoredDetail(detailWithConcepts(owned, excluded, foreign));
+            when(commentRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of());
+            when(conceptMetadataRepository.findByGraphName(GRAPH)).thenReturn(List.of(concept(owned, "vlastní")));
+
+            GetOntologyDto result = reader.getOntologyDetailModel(SLUG);
+
+            assertThat(result.getOntologyDetail().getConcepts())
+                    .extracting(ConceptDetailModel::getIri)
+                    .containsExactly(owned);
+            assertThat(result.getOntologyDetail().getConceptCount()).isEqualTo(1);
+        }
+
         @Test
         void modificationDate_isTheMetadataLastChange_notTheStoredValue() {
             OntologyDetailModel detail = detailWithConcepts();
