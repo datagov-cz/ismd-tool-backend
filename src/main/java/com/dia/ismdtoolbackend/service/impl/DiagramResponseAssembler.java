@@ -89,6 +89,7 @@ class DiagramResponseAssembler {
                 mapper.toPosition(node),
                 parentId,
                 node.isCollapsed(),
+                node.getHiddenProperties(),
                 data);
     }
 

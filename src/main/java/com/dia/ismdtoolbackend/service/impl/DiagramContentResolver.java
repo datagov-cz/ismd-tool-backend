@@ -319,46 +319,63 @@ class DiagramContentResolver {
     }
 
     /**
-     * Groups the graph's VLASTNOSTi by their {@code rdfs:domain} (live ⊕ overlay) into the rows each class
+     * Groups this ontology's VLASTNOSTi by their {@code rdfs:domain} (live ⊕ overlay) into the rows each class
      * node renders. A property is never a canvas object of its own — its range is a literal datatype, so
      * there is no second concept to draw an edge to.
      *
-     * <p>Rows are ordered by label, falling back to the IRI so a label-less concept sorts stably. Membership
-     * is curated, not derived: a property renders only when its domain class lists it in
-     * {@code visibleProperties}.
+     * <p>Membership is derived: every live VLASTNOST whose domain class is on the canvas is a row, unless that
+     * class lists it in {@code hiddenProperties}, so a property created after its class was placed appears
+     * without being added. A node's {@code visibleProperties} only keeps a deleted property visible, as a
+     * stale row in the class that last rendered it. Rows are ordered by label, falling back to the IRI so a label-less concept sorts stably.
      */
     Map<String, List<DiagramDto.PropertyRow>> propertyRows(List<DiagramNodeEntity> nodes,
                                                            Map<String, ConceptType> types,
                                                            Map<String, String> slugs) {
         Set<String> onCanvas = onCanvas(nodes, types);
+        Map<String, Set<String>> hidden = new HashMap<>();
+        for (DiagramNodeEntity node : nodes) {
+            hidden.put(node.getConceptIri(), Set.copyOf(node.getHiddenProperties()));
+        }
 
         Map<String, List<DiagramDto.PropertyRow>> byClass = new HashMap<>();
         Set<String> emitted = new HashSet<>();
+        for (Map.Entry<String, ConceptType> typed : types.entrySet()) {
+            String iri = typed.getKey();
+            ConceptDetailModel detail = backing.get(iri);
+            // A foreign concept's properties belong to its own graph and are never drawn here.
+            if (typed.getValue() != ConceptType.VLASTNOST || detail == null || foreignIris.contains(iri)) {
+                continue;
+            }
+            addRow(byClass, emitted, onCanvas, hidden, iri, detail.getDomain(), slugs);
+        }
         for (DiagramNodeEntity node : nodes) {
             for (String iri : node.getVisibleProperties()) {
-                Backing rowBacking = backing.of(iri);
-                ConceptDetailModel detail = rowBacking.detailOrNull();
-                // A deleted property has no PG row either, so its type is unknown; only a resolvable
-                // concept that is demonstrably not a VLASTNOST is skipped.
-                if (detail != null && types.get(iri) != ConceptType.VLASTNOST) {
-                    continue;
+                // Only a property without live content needs its last-rendered class as its home.
+                if (backing.get(iri) == null) {
+                    addRow(byClass, emitted, onCanvas, hidden, iri, node.getConceptIri(), slugs);
                 }
-                DiagramPendingEdit overlay = overlays.get(iri);
-                // The curating node is the fallback domain: a deleted property has no domain of its own,
-                // and the row it was curated into is where the user put it.
-                String domain = overlay != null && overlay.getDomain() != null
-                        ? overlay.getDomain()
-                        : detail != null ? detail.getDomain() : node.getConceptIri();
-                if (notOnCanvas(domain, onCanvas) || !emitted.add(domain + ' ' + iri)) {
-                    continue;
-                }
-                byClass.computeIfAbsent(domain, k -> new ArrayList<>())
-                        .add(DiagramDto.PropertyRow.of(iri, slugs.get(iri), rowBacking, overlay));
             }
         }
         byClass.values().forEach(rows -> rows.sort(
                 Comparator.comparing(DiagramContentResolver::rowSortKey)));
         return byClass;
+    }
+
+    /**
+     * Adds one row under its staged domain, else {@code fallbackDomain}, when that class is on the canvas and
+     * has not hidden it.
+     */
+    private void addRow(Map<String, List<DiagramDto.PropertyRow>> byClass, Set<String> emitted,
+                        Set<String> onCanvas, Map<String, Set<String>> hidden, String iri,
+                        String fallbackDomain, Map<String, String> slugs) {
+        DiagramPendingEdit overlay = overlays.get(iri);
+        String domain = overlay != null && overlay.getDomain() != null ? overlay.getDomain() : fallbackDomain;
+        if (notOnCanvas(domain, onCanvas) || hidden.getOrDefault(domain, Set.of()).contains(iri)
+                || !emitted.add(iri)) {
+            return;
+        }
+        byClass.computeIfAbsent(domain, k -> new ArrayList<>())
+                .add(DiagramDto.PropertyRow.of(iri, slugs.get(iri), backing.of(iri), overlay));
     }
 
     /** Ordering key: the label if there is one, else the IRI. */
