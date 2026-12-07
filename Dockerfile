@@ -14,6 +14,8 @@ COPY .mvn .mvn
 RUN chmod +x mvnw
 
 # Copy source after manifests so source changes don't bust the dep cache layer.
+# lombok.config makes @Jacksonized emit Jackson 3 annotations.
+COPY lombok.config ./
 COPY src src
 
 # Build with a persistent BuildKit cache for /root/.m2/repository
