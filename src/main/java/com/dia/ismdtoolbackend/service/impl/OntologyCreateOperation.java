@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.service.impl;
 
-import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.controller.dto.OntologySummaryDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto;
@@ -35,7 +34,7 @@ import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
-import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,20 +65,11 @@ class OntologyCreateOperation {
     private final VocabularyLock vocabularyLock;
 
     OntologySummaryDto createOntology(OntologyCreateModel ontologyCreateModel, String userId) {
-        validateOntologyCreateModel(ontologyCreateModel);
-
-        String ontologyIRI = generateOntologyIri(ontologyCreateModel.getNameModel(), ontologyCreateModel.getNamespace());
-
-        if (!UtilityMethods.isValidIRI(ontologyIRI)) {
-            log.error("ontologyIRI {} not valid", ontologyCreateModel.getNameModel().getName());
-            throw new OntologyInputException("IRI slovníku " + ontologyIRI + " není platné.");
-        }
-        StoredLengthRule.requireVocabularyFits(ontologyIRI);
-        vocabularyLock.claimUntilCompletion(ontologyIRI);
-
-        requireFree(ontologyIRI);
+        String ontologyIRI = generateOntologyIri(ontologyCreateModel);
         Model graphModel = OntologyModelFactory.create(ontologyIRI, ontologyCreateModel);
         try {
+            vocabularyLock.claimUntilCompletion(ontologyIRI);
+            requireFree(ontologyIRI);
             ofnWriteGate.requireWritableVocabulary(graphModel, ontologyIRI);
             OntologyMetadataEntity metadataEntity;
             try {
@@ -140,25 +130,22 @@ class OntologyCreateOperation {
     /** The create, reading NKD only through {@code nkd}; a domain on a published NKD concept fails it whole. */
     OntologyCreateWithConceptsResponseDto createWithConcepts(OntologyCreateWithConceptsRequestDto request, String userId,
                                                             NkdLookup nkd) {
-        validateOntologyCreateModel(request.ontology());
         if (userId == null || userId.isBlank()) throw new OntologyValidationException("ID uživatele je povinné.");
-        String graph = generateOntologyIri(request.ontology().getNameModel(), request.ontology().getNamespace());
-        if (!UtilityMethods.isValidIRI(graph)) throw new OntologyValidationException("Neplatné IRI slovníku: " + graph);
-        StoredLengthRule.requireVocabularyFits(graph);
-        vocabularyLock.claimUntilCompletion(graph);
-        requireFree(graph);
-
-        var prepared = VocabularyConceptBuilder.prepare(request, graph);
-        prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
-                ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
-        for (String iri : prepared.conceptIris().values()) {
-            if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
-                throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);
-            }
-        }
+        String graph = generateOntologyIri(request.ontology());
         // Build the whole graph with the existing creators before the first write.
         Model graphModel = OntologyModelFactory.create(graph, request.ontology());
         try {
+            vocabularyLock.claimUntilCompletion(graph);
+            requireFree(graph);
+
+            var prepared = VocabularyConceptBuilder.prepare(request, graph);
+            prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
+                    ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
+            for (String iri : prepared.conceptIris().values()) {
+                if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
+                    throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);
+                }
+            }
             ConceptCreator creator = new ConceptCreator();
             for (ConceptCreateModel concept : prepared.concepts()) {
                 Resource resource = creator.createSingleConcept(concept);
@@ -228,43 +215,20 @@ class OntologyCreateOperation {
     }
 
     OntologyIriCheckResponseDto checkIri(OntologyIriCheckRequestDto request) {
-        validateOntologyName(request.nameModel());
+        OntologyInputValidator.requireValidName(request.nameModel());
         String iri = generateOntologyIri(request.nameModel(), request.namespace());
-        boolean valid = UtilityMethods.isValidIRI(iri);
+        boolean valid = OntologyInputValidator.iriProblems(iri).isEmpty();
         boolean available = valid && findLocalCollision(iri).isEmpty();
         return new OntologyIriCheckResponseDto(iri, valid, available);
     }
 
+    /** Null for no payload, which the factory refuses. */
+    private String generateOntologyIri(OntologyCreateModel model) {
+        return model == null ? null : generateOntologyIri(model.getNameModel(), model.getNamespace());
+    }
+
     String generateOntologyIri(NameModel nameModel, String namespace) {
         return new URIGenerator().generateVocabularyURIFromGivenNamespace(getNameForUriGeneration(nameModel), namespace);
-    }
-
-    void validateOntologyName(NameModel nameModel) {
-        Map<String, String> name = nameModel != null ? nameModel.getName() : null;
-        if (name == null || name.isEmpty()) {
-            throw new OntologyValidationException("Název slovníku je povinný.");
-        }
-        if (isBlank(name.get(DEFAULT_LANG))) {
-            throw new OntologyValidationException("Název slovníku musí obsahovat českou variantu (cs).");
-        }
-    }
-
-    void validateOntologyCreateModel(OntologyCreateModel model) {
-        if (model == null) {
-            throw new OntologyInputException("Data pro vytvoření slovníku jsou prázdná");
-        }
-
-        validateOntologyName(model.getNameModel());
-        UsableNameRule.requireVocabularyName(model.getNameModel());
-
-        // description is optional, but if present it must include a non-blank cs variant
-        Map<String, String> description = model.getDescriptionModel() != null
-                ? model.getDescriptionModel().getDescription() : null;
-        if (description != null && !description.isEmpty()
-                && description.values().stream().anyMatch(v -> !isBlank(v))
-                && isBlank(description.get(DEFAULT_LANG))) {
-            throw new OntologyValidationException("Popis slovníku musí obsahovat českou variantu (cs).");
-        }
     }
 
     static boolean isBlank(String value) {

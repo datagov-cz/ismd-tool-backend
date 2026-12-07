@@ -8,6 +8,7 @@ import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
@@ -29,8 +30,8 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Every path that writes concept input goes through {@link ConceptInputValidator}, and every other RDF write is
- * listed here with its reason. A failing list means a new write path: decide how it validates concept input
+ * Every path that writes concept input goes through {@link ConceptInputValidator}, every vocabulary create, edit
+ * and upload through {@link OntologyInputValidator}, and every other RDF write is listed here with its reason. A failing list means a new write path: decide how it validates concept input
  * before adding it. The paths are described in {@code docs/workflows/concept-validation-paths.html}.
  *
  * <p>These rules see calls, not their order or outcome; {@code ConceptValidationParityTest} proves that invalid
@@ -84,7 +85,7 @@ class ConceptWritePathRulesTest {
         }
     }
 
-    // --- Vocabulary RDF: no concept input, validated by the operations ----------
+    // --- Vocabulary RDF is built and edited in one place each, which validates ---
 
     @Test
     void vocabulariesAreBuiltAndEditedOnlyByTheseOperations() {
@@ -93,6 +94,20 @@ class ConceptWritePathRulesTest {
                 "OntologyCreateOperation.createWithConcepts");
         assertThat(callersOf(OntologyEditor.class, "editOntology"))
                 .containsExactly("OntologyEditOperation.performOntologyEdit");
+    }
+
+    @Test
+    void theFactoryTheEditorAndTheUploadValidateTheVocabulary() {
+        assertThat(callersOf(OntologyInputValidator.class, "requireValid"))
+                .containsExactlyInAnyOrder("OntologyModelFactory.create", "OntologyEditor.editOntology");
+        assertThat(callersOf(OntologyInputValidator.class, "validateUploaded"))
+                .containsExactly("OntologyUploadServiceImpl.uploadFromFile");
+        assertThat(callersOf(OntologyInputValidator.class, "requireValidName"))
+                .containsExactly("OntologyCreateOperation.checkIri");
+        assertThat(callersOf(OntologyInputValidator.class, "iriProblems"))
+                .containsExactly("OntologyCreateOperation.checkIri");
+        assertThat(methodsOf(OntologyModelFactory.class, method -> method.getModifiers().contains(JavaModifier.PUBLIC)))
+                .containsExactly("create");
     }
 
     // --- The outbox --------------------------------------------------------------

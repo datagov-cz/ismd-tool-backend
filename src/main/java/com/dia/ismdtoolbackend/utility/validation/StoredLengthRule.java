@@ -1,7 +1,6 @@
 package com.dia.ismdtoolbackend.utility.validation;
 
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
-import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 
 import java.util.Optional;
 
@@ -34,12 +33,9 @@ public final class StoredLengthRule {
                 });
     }
 
-    /** @throws OntologyValidationException when the vocabulary IRI is too long */
-    public static void requireVocabularyFits(String vocabularyIri) {
-        problem("IRI slovníku je příliš dlouhé", vocabularyIri, "Zkraťte název slovníku.")
-                .ifPresent(message -> {
-                    throw new OntologyValidationException(message);
-                });
+    /** Why the vocabulary IRI cannot be stored; empty when it fits. */
+    public static Optional<String> vocabularyIriProblem(String vocabularyIri) {
+        return problem("IRI slovníku je příliš dlouhé", vocabularyIri, "Zkraťte název slovníku.");
     }
 
     private static Optional<String> problem(String what, String value, String advice) {

@@ -19,7 +19,7 @@ final class OntologyTestData {
 
     static final Long ONTOLOGY_ID = 1L;
     static final String SLUG = "test-ontology";
-    static final String NAMESPACE = "http://example.org/";
+    static final String NAMESPACE = "https://example.org/";
     static final String GRAPH = NAMESPACE + SLUG;
     static final String USER_ID = "user123";
 

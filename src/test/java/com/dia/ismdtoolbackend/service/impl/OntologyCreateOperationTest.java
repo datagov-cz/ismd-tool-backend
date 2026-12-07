@@ -238,8 +238,9 @@ class OntologyCreateOperationTest {
             model.setNamespace("invalid iri with spaces");
 
             assertThatThrownBy(() -> operation.createOntology(model, USER_ID))
-                    .isInstanceOf(OntologyInputException.class);
-            verifyNoInteractions(outboxWriter);
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessageContaining("Neplatné IRI slovníku");
+            verifyNoInteractions(ontologyMetadataRepository, outboxWriter);
         }
 
         @Test

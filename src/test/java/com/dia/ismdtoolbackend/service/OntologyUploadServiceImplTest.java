@@ -87,15 +87,15 @@ class OntologyUploadServiceImplTest {
     void requestAndSaveValidationReport_validatorReturnsReport_marksValidated() {
         OntologyMetadataEntity ontology = new OntologyMetadataEntity();
         ontology.setId(7L);
-        ontology.setGraphName("http://example.org/o");
-        when(ontologyMetadataRepository.findByGraphName("http://example.org/o")).thenReturn(Optional.of(ontology));
+        ontology.setGraphName("https://example.org/o");
+        when(ontologyMetadataRepository.findByGraphName("https://example.org/o")).thenReturn(Optional.of(ontology));
         when(validationReportRepository.findByOntologyMetadataId(7L)).thenReturn(Optional.empty());
 
         ValidationReport report = mock(ValidationReport.class);
         when(report.getResults()).thenReturn(Collections.emptyList());
         when(validationClient.requestValidationLenient(anyString(), anyString())).thenReturn(Optional.of(report));
 
-        fixture.runValidation("@prefix x: <x> .", "http://example.org/o");
+        fixture.runValidation("@prefix x: <x> .", "https://example.org/o");
 
         ArgumentCaptor<OntologyMetadataEntity> captor = ArgumentCaptor.forClass(OntologyMetadataEntity.class);
         verify(ontologyMetadataRepository).save(captor.capture());
@@ -107,13 +107,13 @@ class OntologyUploadServiceImplTest {
     void requestAndSaveValidationReport_validatorUnavailable_marksSkipped() {
         OntologyMetadataEntity ontology = new OntologyMetadataEntity();
         ontology.setId(7L);
-        ontology.setGraphName("http://example.org/o");
-        when(ontologyMetadataRepository.findByGraphName("http://example.org/o")).thenReturn(Optional.of(ontology));
+        ontology.setGraphName("https://example.org/o");
+        when(ontologyMetadataRepository.findByGraphName("https://example.org/o")).thenReturn(Optional.of(ontology));
         when(validationReportRepository.findByOntologyMetadataId(7L)).thenReturn(Optional.empty());
         // Lenient returns empty when the validator was unavailable — ingest proceeds, status flagged.
         when(validationClient.requestValidationLenient(anyString(), anyString())).thenReturn(Optional.empty());
 
-        fixture.runValidation("@prefix x: <x> .", "http://example.org/o");
+        fixture.runValidation("@prefix x: <x> .", "https://example.org/o");
 
         ArgumentCaptor<OntologyMetadataEntity> captor = ArgumentCaptor.forClass(OntologyMetadataEntity.class);
         verify(ontologyMetadataRepository).save(captor.capture());
@@ -201,8 +201,8 @@ class OntologyUploadServiceImplTest {
     @Test
     void testUploadFromFile_WithOntologyIRI() throws Exception {
         String userId = "user123";
-        String ontologyIRI = "http://example.org/test-ontology";
-        byte[] fileContent = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> .", ontologyIRI).getBytes();
+        String ontologyIRI = "https://example.org/test-ontology";
+        byte[] fileContent = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .", ontologyIRI).getBytes();
 
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(fileContent));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
@@ -230,13 +230,13 @@ class OntologyUploadServiceImplTest {
         verify(jenaTDB2Repository).putOntologyModel(eq(ontologyIRI), any(OntModel.class));
     }
 
-    private static final String GUARDED_ONTOLOGY = "http://example.org/guarded";
+    private static final String GUARDED_ONTOLOGY = "https://example.org/guarded";
 
     /** A minimal vocabulary upload of {@link #GUARDED_ONTOLOGY} whose metadata save succeeds. */
     private void givenUploadableVocabulary(boolean metadataSaves) throws IOException {
         byte[] content = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, "
                 + "<http://www.w3.org/2004/02/skos/core#ConceptScheme>, "
-                + "<https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> .", GUARDED_ONTOLOGY)
+                + "<https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .", GUARDED_ONTOLOGY)
                 .getBytes();
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(content));
         when(multipartFile.getOriginalFilename()).thenReturn("guarded.ttl");
@@ -348,9 +348,9 @@ class OntologyUploadServiceImplTest {
 
     @Test
     void upload_runsValidationOnTheInjectedExecutor_notTheCommonPool() throws Exception {
-        String ontologyIRI = "http://example.org/test-ontology";
+        String ontologyIRI = "https://example.org/test-ontology";
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(String.format(
-                "@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> .", ontologyIRI).getBytes()));
+                "@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .", ontologyIRI).getBytes()));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
 
         OntologyMetadataEntity savedEntity = new OntologyMetadataEntity();
@@ -436,7 +436,7 @@ class OntologyUploadServiceImplTest {
         // dropped by the concept-type guard before the ownership check under test is reached.
         String ttl = String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
-                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs ."
                         + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs .",
                 ontologyIRI, ownedConcept, pojem, alienConcept, pojem);
@@ -489,7 +489,7 @@ class OntologyUploadServiceImplTest {
     private byte[] twoMissingInSchemeTtl() {
         return String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
-                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs ."
                         + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"N\"@cs .",
                 DECISION_ONTOLOGY, DECISION_C1, DECISION_POJEM, DECISION_C2, DECISION_POJEM
@@ -605,7 +605,7 @@ class OntologyUploadServiceImplTest {
         byte[] ttl = String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
-                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%s> a <%s> ; rdfs:subClassOf <%s> ."
                         + " <%s> a <%s> .",
                 DECISION_ONTOLOGY, DECISION_C1, DECISION_POJEM, DECISION_C2, DECISION_C2, DECISION_POJEM
@@ -658,7 +658,7 @@ class OntologyUploadServiceImplTest {
         return String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
-                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%s> a <%s>, <%s> ; skos:inScheme <%s> .",
                 DECISION_ONTOLOGY, DECISION_C1, DECISION_POJEM, roleTag, DECISION_ONTOLOGY
         ).getBytes();
@@ -698,7 +698,7 @@ class OntologyUploadServiceImplTest {
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
-                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%2$s> a <%3$s>, skos:Concept, %4$s, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/%5$s> ;"
                         + " skos:prefLabel \"C1\"@cs ; skos:inScheme <%1$s> .",
                 DECISION_ONTOLOGY, DECISION_C1, DECISION_POJEM, owlKind, marker).getBytes()));
@@ -726,7 +726,7 @@ class OntologyUploadServiceImplTest {
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
                         + " @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
-                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%2$s> a owl:DatatypeProperty ; rdfs:label \"Jméno\"@cs .",
                 DECISION_ONTOLOGY, DECISION_C1).getBytes()));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
@@ -758,7 +758,7 @@ class OntologyUploadServiceImplTest {
         String ttl = String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
-                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%s> a <%s>, owl:ObjectProperty, owl:DatatypeProperty ;"
                         + " skos:inScheme <%s> ."
                         + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; skos:inScheme <%s> .",
@@ -806,7 +806,7 @@ class OntologyUploadServiceImplTest {
         String ttl = String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
-                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%s> a <%s> ; skos:inScheme <%s> ."
                         + " <%s> a <%s>, <http://www.w3.org/2004/02/skos/core#Concept>, owl:Class ; skos:prefLabel \"N\"@cs ; skos:inScheme <%s> .",
                 DECISION_ONTOLOGY,
@@ -927,14 +927,14 @@ class OntologyUploadServiceImplTest {
 
     @Test
     void upload_conceptsPublishedInNkd_areSavedAsPublished() throws IOException {
-        String graphName = "http://example.org/test-ontology";
+        String graphName = "https://example.org/test-ontology";
         String published = graphName + "/pojem/published";
         String draft = graphName + "/pojem/draft";
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(("""
                 @prefix owl: <http://www.w3.org/2002/07/owl#> .
                 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
                 @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> .
-                <%1$s> a owl:Ontology, skos:ConceptScheme, ofn:slovník .
+                <%1$s> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel "Slovník"@cs .
                 <%2$s> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel "N"@cs ; skos:inScheme <%1$s> .
                 <%3$s> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel "N"@cs ; skos:inScheme <%1$s> .
                 """.formatted(graphName, published, draft)).getBytes()));
@@ -961,12 +961,12 @@ class OntologyUploadServiceImplTest {
     /** A vocabulary published in NKD is reported as the working copy it was stored as, with its concept count. */
     @Test
     void upload_vocabularyPublishedInNkd_reportsAWorkingCopy() throws IOException {
-        String graphName = "http://example.org/test-ontology";
+        String graphName = "https://example.org/test-ontology";
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(("""
                 @prefix owl: <http://www.w3.org/2002/07/owl#> .
                 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
                 @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> .
-                <%1$s> a owl:Ontology, skos:ConceptScheme, ofn:slovník .
+                <%1$s> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel "Slovník"@cs .
                 <%1$s/pojem/a> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel "A"@cs ; skos:inScheme <%1$s> .
                 """.formatted(graphName)).getBytes()));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
@@ -998,9 +998,9 @@ class OntologyUploadServiceImplTest {
 
     @Test
     void testUploadFromFile_RollbackOnTDB2Failure() throws IOException {
-        String ontologyIRI = "http://example.org/test-ontology";
+        String ontologyIRI = "https://example.org/test-ontology";
         String userId = "user123";
-        byte[] fileContent = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> .", ontologyIRI).getBytes();
+        byte[] fileContent = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .", ontologyIRI).getBytes();
 
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(fileContent));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
@@ -1025,9 +1025,9 @@ class OntologyUploadServiceImplTest {
 
     @Test
     void testUploadFromFile_RollbackOnConceptMetadataExtractionFailure() throws IOException {
-        String ontologyIRI = "http://example.org/test-ontology";
+        String ontologyIRI = "https://example.org/test-ontology";
         String userId = "user123";
-        byte[] fileContent = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> .", ontologyIRI).getBytes();
+        byte[] fileContent = String.format("@prefix owl: <http://www.w3.org/2002/07/owl#> . <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .", ontologyIRI).getBytes();
 
         when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(fileContent));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");

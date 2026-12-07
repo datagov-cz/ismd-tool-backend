@@ -1,5 +1,11 @@
 package com.dia.ismdtoolbackend.service;
 
+import org.junit.jupiter.params.ParameterizedTest;
+
+import org.junit.jupiter.params.provider.CsvSource;
+
+import com.dia.ismdtoolbackend.exception.OntologyValidationException;
+
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.client.ValidationClient;
@@ -126,7 +132,7 @@ class OntologyUploadValidationParityTest {
     }
 
     private static String vocabulary() {
-        return "<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník . ";
+        return "<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Slovník\"@cs . ";
     }
 
     private static String concept(String iri, String type, String body) {
@@ -150,9 +156,25 @@ class OntologyUploadValidationParityTest {
 
     // --- OFN gate -----------------------------------------------------------
 
+    // --- The vocabulary itself (OntologyInputValidator) ------------------------
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+            "no name                   | <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník .                                        | Název slovníku je povinný",
+            "English name only         | <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Road\"@en .          | českou variantu (cs)",
+            "English description only  | <" + VOCABULARY + "> a owl:Ontology, ofn:slovník ; skos:prefLabel \"S\"@cs ; <http://purl.org/dc/terms/description> \"D\"@en . | Popis slovníku",
+            "two vocabularies          | <" + VOCABULARY + "> a owl:Ontology, ofn:slovník ; skos:prefLabel \"S\"@cs . <" + VOCABULARY + "-b> a skos:ConceptScheme . | více slovníků",
+            "http vocabulary IRI       | <http://example.org/v> a owl:Ontology, ofn:slovník ; skos:prefLabel \"S\"@cs .                         | https://"})
+    void aVocabularyBreakingARule_rejectsTheWholeUpload_storingNothing(String rule, String vocabulary, String reason) {
+        assertThatThrownBy(() -> upload(vocabulary + " " + concept(GOOD, "owl:Class", "")))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining(reason);
+        verifyNoInteractions(jenaTDB2Repository);
+    }
+
     @Test
     void vocabularyThatIsNotOfnItself_rejectsTheWholeUpload_storingNothing() {
-        assertThatThrownBy(() -> upload("<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme . "
+        assertThatThrownBy(() -> upload("<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme ; skos:prefLabel \"Slovník\"@cs . "
                 + concept(GOOD, "owl:Class", "")))
                 .isInstanceOfSatisfying(OfnConformanceException.class, e -> {
                     assertThat(e.getContext()).isEqualTo(OfnConformanceException.Context.UPLOAD);
@@ -187,7 +209,7 @@ class OntologyUploadValidationParityTest {
 
     @Test
     void trailingSlashIrisAreCorrectedBeforeAnythingIsStored() throws Exception {
-        OntologyUploadResultDto uploaded = upload("<" + VOCABULARY + "/> a owl:Ontology, skos:ConceptScheme, ofn:slovník . "
+        OntologyUploadResultDto uploaded = upload("<" + VOCABULARY + "/> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Slovník\"@cs . "
                 + "<" + GOOD + "/> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel \"Pojem\"@cs ; skos:inScheme <" + VOCABULARY + "/> ;"
                 + " ofn:definující-ustanovení <" + ELI + "/> .");
 
@@ -318,7 +340,7 @@ class OntologyUploadValidationParityTest {
         Resource created = new ConceptCreator().createSingleConcept(model);
         Model graph = ModelFactory.createDefaultModel().add(created.getModel());
         graph.createResource(VOCABULARY).addProperty(RDF.type, OWL2.Ontology).addProperty(RDF.type, SKOS.ConceptScheme)
-                .addProperty(RDF.type, graph.createResource(OfnIris.SLOVNIK));
+                .addProperty(RDF.type, graph.createResource(OfnIris.SLOVNIK)).addProperty(SKOS.prefLabel, "Slovník", "cs");
         StringWriter turtle = new StringWriter();
         graph.write(turtle, "TTL");
         when(file.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(turtle.toString().getBytes(StandardCharsets.UTF_8)));
