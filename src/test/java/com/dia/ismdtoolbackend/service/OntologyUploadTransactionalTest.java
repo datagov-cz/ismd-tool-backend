@@ -83,7 +83,7 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_tdb2SaveFails_shouldThrowWithoutMetadata() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
@@ -102,7 +102,7 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_metadataSaveFails_shouldCleanupTDB2() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
@@ -123,7 +123,7 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_tdb2CleanupAlsoFails_shouldStillThrowOriginalException() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
@@ -150,7 +150,7 @@ class OntologyUploadTransactionalTest {
                 @prefix owl: <http://www.w3.org/2002/07/owl#> .
                 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
                 @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> .
-                <https://example.com/ontology> a owl:Ontology, skos:ConceptScheme .
+                <https://example.com/ontology> a owl:Ontology, skos:ConceptScheme ; skos:prefLabel "Slovník"@cs .
                 <https://example.com/ontology/pojem/osoba> a ofn:pojem, owl:Class ;
                     skos:inScheme <https://example.com/ontology> .
                 """;
@@ -214,7 +214,7 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_slugTaken_shouldThrowAlreadyExistsBeforeAnyWrite() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.of(new OntologyMetadataEntity()));

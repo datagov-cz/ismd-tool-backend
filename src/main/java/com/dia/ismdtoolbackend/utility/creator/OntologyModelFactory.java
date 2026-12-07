@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.models.OntologyCreateModel;
 import com.dia.ismdtoolbackend.ofn.OfnDates;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.DataTypeConverter;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import org.apache.jena.ontology.OntModel;
 import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.ModelFactory;
@@ -19,15 +20,17 @@ import java.util.Map;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
-/** Builds a new vocabulary's own triples: its three types, name, description and creation time. */
+/** Validates a new vocabulary and builds its own triples: its three types, name, description and creation time. */
 public final class OntologyModelFactory {
     private OntologyModelFactory() {}
 
+    /** @throws com.dia.ismdtoolbackend.exception.OntologyValidationException when the payload or IRI breaks a rule */
     public static OntModel create(String ontologyIRI, OntologyCreateModel ontologyCreateModel) {
         return create(ontologyIRI, ontologyCreateModel, Clock.systemUTC());
     }
 
     static OntModel create(String ontologyIRI, OntologyCreateModel ontologyCreateModel, Clock clock) {
+        OntologyInputValidator.requireValid(ontologyCreateModel, ontologyIRI);
         OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
         model.setNsPrefix("cz", "https://slovník.gov.cz/");
         model.setNsPrefix("rdf", RDF.getURI());

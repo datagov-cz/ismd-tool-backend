@@ -40,19 +40,14 @@ figcaption{color:var(--mut);font-size:14px;margin-top:8px;max-width:75ch}
 <tr><td>Concept data cannot be read</td><td>Does not apply</td><td>Does not apply</td><td>Concept left out</td></tr>
 </tbody></table></div>
 <h2>Vocabulary writes</h2>
-<p>A vocabulary is not a concept, so <code>ConceptInputValidator</code> does not apply to it.</p>
-<div class="t"><table><thead><tr><th>Path</th><th>RDF built by</th><th>Input checks</th><th>OFN gate</th></tr></thead><tbody>
-<tr><td>Create</td><td><code>OntologyModelFactory</code></td><td>Czech name; Czech description when given; valid and free IRI</td><td>Yes</td></tr>
-<tr><td>Create with concepts</td><td><code>OntologyModelFactory</code>, <code>ConceptCreator</code></td><td>As create, plus every concept</td><td>Yes</td></tr>
-<tr><td>Edit, rename</td><td><code>OntologyEditor</code></td><td>None: a payload without a Czech name can rename the vocabulary</td><td>Yes</td></tr>
-<tr><td>Upload</td><td>The file</td><td>IRI resolution only</td><td>Yes</td></tr>
-</tbody></table></div>
+<p>A vocabulary has its own rule set, <code>OntologyInputValidator</code>: see <code>vocabulary-validation-paths.html</code>.</p>
 <h2>Who may write RDF</h2>
 <p><code>ConceptWritePathRulesTest</code> fails the build when another class or method appears in one of these lists. It sees calls, not their order or outcome: <code>ConceptValidationParityTest</code> proves that the same invalid value is refused on every path.</p>
 <div class="t"><table><thead><tr><th>Write</th><th>Allowed callers</th><th>Why</th></tr></thead><tbody>
 <tr><td>Build a concept</td><td><code>ConceptCreator</code></td><td>Validates first</td></tr>
 <tr><td>Edit a concept</td><td><code>ConceptEditor</code></td><td>Validates first</td></tr>
-<tr><td>Build or edit a vocabulary</td><td><code>OntologyCreateOperation</code>, <code>OntologyEditOperation</code></td><td>No concept input</td></tr>
+<tr><td>Build or edit a vocabulary</td><td><code>OntologyCreateOperation</code>, <code>OntologyEditOperation</code></td><td>Through <code>OntologyModelFactory</code> and <code>OntologyEditor</code>, which validate first</td></tr>
+<tr><td>Validate a vocabulary</td><td><code>OntologyModelFactory</code>, <code>OntologyEditor</code>, <code>OntologyUploadServiceImpl</code>; names and IRIs for the check: <code>OntologyCreateOperation.checkIri</code></td><td>One rule set for every path</td></tr>
 <tr><td>Queue a concept delta</td><td><code>ConceptCreateOperation</code>, <code>ConceptEditOperation</code></td><td>Through the creator or the editor</td></tr>
 <tr><td>Queue an NKD link delta</td><td><code>NkdSnapshotEndpointServiceImpl</code>, <code>NkdSnapshotOwnerWarmer</code></td><td>No concept input</td></tr>
 <tr><td>Queue a new graph</td><td><code>OntologyCreateOperation</code></td><td>Vocabulary only, or concepts through the creator</td></tr>

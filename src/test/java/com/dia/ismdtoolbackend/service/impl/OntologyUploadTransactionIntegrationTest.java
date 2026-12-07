@@ -97,7 +97,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
     private static final String TURTLE = "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
             + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
             + " @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> ."
-            + " <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ."
+            + " <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Upload\"@cs ."
             + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel \"Osoba\"@cs ; skos:inScheme <" + VOCABULARY + "> .";
 
     @Autowired private OntologyUploadServiceImpl uploadService;

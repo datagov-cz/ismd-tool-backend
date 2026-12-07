@@ -22,7 +22,6 @@ import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
-import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -59,7 +58,6 @@ class OntologyEditOperation {
         if (ontologyEditModel == null) {
             throw new OntologyInputException("Data pro úpravu slovníku jsou prázdná");
         }
-        UsableNameRule.requireVocabularyName(ontologyEditModel.getNameModel());
         OntologyMetadataEntity metadataEntity = fetchOntologyMetadata(id);
         String oldOntologyIRI = metadataEntity.getGraphName();
         // The whole graph is read and replaced: no concept write may run, or wait to be applied, meanwhile.
@@ -219,7 +217,8 @@ class OntologyEditOperation {
 
     /**
      * Refuses, before any store is written, a new IRI that another vocabulary holds (saving its graph would
-     * replace that vocabulary's data) or one that makes an IRI too long to store.
+     * replace that vocabulary's data) or one that makes a concept IRI too long to store. The editor has judged
+     * the new IRI itself.
      */
     private void requireFreeAndStorable(OntologyMetadataEntity vocabulary, String oldOntologyIRI,
                                         String newOntologyIRI) {
@@ -227,7 +226,6 @@ class OntologyEditOperation {
             throw new OntologyAlreadyExistsException(
                     "Slovník se stejným názvem (IRI " + newOntologyIRI + ") již existuje. Zvolte jiný název.");
         }
-        StoredLengthRule.requireVocabularyFits(newOntologyIRI);
         for (ConceptMetadataEntity concept : conceptMetadataRepository.findByOntologyMetadataId(vocabulary.getId())) {
             VocabularyRenameRows.movedIri(concept, oldOntologyIRI, newOntologyIRI)
                     .flatMap(StoredLengthRule::conceptIriProblem)
