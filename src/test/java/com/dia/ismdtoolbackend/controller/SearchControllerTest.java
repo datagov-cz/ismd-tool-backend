@@ -146,11 +146,11 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.message").value("Authentication required to search ISMD resources"));
     }
 
-    /** Boundaries: q needs 4 characters after trimming (FE validation and Virtuoso FT370), limit is 1..100. */
+    /** Boundaries: q needs 3 characters after trimming (matches FE validation), limit is 1..100. */
     @ParameterizedTest(name = "q=''{0}'' limit={1} offset={2}")
     @CsvSource(delimiter = '|', textBlock = """
             osoba    | 100 | 0
-            osob     | 1   | 0
+            oso      | 1   | 0
             """)
     void search_boundaryValues_areAccepted(String q, int limit, int offset) throws Exception {
         when(searchService.search(q, null, null, limit, offset, "cs", null, null, null)).thenReturn(emptyResponse());
@@ -167,10 +167,10 @@ class SearchControllerTest {
 
     @ParameterizedTest(name = "q=''{0}'' limit={1} offset={2}")
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
-            a        | 20  | 0  | Search query must be at least 4 characters long
-            oso      | 20  | 0  | Search query must be at least 4 characters long
-            "  oso  "| 20  | 0  | Search query must be at least 4 characters long
-            ""       | 20  | 0  | Search query must be at least 4 characters long
+            a        | 20  | 0  | Search query must be at least 3 characters long
+            os       | 20  | 0  | Search query must be at least 3 characters long
+            "  os  " | 20  | 0  | Search query must be at least 3 characters long
+            ""       | 20  | 0  | Search query must be at least 3 characters long
             osoba    | 101 | 0  | Limit must be between 1 and 100
             osoba    | 0   | 0  | Limit must be between 1 and 100
             osoba    | 20  | -1 | Offset must be non-negative

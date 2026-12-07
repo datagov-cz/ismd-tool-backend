@@ -5,6 +5,7 @@ import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.config.NkdConfig;
 import com.dia.ismdtoolbackend.entity.*;
 import com.dia.ismdtoolbackend.exception.JenaTDB2Exception;
+import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
 import com.dia.ismdtoolbackend.mapper.*;
 import com.dia.ismdtoolbackend.outbox.*;
@@ -116,7 +117,7 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
         service.createWithConcepts(sample(), "creator");
         Model before = rdf.fetchGraph(GRAPH);
         assertThatThrownBy(() -> service.createWithConcepts(sample(), "other"))
-                .isInstanceOf(OntologyCreationConflictException.class);
+                .isInstanceOf(OntologyAlreadyExistsException.class);
         assertThat(ontologies.count()).isEqualTo(1);
         assertThat(concepts.count()).isEqualTo(4);
         assertThat(before.isIsomorphicWith(rdf.fetchGraph(GRAPH))).isTrue();
@@ -281,19 +282,16 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
     }
 
     @Test
-    void duplicateOrdinaryCreateWhilePendingReturnsOriginalPayloadAndOnlyOneTask() {
+    void duplicateCreateWhilePendingIsRefusedAndLeavesOneTask() {
         outboxConfig.setBatchSize(0);
-        var original = service.createWithConcepts(sample(), "creator");
-        var request = sample().ontology();
-        request.getDescriptionModel().setDescription(java.util.Map.of("cs", "Must not replace original"));
-        var duplicate = service.createOntology(request, "other");
-        assertThat(duplicate.getId()).isEqualTo(original.ontology().getId());
-        assertThat(duplicate.getName()).isEqualTo(original.ontology().getName());
-        assertThat(duplicate.getPopis()).isEqualTo(original.ontology().getPopis());
+        service.createWithConcepts(sample(), "creator");
+
+        assertThatThrownBy(() -> service.createOntology(sample().ontology(), "other"))
+                .isInstanceOf(OntologyAlreadyExistsException.class);
+        assertThatThrownBy(() -> service.createWithConcepts(sample(), "other"))
+                .isInstanceOf(OntologyAlreadyExistsException.class);
         assertThat(outbox.count()).isEqualTo(1);
         assertThat(rdf.writeCount()).isEqualTo(0);
-        assertThatThrownBy(() -> service.createWithConcepts(sample(), "other"))
-                .isInstanceOf(OntologyCreationConflictException.class);
     }
 
     @Test
@@ -374,9 +372,9 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
         assertThat(check.valid()).isTrue();
         assertThat(check.available()).isFalse();
         assertThatThrownBy(() -> service.createWithConcepts(request, "creator"))
-                .isInstanceOf(OntologyCreationConflictException.class);
+                .isInstanceOf(OntologyAlreadyExistsException.class);
         assertThatThrownBy(() -> service.createOntology(request.ontology(), "creator"))
-                .isInstanceOf(OntologyCreationConflictException.class);
+                .isInstanceOf(OntologyAlreadyExistsException.class);
         assertThat(outbox.count()).isEqualTo(1);
         assertThat(ontologies.count()).isEqualTo(1);
     }
@@ -389,7 +387,7 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
             Callable<Boolean> create = () -> {
                 start.await();
                 try { service.createWithConcepts(sample(), "creator"); return true; }
-                catch (OntologyCreationConflictException e) { return false; }
+                catch (OntologyCreationConflictException | OntologyAlreadyExistsException e) { return false; }
             };
             var first = executor.submit(create);
             var second = executor.submit(create);
@@ -419,11 +417,9 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
             var ordinary = executor.submit(() -> service.createOntology(competing, "other"));
             continueWrite.countDown();
             var winner = draft.get(30, TimeUnit.SECONDS).ontology();
-            var duplicate = ordinary.get(30, TimeUnit.SECONDS);
+            assertThatThrownBy(() -> ordinary.get(30, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(OntologyAlreadyExistsException.class);
 
-            // The competitor gets the draft back unchanged instead of creating or overwriting.
-            assertThat(duplicate.getId()).isEqualTo(winner.getId());
-            assertThat(duplicate.getPopis()).isEqualTo(java.util.Map.of("cs", "Rozpracovaný slovník dopravy"));
             var stored = ontologies.findByGraphName(GRAPH).orElseThrow();
             assertThat(stored.getId()).isEqualTo(winner.getId());
             assertThat(stored.getUserId()).isEqualTo("creator");

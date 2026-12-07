@@ -35,6 +35,41 @@ class ExcludedConceptPruningTest {
     }
 
     @Test
+    void referencesAmongExcludedConcepts_keepNothing_chainsAndCyclesIncluded() {
+        Model model = Ttl.parse("""
+                pojem:vztah a slovníky:pojem ; rdfs:domain pojem:beta ; rdfs:range pojem:alfa .
+                pojem:alfa a slovníky:pojem ; skos:prefLabel "Alfa"@cs .
+                pojem:beta a slovníky:pojem ; skos:prefLabel "Beta"@cs .
+                pojem:gama a slovníky:pojem ; rdfs:subClassOf pojem:delta .
+                pojem:delta a slovníky:pojem ; rdfs:subClassOf pojem:gama .
+                pojem:údaj a slovníky:pojem ;
+                    l111:je-vymezen-ustanovením-stanovujícím-jeho-neveřejnost [ skos:related pojem:epsilon ] .
+                pojem:epsilon a slovníky:pojem .
+                """);
+
+        int pruned = ExcludedConceptPruning.apply(model, V);
+
+        assertThat(pruned).isEqualTo(7);
+        assertThat(model.isEmpty()).isTrue();
+    }
+
+    @Test
+    void excludedConceptsHangingFromAKeptResource_stay_chainIncluded() {
+        Model model = Ttl.parse("""
+                pojem:člen a skos:Concept ; skos:inScheme <https://slovník.gov.cz/datový/test-slovník> ;
+                    rdfs:subClassOf pojem:rodič .
+                pojem:rodič a slovníky:pojem ; rdfs:subClassOf pojem:prarodič .
+                pojem:prarodič a slovníky:pojem ; skos:prefLabel "Prarodič"@cs .
+                pojem:jiný a slovníky:pojem .
+                [] skos:related pojem:jiný .
+                """);
+
+        int pruned = ExcludedConceptPruning.apply(model, V);
+
+        assertThat(pruned).isZero();
+    }
+
+    @Test
     void removesThePrunedConceptsBlankChildren_keepingOnesReferencedFromOutside() {
         Model model = Ttl.parse("""
                 pojem:samotný a slovníky:pojem ;

@@ -21,7 +21,9 @@ import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
+import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -122,6 +124,8 @@ class ConceptCreateOperation {
         String conceptUri = conceptResource.getURI();
         String ontologyGraphName = createModel.getOntologyGraphName();
         ConceptNamespaceRule.requireInVocabulary(conceptUri, ontologyGraphName);
+        StoredLengthRule.requireConceptFits(conceptUri,
+                ConceptMetadataFactory.nameForMetadata(createModel.getNameModel()));
 
         rejectIfConceptIriTaken(conceptUri, ontologyGraphName);
 
@@ -198,12 +202,13 @@ class ConceptCreateOperation {
         ConceptMetadataEntity savedEntity;
         try {
             savedEntity = conceptMetadataRepository.save(entity);
-        } catch (DataIntegrityViolationException e) {
-            // A concurrent create took the IRI or slug between rejectIfConceptIriTaken and this insert.
-            log.info("Rejecting concept creation, IRI or slug taken concurrently: {}", conceptUri);
-            throw new ConceptValidationException(
-                    "Pojem se stejným názvem již v ontologii existuje: " + conceptUri);
         } catch (Exception e) {
+            if (e instanceof DataIntegrityViolationException refused && UniqueViolation.is(refused)) {
+                // A concurrent create took the IRI or slug between rejectIfConceptIriTaken and this insert.
+                log.info("Rejecting concept creation, IRI or slug taken concurrently: {}", conceptUri);
+                throw new ConceptValidationException(
+                        "Pojem se stejným názvem již v ontologii existuje: " + conceptUri);
+            }
             log.error("Failed to save concept metadata for {}", conceptUri, e);
             throw new OntologyProcessingException("Nepodařilo se uložit metadata pojmu.", e);
         }

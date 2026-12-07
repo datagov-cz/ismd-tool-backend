@@ -196,10 +196,7 @@ public final class ConceptInputValidator {
 
     /** The values the edit will store; a value with a blank language tag is stored as Czech. */
     private static Map<String, String> merged(Resource stored, Property property, Map<String, String> incoming) {
-        Map<String, String> byLanguage = new HashMap<>();
-        RdfLangValues.merged(RdfLangValues.byLanguage(stored, property), incoming)
-                .forEach((lang, value) -> byLanguage.put(isBlank(lang) ? CS : lang, value));
-        return byLanguage;
+        return RdfLangValues.mergeByLanguage(RdfLangValues.byLanguage(stored, property), incoming);
     }
 
     private static void checkName(Map<String, String> name, List<InvalidInput> problems) {
@@ -249,6 +246,9 @@ public final class ConceptInputValidator {
         if (v == null) {
             return problems;
         }
+
+        UsableNameRule.unusable(v.names())
+                .forEach(name -> problems.add(new InvalidInput("nameModel", name, UsableNameRule.REASON)));
 
         validateEliList("definingLegalSource", v.definingLegalSource(), problems);
         validateEliList("relatedLegalSource", v.relatedLegalSource(), problems);

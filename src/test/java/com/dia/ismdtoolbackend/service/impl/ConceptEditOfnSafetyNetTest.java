@@ -187,6 +187,7 @@ class ConceptEditOfnSafetyNetTest {
         entity.setConceptType(type);
         entity.setGraphName(GRAPH);
         entity.setUserId("user");
+        entity.setOntologyMetadata(ConceptServiceTestData.ontology());
         when(conceptMetadataRepository.findWithLockById(CONCEPT_ID)).thenReturn(Optional.of(entity));
         when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(graph);
         return concept.getURI();

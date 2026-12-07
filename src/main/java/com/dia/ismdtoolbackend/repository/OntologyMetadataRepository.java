@@ -142,4 +142,7 @@ public interface OntologyMetadataRepository extends JpaRepository<OntologyMetada
                                                       @Param("anySlug") boolean anySlug,
                                                       @Param("slugs") List<String> slugs,
                                                       Pageable pageable);
+
+    /** Read from the database, even when the caller has loaded the row. */
+    boolean existsByIdAndGraphName(Long id, String graphName);
 }

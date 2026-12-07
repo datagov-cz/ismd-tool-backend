@@ -46,6 +46,10 @@ public interface OutboxEntryRepository extends JpaRepository<OutboxEntry, Long> 
             """)
     boolean existsEarlierUnappliedForGraph(@Param("graphName") String graphName, @Param("seq") long seq);
 
+    /** Whether a vocabulary owns the graph now, read from the database even when the caller has loaded its row. */
+    @Query("SELECT COUNT(o) > 0 FROM OntologyMetadataEntity o WHERE o.graphName = :graphName")
+    boolean vocabularyExists(@Param("graphName") String graphName);
+
     /**
      * True if the aggregate has a PENDING row with a lower {@code seq} than {@code seq} — strict
      * per-aggregate ordering guard (don't apply a row while an earlier row for the same concept is

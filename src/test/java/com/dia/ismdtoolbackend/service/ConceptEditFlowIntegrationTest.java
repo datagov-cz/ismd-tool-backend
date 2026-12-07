@@ -2,6 +2,7 @@ package com.dia.ismdtoolbackend.service;
 
 import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
+import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
@@ -86,6 +87,10 @@ class ConceptEditFlowIntegrationTest {
         entity.setConceptType(ConceptType.TRIDA);
         entity.setGraphName(GRAPH_NAME);
         entity.setUserId("user123");
+        OntologyMetadataEntity vocabulary = new OntologyMetadataEntity();
+        vocabulary.setId(1L);
+        vocabulary.setGraphName(GRAPH_NAME);
+        entity.setOntologyMetadata(vocabulary);
 
         when(conceptMetadataRepository.findWithLockById(CONCEPT_ID)).thenReturn(Optional.of(entity));
         when(jenaTDB2Repository.fetchGraph(GRAPH_NAME)).thenReturn(model);

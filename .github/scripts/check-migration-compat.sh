@@ -8,16 +8,28 @@
 #   dropColumn / dropTable / renameColumn / renameTable / modifyDataType / dropNotNullConstraint's
 #   inverse (addNotNullConstraint on an existing column), delete, and raw UPDATE/DELETE/DROP/ALTER.
 #
+# Uncommitted and untracked changelogs count too, so a local run sees the same files the PR will.
+# Runs on every local `mvn test` through MigrationCompatGateTest.
+#
 # Exit 0 = safe to roll the image back. Exit 1 = destructive change needs an explicit waiver.
+# Exit 2 = the check could not run.
 
 set -uo pipefail
 
 CHANGELOG_DIR="${CHANGELOG_DIR:-src/main/resources/db/changelog}"
 BASE_REF="${1:-origin/dev}"
 
-# Only inspect changelog files ADDED or MODIFIED in this PR.
+# Every path below is relative to the repository root.
+ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel) && cd "$ROOT" || {
+  echo "❌ Not inside a git repository."; exit 2; }
+[ -d "$CHANGELOG_DIR" ] || { echo "❌ No changelog directory $CHANGELOG_DIR."; exit 2; }
+BASE=$(git merge-base "$BASE_REF" HEAD) || { echo "❌ No common ancestor with $BASE_REF. Fetch it first."; exit 2; }
+
+# Only inspect changelog files ADDED or MODIFIED since the base.
 # Newline-delimited rather than mapfile: bash 3.2 (macOS default) has no mapfile.
-CHANGED=$(git diff --name-only --diff-filter=AM "$BASE_REF"...HEAD -- "$CHANGELOG_DIR" 2>/dev/null | grep -E '\.(yaml|yml|sql|xml)$' || true)
+DIFFED=$(git diff --name-only --diff-filter=AM "$BASE" -- "$CHANGELOG_DIR") || exit 2
+UNTRACKED=$(git ls-files --others --exclude-standard -- "$CHANGELOG_DIR") || exit 2
+CHANGED=$(printf '%s\n%s\n' "$DIFFED" "$UNTRACKED" | grep -E '\.(yaml|yml|sql|xml)$' | sort -u || true)
 
 # The master changelog uses an explicit include: list rather than includeAll (see
 # docs/MIGRATION_ROLLBACK_AUDIT.md), so a changelog that is never listed silently never runs. Check
@@ -72,6 +84,32 @@ targets_preexisting_table() {
   echo "$PREEXISTING_TABLES" | grep -qx "$tbl"
 }
 
+# The lines of a changelog added since the base, without those inside a YAML `rollback:` block: the gate
+# is about what the migration does going forward.
+added_lines() {
+  if git cat-file -e "$BASE:$1" 2>/dev/null; then
+    git diff -U0 "$BASE" -- "$1"
+  else
+    echo "@@ -0,0 +1,$(grep -c '' "$1") @@"
+  fi | awk '
+    FNR == NR {
+      if ($1 == "@@") {
+        split($3, at, ",")
+        first = substr(at[1], 2) + 0
+        count = (at[2] == "") ? 1 : at[2] + 0
+        for (i = 0; i < count; i++) added[first + i] = 1
+      }
+      next
+    }
+    {
+      match($0, /^ */); indent = RLENGTH
+      blank = ($0 ~ /^[[:space:]]*(#.*)?$/)
+      if (inRollback && !blank && (indent < blockIndent || (indent == blockIndent && $0 !~ /^ *- /))) inRollback = 0
+      if (!inRollback && $0 ~ /^ *rollback[ ]*:/) { inRollback = 1; blockIndent = indent }
+      if (!inRollback && (FNR in added)) print
+    }' - "$1"
+}
+
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   [ -f "$f" ] || continue
@@ -85,8 +123,7 @@ while IFS= read -r f; do
   fi
 
   # Consider only lines ADDED by this PR, so pre-existing history never re-trips the gate.
-  # '[+]' not '\+': BSD/ugrep reject a quantifier applied to an escaped '+' in the '^+++' filter.
-  ADDED=$(git diff -U0 "$BASE_REF"...HEAD -- "$f" | grep -E '^[+]' | grep -v '^[+][+][+]' | sed 's/^[+]//')
+  ADDED=$(added_lines "$f")
   [ -z "$ADDED" ] && continue
 
   # 1. Destructive structural change types, but only against tables that predate this PR.

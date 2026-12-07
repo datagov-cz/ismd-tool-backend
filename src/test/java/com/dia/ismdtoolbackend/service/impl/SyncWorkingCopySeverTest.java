@@ -50,7 +50,8 @@ class SyncWorkingCopySeverTest {
 
     private static final Long CONCEPT_ID = 7L;
     private static final String SLUG = "test-slovnik-obec";
-    private static final String IRI = "https://slovník.gov.cz/test-slovnik/pojem/obec";
+    private static final String GRAPH = "https://slovník.gov.cz/test-slovnik";
+    private static final String IRI = GRAPH + "/pojem/obec";
 
     @Mock
     private ConceptMetadataRepository conceptMetadataRepository;
@@ -74,7 +75,7 @@ class SyncWorkingCopySeverTest {
         metadata.setSlug(SLUG);
         metadata.setConceptIri(IRI);
         metadata.setConceptType(ConceptType.TRIDA);
-        metadata.setGraphName("https://slovník.gov.cz/test-slovnik");
+        metadata.setGraphName(GRAPH);
         metadata.setIsPublished(true);
 
         service = new WorkingCopySyncOperation(conceptMetadataRepository, jenaTDB2Repository, nkdSparqlClient,
@@ -106,8 +107,6 @@ class SyncWorkingCopySeverTest {
      * stayed invisible to the suite.
      */
     private void deviatingOn(String... fields) {
-        // "název" is not a comparable/syncable field (the IRI is derived from it), so the sever arithmetic
-        // is exercised with popis + definice instead — both are real syncable fields.
         Set<String> differing = Set.of(fields);
         OntologyDetailModel.ConceptDetailModel local = detail(
                 differing.contains("popis") ? "Místní popis" : "Popis",
@@ -203,6 +202,89 @@ class SyncWorkingCopySeverTest {
         sync(CONCEPT_ID, List.of("definice"));
 
         verify(editOperation).editConcept(eq(CONCEPT_ID), any(), eq(false), eq(nkd));
+    }
+
+    /** Edits merge names by language: a language the twin lacks is sent blank, so the copy ends up equal to it. */
+    @Test
+    void acceptingTheNameClearsTheLanguagesTheTwinLacks() {
+        var graph = ModelFactory.createDefaultModel();
+        graph.createResource(IRI).addProperty(org.apache.jena.vocabulary.SKOS.prefLabel, "Město", "cs")
+                .addProperty(org.apache.jena.vocabulary.SKOS.prefLabel, "Town", "en");
+        when(jenaTDB2Repository.fetchGraph(anyString())).thenReturn(graph);
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(OntologyDetailModel.ConceptDetailModel.builder()
+                .name(Map.of("cs", "Město", "en", "Town")).build());
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(
+                OntologyDetailModel.ConceptDetailModel.builder().name(Map.of("cs", "Obec")).build()));
+
+        WorkingCopySyncOperation.SyncPlan plan = service.planSync(CONCEPT_ID, List.of("název"));
+
+        assertThat(plan.editModel().getNameModel().getName()).isEqualTo(Map.of("cs", "Obec", "en", ""));
+        assertThat(plan.sever()).isFalse();
+    }
+
+    /** A twin without a Czech name must not cost the copy its own. */
+    @Test
+    void acceptingANameWithoutCzechClearsNothing() {
+        var graph = ModelFactory.createDefaultModel();
+        graph.createResource(IRI).addProperty(org.apache.jena.vocabulary.SKOS.prefLabel, "Město", "cs");
+        when(jenaTDB2Repository.fetchGraph(anyString())).thenReturn(graph);
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(OntologyDetailModel.ConceptDetailModel.builder().name(Map.of("cs", "Město")).build());
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(
+                OntologyDetailModel.ConceptDetailModel.builder().name(Map.of("en", "Town")).build()));
+
+        assertThat(service.planSync(CONCEPT_ID, List.of("název")).editModel().getNameModel().getName())
+                .isEqualTo(Map.of("en", "Town"));
+    }
+
+    /** Local and twin differ on the superclass; the twin's names {@code nkdParent}. */
+    private void broaderDeviating(String nkdParent) {
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(OntologyDetailModel.ConceptDetailModel.builder()
+                .name(Map.of("cs", "Obec")).broaderClasses(List.of(GRAPH + "/pojem/nový-rodič")).build());
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(
+                OntologyDetailModel.ConceptDetailModel.builder()
+                        .name(Map.of("cs", "Obec")).broaderClasses(List.of(nkdParent)).build()));
+    }
+
+    @Test
+    void acceptingAValueNamingAConceptGoneFromTheVocabulary_isRefused_andNothingIsWritten() {
+        String renamedAway = GRAPH + "/pojem/rodič";
+        broaderDeviating(renamedAway);
+        when(conceptMetadataRepository.findByConceptIriIn(List.of(renamedAway))).thenReturn(List.of());
+
+        assertThatThrownBy(() -> sync(CONCEPT_ID, List.of("nadřazená-třída")))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining(renamedAway);
+        verify(editOperation, never()).editConcept(any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void acceptingAValueNamingALiveConceptOfTheVocabulary_isWritten() {
+        String live = GRAPH + "/pojem/rodič";
+        ConceptMetadataEntity parent = new ConceptMetadataEntity();
+        parent.setConceptIri(live);
+        parent.setGraphName(GRAPH);
+        broaderDeviating(live);
+        when(conceptMetadataRepository.findByConceptIriIn(List.of(live))).thenReturn(List.of(parent));
+
+        sync(CONCEPT_ID, List.of("nadřazená-třída"));
+
+        verify(editOperation).editConcept(eq(CONCEPT_ID), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void aForeignTarget_isNotLookedUp() {
+        broaderDeviating("https://slovník.gov.cz/jiný-slovník/pojem/rodič");
+
+        sync(CONCEPT_ID, List.of("nadřazená-třída"));
+
+        verify(conceptMetadataRepository, never()).findByConceptIriIn(any());
+        verify(editOperation).editConcept(eq(CONCEPT_ID), any(), anyBoolean(), any());
     }
 
     @Test
@@ -342,7 +424,7 @@ class SyncWorkingCopySeverTest {
 
         ArgumentCaptor<com.dia.ismdtoolbackend.models.concept.ConceptEditModel> edit =
                 ArgumentCaptor.forClass(com.dia.ismdtoolbackend.models.concept.ConceptEditModel.class);
-        verify(editOperation).editConcept(anyLong(), edit.capture(), anyBoolean(), any());
+        verify(editOperation).editConcept(anyLong(), edit.capture(), eq(false), any());
         var klass = (com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel) edit.getValue();
         assertThat(klass.getIsPublic()).isFalse();
         assertThat(klass.getPrivacyProvisions())

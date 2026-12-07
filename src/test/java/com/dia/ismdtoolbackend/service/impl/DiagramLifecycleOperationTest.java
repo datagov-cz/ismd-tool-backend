@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.DiagramNameConflictException;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -153,7 +154,7 @@ class DiagramLifecycleOperationTest {
             DiagramSummaryDto summary = operation.renameDiagram(SLUG, DIAGRAM_ID, "  Nový  ");
 
             assertThat(summary).isEqualTo(new DiagramSummaryDto(
-                    DIAGRAM_ID, "Nový", SLUG, ontology.getGraphName(), null, 0, updated.toString()));
+                    DIAGRAM_ID, "Nový", SLUG, ontology.getGraphName(), null, 0, StoredTimestamps.format(updated)));
             verify(diagrams).existsByOntologyMetadataIdAndNameAndIdNot(ONTOLOGY_ID, "Nový", DIAGRAM_ID);
         }
 

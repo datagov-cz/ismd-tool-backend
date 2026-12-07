@@ -266,6 +266,27 @@ class OntologyUploadServiceImplTest {
         return logs.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN).toList();
     }
 
+    /** The vocabulary's name has no letter or digit: the whole upload is refused, nothing is written. */
+    @Test
+    void upload_ofAVocabularyNamedWithoutLetterOrDigit_isRefused() throws Exception {
+        byte[] ttl = String.format(
+                "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
+                        + " <%s> a owl:Ontology, <http://www.w3.org/2004/02/skos/core#ConceptScheme>,"
+                        + " <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ;"
+                        + " <http://www.w3.org/2004/02/skos/core#prefLabel> \"???\"@cs .",
+                DECISION_ONTOLOGY).getBytes();
+        when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(ttl));
+        when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
+        when(multipartFile.isEmpty()).thenReturn(false);
+
+        assertThatThrownBy(() -> ontologyUploadService.uploadFromFile(
+                multipartFile, "user123", NormalizeMode.NORMALIZE_ALL, null))
+                .isInstanceOf(com.dia.ismdtoolbackend.exception.OntologyValidationException.class)
+                .hasMessageContaining("???");
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(OntModel.class));
+        verify(ontologyMetadataRepository, never()).save(any());
+    }
+
     /** A queued delete of an earlier vocabulary with this IRI would later remove the uploaded graph. */
     @Test
     void upload_whileAnOutboxRowForTheGraphIsUnapplied_isRejectedAndWritesNothing() throws Exception {
@@ -576,11 +597,10 @@ class OntologyUploadServiceImplTest {
     }
 
     @Test
-    void testUploadFromFile_excludeAll_prunesUnreferencedFromTdb2_keepsReferenced() throws Exception {
+    void testUploadFromFile_excludeAll_prunesAChainOfExcludedConceptsFromTdb2() throws Exception {
         // EXCLUDE_ALL: neither concept gets inScheme / a PG row. C1 references C2 via
-        // rdfs:subClassOf. The prune must drop C1 (unreferenced) from the model written
-        // to TDB2, but KEEP C2 (still referenced by C1) so no dangling edge is left —
-        // closing the "excluded concept leaks into TDB2" gap without losing context.
+        // rdfs:subClassOf. Only excluded C1 references C2, so both go: nothing of an
+        // excluded concept stays in TDB2 unless a kept resource references it.
         String userId = "user123";
         byte[] ttl = String.format(
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
@@ -619,8 +639,8 @@ class OntologyUploadServiceImplTest {
                 .as("Unreferenced excluded concept C1 must be pruned from the model written to TDB2")
                 .isFalse();
         assertThat(c2Present[0])
-                .as("Excluded concept C2 is referenced by C1 and must be KEPT as inert context")
-                .isTrue();
+                .as("Excluded concept C2 is referenced only by excluded C1, so it is pruned too")
+                .isFalse();
         assertThat(edgeFromC1ToC2[0])
                 .as("C1's body (incl. its edge to C2) is gone because C1 itself was pruned")
                 .isFalse();

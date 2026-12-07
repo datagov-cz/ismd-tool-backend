@@ -231,9 +231,9 @@ class WorkingCopySyncReadAfterCommitIntegrationTest extends PostgresIntegrationT
             return new MetadataTouchService(c, o);
         }
         @Bean @Primary ConceptMetadataMapper conceptMetadataMapper() { return new ConceptMetadataMapperImpl(); }
-        @Bean OutboxWriter outboxWriter(OutboxEntryRepository r) { return new OutboxWriter(r); }
+        @Bean OutboxWriter outboxWriter(OutboxEntryRepository r) { return new OutboxWriter(r, new GraphWriteLock()); }
         @Bean OutboxRelay outboxRelay(OutboxEntryRepository r, InMemoryTdb2 t, OutboxConfig c) {
-            return new OutboxRelay(r, t, c);
+            return new OutboxRelay(r, t, c, List.of());
         }
         @Bean OutboxRelayTrigger outboxRelayTrigger(OutboxRelay relay) { return new OutboxRelayTrigger(relay); }
         @Bean OntologyDetailExtractor ontologyDetailExtractor(ConceptMetadataRepository c) {

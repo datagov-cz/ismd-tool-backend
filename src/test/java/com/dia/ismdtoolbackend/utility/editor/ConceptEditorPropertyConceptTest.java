@@ -59,7 +59,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
 
         ConceptEditor.EditResult result = conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
 
-        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/b3-id");
+        assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/nová-vlastnost");
         assertThat(iris(model, result.newConceptIRI, RDFS.domain)).containsExactly("https://example.com/domain");
         assertThat(model.containsResource(model.getResource(CONCEPT))).isFalse();
     }

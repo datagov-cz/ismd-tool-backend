@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.repository;
 
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Query;
 import com.dia.ismdtoolbackend.entity.DiagramNodeEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -18,4 +20,12 @@ public interface DiagramNodeRepository extends JpaRepository<DiagramNodeEntity, 
 
     /** The node referencing a given concept IRI on a diagram, if present (dangling-ref / dedup checks). */
     Optional<DiagramNodeEntity> findByDiagramIdAndConceptIri(Long diagramId, String conceptIri);
+
+    /**
+     * The nodes, on any diagram, that name an IRI of the namespace as their concept or a shown property.
+     * A wildcard character in the namespace only widens the match; the caller compares whole IRIs.
+     */
+    @Query("select n from DiagramNodeEntity n join fetch n.diagram "
+            + "where n.conceptIri like concat(:namespace, '%') or n.visiblePropertiesJson like concat('%', :namespace, '%')")
+    List<DiagramNodeEntity> findNaming(@Param("namespace") String namespace);
 }

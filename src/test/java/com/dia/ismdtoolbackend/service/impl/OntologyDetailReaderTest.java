@@ -168,6 +168,24 @@ class OntologyDetailReaderTest {
             verify(nkdSnapshotWarmer).warmGraph(GRAPH);
         }
 
+        /** Foreign and excluded-but-referenced concepts stay in the graph as context, without a metadata row. */
+        @Test
+        void fullDto_listsOnlyConceptsWithAMetadataRow() {
+            String owned = GRAPH + "/pojem/vlastní";
+            String excluded = GRAPH + "/pojem/vyloučený";
+            String foreign = "https://example.org/jiný-slovník/pojem/cizí";
+            givenStoredDetail(detailWithConcepts(owned, excluded, foreign));
+            when(commentRepository.findByOntologyMetadataId(ONTOLOGY_ID)).thenReturn(List.of());
+            when(conceptMetadataRepository.findByGraphName(GRAPH)).thenReturn(List.of(concept(owned, "vlastní")));
+
+            GetOntologyDto result = reader.getOntologyDetailModel(SLUG);
+
+            assertThat(result.getOntologyDetail().getConcepts())
+                    .extracting(ConceptDetailModel::getIri)
+                    .containsExactly(owned);
+            assertThat(result.getOntologyDetail().getConceptCount()).isEqualTo(1);
+        }
+
         @Test
         void modificationDate_isTheMetadataLastChange_notTheStoredValue() {
             OntologyDetailModel detail = detailWithConcepts();
@@ -340,7 +358,7 @@ class OntologyDetailReaderTest {
         }
 
         @Test
-        void ismdConcepts_joinSlugsFromPg_andResolveTheirType() {
+        void ismdConcepts_withAMetadataRow_joinSlugsFromPg_andResolveTheirType() {
             // Types carry the short OFN JSON-LD labels the extractor emits, not rdf:type IRIs.
             givenIsmdConcepts(List.of(
                     ConceptDetailModel.builder().iri("http://example.org/c/1").name(Map.of("cs", "Pojem 1"))
@@ -348,11 +366,14 @@ class OntologyDetailReaderTest {
                     ConceptDetailModel.builder().iri("http://example.org/c/2").name(Map.of("cs", "Pojem 2"))
                             .types(List.of(POJEM_JSON_LD, "Koncept", VZTAH_JSON_LD)).build(),
                     ConceptDetailModel.builder().iri("http://example.org/c/3").name(Map.of("cs", "Pojem 3"))
-                            .build()));
-            // c/3 has no row; the null row is filtered out of the join.
+                            .build(),
+                    ConceptDetailModel.builder().iri("http://example.org/c/4").name(Map.of("cs", "Pojem 4"))
+                            .types(List.of(POJEM_JSON_LD, "Koncept", TRIDA_JSON_LD)).build()));
+            // c/4 has no row (foreign or excluded context), so it is not listed; the null row is filtered out of the join.
             when(conceptMetadataRepository.findByGraphName(GRAPH)).thenReturn(List.of(
                     conceptWithSlug("http://example.org/c/1", "pojem-1"),
                     conceptWithSlug("http://example.org/c/2", "pojem-2"),
+                    conceptWithSlug("http://example.org/c/3", "pojem-3"),
                     conceptWithSlug(null, null)));
 
             List<MinimalConceptDto> out = reader.getConceptsByIri(GRAPH, SearchSource.ISMD);
@@ -362,8 +383,8 @@ class OntologyDetailReaderTest {
                     .containsExactly(
                             tuple("http://example.org/c/1", "pojem-1", ConceptType.TRIDA),
                             tuple("http://example.org/c/2", "pojem-2", ConceptType.VZTAH),
-                            // No PG row: no slug; no role type: KONCEPT.
-                            tuple("http://example.org/c/3", null, ConceptType.KONCEPT));
+                            // No role type: KONCEPT.
+                            tuple("http://example.org/c/3", "pojem-3", ConceptType.KONCEPT));
         }
 
         /** NKD concepts come from the slim listing; the full detail CONSTRUCT would fetch every concept's graph. */

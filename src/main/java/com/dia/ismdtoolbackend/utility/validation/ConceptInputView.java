@@ -36,8 +36,10 @@ import java.util.Map;
  *                        ranges {@link ConceptInputValidator#validateUploadedDataTypes} checks
  * @param references      the concept-reference fields by name (domain, range, broader, super-property or
  *                        -relation); each value must be an IRI. A Vlastnost's datatype range is not one.
+ * @param names           the names by language; null when none are sent
  */
 public record ConceptInputView(
+        Map<String, String> names,
         List<String> definingLegalSource,
         List<String> relatedLegalSource,
         List<DigitalObjectModel> definingNonLegalSource,
@@ -93,6 +95,7 @@ public record ConceptInputView(
         boolean isClass = type == ConceptType.TRIDA;
         CodeListDto codeList = isClass ? d.getCodeList() : null;
         return new ConceptInputView(
+                d.getName(),
                 d.getDefiningLegalSources(), d.getRelatedLegalSources(),
                 digitalObjects(d.getDefiningNonLegalSources()), digitalObjects(d.getRelatedNonLegalSources()),
                 d.getExactMatches(), privacyProvisions, isPublic,
@@ -154,6 +157,7 @@ public record ConceptInputView(
                                           String entityName, String genderSuffix,
                                           Map<String, List<String>> references, String dataType) {
         return new ConceptInputView(
+                base.getNameModel() == null ? null : base.getNameModel().getName(),
                 base.getDefiningLegalSource(), base.getRelatedLegalSource(),
                 base.getDefiningNonLegalSource(), base.getRelatedNonLegalSource(),
                 base.getExactMatch(), privacyProvisions, isPublic,
@@ -169,6 +173,7 @@ public record ConceptInputView(
                                           String entityName, String genderSuffix,
                                           Map<String, List<String>> references, String dataType) {
         return new ConceptInputView(
+                base.getNameModel() == null ? null : base.getNameModel().getName(),
                 base.getDefiningLegalSource(), base.getRelatedLegalSource(),
                 base.getDefiningNonLegalSource(), base.getRelatedNonLegalSource(),
                 base.getExactMatch(), privacyProvisions, isPublic,

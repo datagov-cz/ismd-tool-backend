@@ -15,8 +15,9 @@ import java.util.Set;
 
 /**
  * Upload step: removes owned concepts left without {@code skos:inScheme} (excluded by the user or
- * rejected, including owned resources with only an OWL kind) that nothing else references, so "no metadata row ⇒ no owned RDF" holds. A still-referenced
- * one stays as inert context, so no reference is left pointing at a bodiless IRI.
+ * rejected, including owned resources with only an OWL kind) that nothing kept references, so "no metadata row ⇒ no
+ * owned RDF" holds. One referenced from a kept resource stays as inert context, so no reference is left pointing at a
+ * bodiless IRI. References among removed concepts (chains, cycles) keep nothing.
  */
 @Slf4j
 public final class ExcludedConceptPruning {
@@ -29,10 +30,12 @@ public final class ExcludedConceptPruning {
         OwnedConcepts.requireGraphName(graphName);
         Set<Resource> candidates = new LinkedHashSet<>(OwnedConcepts.of(model, graphName));
         candidates.addAll(OwnedConcepts.withOnlyAnOwlKind(model, graphName));
-        List<Resource> unreferenced = candidates.stream()
-                .filter(concept -> !concept.hasProperty(SKOS.inScheme))
-                .filter(concept -> !isReferencedByOther(model, concept))
-                .toList();
+        Set<Resource> unreferenced = new LinkedHashSet<>();
+        candidates.stream().filter(concept -> !concept.hasProperty(SKOS.inScheme)).forEach(unreferenced::add);
+        boolean changed = true;
+        while (changed) {
+            changed = unreferenced.removeIf(concept -> isReferencedFromKept(model, concept, unreferenced));
+        }
         unreferenced.forEach(concept -> remove(model, concept));
         if (!unreferenced.isEmpty()) {
             log.info("Pruned {} unreferenced excluded concept(s) from {}", unreferenced.size(), graphName);
@@ -61,12 +64,34 @@ public final class ExcludedConceptPruning {
         body.forEach(node -> model.removeAll(node, null, null));
     }
 
-    private static boolean isReferencedByOther(Model model, Resource concept) {
+    /** Referenced by a resource outside {@code removed}; a blank subject counts as the IRIs it hangs from. */
+    private static boolean isReferencedFromKept(Model model, Resource concept, Set<Resource> removed) {
         for (Statement statement : model.listStatements(null, null, concept).toList()) {
-            if (!statement.getSubject().equals(concept)) {
+            if (owners(model, statement.getSubject()).stream()
+                    .anyMatch(owner -> !owner.equals(concept) && !removed.contains(owner))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** The IRI resources a node hangs from: itself, or for a blank node the IRIs above it. A floating blank keeps it. */
+    private static Set<Resource> owners(Model model, Resource node) {
+        Set<Resource> owners = new LinkedHashSet<>();
+        Set<Resource> seen = new LinkedHashSet<>();
+        Deque<Resource> toVisit = new ArrayDeque<>(List.of(node));
+        while (!toVisit.isEmpty()) {
+            Resource current = toVisit.pop();
+            if (!current.isAnon()) {
+                owners.add(current);
+            } else if (seen.add(current)) {
+                List<Statement> parents = model.listStatements(null, null, current).toList();
+                if (parents.isEmpty()) {
+                    owners.add(current);
+                }
+                parents.forEach(parent -> toVisit.push(parent.getSubject()));
+            }
+        }
+        return owners;
     }
 }

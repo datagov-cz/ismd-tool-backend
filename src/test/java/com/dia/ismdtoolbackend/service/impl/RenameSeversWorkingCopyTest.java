@@ -4,7 +4,6 @@ import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
-import org.apache.jena.rdf.model.ModelFactory;
 import org.junit.jupiter.api.Test;
 
 
@@ -35,8 +34,8 @@ class RenameSeversWorkingCopyTest {
     private void invokeUpdate(ConceptMetadataEntity metadata, ConceptEditModel edit,
                               ConceptEditor.EditResult editResult, boolean severOnRename) throws Exception {
         ConceptEditOperation editOperation =
-                new ConceptEditOperation(null, null, null, null, null, null, null, null, null, null, null);
-        editOperation.updateMetadataFromEditResult(metadata, edit, editResult, ModelFactory.createDefaultModel(), severOnRename);
+                new ConceptEditOperation(null, null, null, null, null, null, null, null, null, null, null, null, null);
+        editOperation.updateMetadataFromEditResult(metadata, edit, editResult, severOnRename);
     }
 
     @Test

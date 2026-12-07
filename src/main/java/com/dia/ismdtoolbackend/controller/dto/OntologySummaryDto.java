@@ -6,7 +6,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.Map;
 
 /** A vocabulary as listed, created or edited: its own row plus name and description from RDF. */
@@ -21,8 +20,8 @@ public class OntologySummaryDto {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private ConceptSourceTag sourceTag;
     private Integer conceptCount;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private OntologyValidationStatus lastValidationStatus;
     @JsonInclude(JsonInclude.Include.NON_NULL)

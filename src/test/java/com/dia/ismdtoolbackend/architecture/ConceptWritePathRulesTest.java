@@ -66,8 +66,9 @@ class ConceptWritePathRulesTest {
         assertThat(callersOf(ConceptInputValidator.class, "requireValid"))
                 .containsExactlyInAnyOrder("ConceptCreator.createSingleConcept", "ConceptEditor.editConcept");
         assertThat(methodsOf(ConceptCreator.class, method -> !isPrivate(method))).containsExactly("createSingleConcept");
+        // renamedIri is a stateless preview of the IRI a rename derives; it writes nothing.
         assertThat(methodsOf(ConceptEditor.class, method -> method.getModifiers().contains(JavaModifier.PUBLIC)))
-                .containsExactly("editConcept");
+                .containsExactlyInAnyOrder("editConcept", "renamedIri");
     }
 
     @Test

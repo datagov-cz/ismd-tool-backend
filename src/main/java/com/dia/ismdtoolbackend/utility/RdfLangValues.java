@@ -67,19 +67,31 @@ public final class RdfLangValues {
     }
 
     /**
-     * The values after an edit: {@code incoming} applied to {@code existing}. A language the edit does not
-     * name keeps its value; a blank incoming value deletes its language.
+     * {@code incoming} merged into {@code existing} by language: a blank value removes that language, a blank tag
+     * stands for {@code DEFAULT_LANG}, values are trimmed.
      */
-    public static Map<String, String> merged(Map<String, String> existing, Map<String, String> incoming) {
+    public static Map<String, String> mergeByLanguage(Map<String, String> existing, Map<String, String> incoming) {
         Map<String, String> merged = new HashMap<>(existing);
-        for (Map.Entry<String, String> entry : incoming.entrySet()) {
-            if (entry.getValue() == null || entry.getValue().trim().isEmpty()) {
-                merged.remove(entry.getKey());
-            } else {
-                merged.put(entry.getKey(), entry.getValue().trim());
-            }
+        if (incoming == null) {
+            return merged;
         }
+        incoming.forEach((tag, value) -> {
+            String lang = tag == null || tag.isBlank() ? DEFAULT_LANG : tag.trim();
+            if (value == null || value.isBlank()) {
+                merged.remove(lang);
+            } else {
+                merged.put(lang, value.trim());
+            }
+        });
         return merged;
+    }
+
+    /** The name an IRI is made from once {@code incoming} is merged in; empty when the edit names nothing. */
+    public static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            return "";
+        }
+        return preferredName(mergeByLanguage(existing, incoming));
     }
 
     /**

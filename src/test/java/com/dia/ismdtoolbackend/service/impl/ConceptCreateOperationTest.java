@@ -350,12 +350,23 @@ class ConceptCreateOperationTest {
         void aLostInsertRaceIsTheSameConflictAsTheCheck() {
             givenCreatableConcept();
             when(conceptMetadataRepository.save(any(ConceptMetadataEntity.class)))
-                    .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_concept_iri"));
+                    .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_concept_iri"));
 
             assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
                     .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
                     .hasMessage("Pojem se stejným názvem již v ontologii existuje: " + CONCEPT_IRI);
             verify(outboxRelayTrigger, never()).nudgeAfterCommit();
+        }
+
+        @Test
+        void anotherConstraintIsNotReportedAsADuplicate() {
+            givenCreatableConcept();
+            when(conceptMetadataRepository.save(any(ConceptMetadataEntity.class)))
+                    .thenThrow(new org.springframework.dao.DataIntegrityViolationException("not null"));
+
+            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
+                    .isInstanceOf(OntologyProcessingException.class)
+                    .hasMessage("Nepodařilo se uložit metadata pojmu.");
         }
     }
 
