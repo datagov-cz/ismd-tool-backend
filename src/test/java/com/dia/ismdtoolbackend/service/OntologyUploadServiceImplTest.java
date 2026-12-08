@@ -750,6 +750,39 @@ class OntologyUploadServiceImplTest {
         assertThat(stored[0]).as("nothing references it, so it is pruned").isFalse();
     }
 
+    /** A rejected concept a kept one references stays as inert RDF, and the response names who keeps it. */
+    @Test
+    void testUploadFromFile_rejectedConceptReferencedByAKeptOne_namesItsReferencers() throws Exception {
+        String userId = "user123";
+        when(multipartFile.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(String.format(
+                "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
+                        + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
+                        + " @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
+                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%2$s> a owl:Class ; rdfs:label \"Škola\"@cs ."
+                        + " <%3$s> a <%4$s>, skos:Concept, owl:Class ; rdfs:subClassOf <%2$s> .",
+                DECISION_ONTOLOGY, DECISION_C1, DECISION_C2, DECISION_POJEM).getBytes()));
+        when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
+        when(multipartFile.isEmpty()).thenReturn(false);
+        stubPersistenceForDecisionFlow(userId, true);
+        boolean[] stored = {false};
+        doAnswer(invocation -> {
+            OntModel model = invocation.getArgument(1);
+            stored[0] = model.listStatements(model.createResource(DECISION_C1), null,
+                    (org.apache.jena.rdf.model.RDFNode) null).hasNext();
+            return null;
+        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(OntModel.class));
+
+        OntologyUploadResultDto result =
+                ontologyUploadService.uploadFromFile(multipartFile, userId, NormalizeMode.NORMALIZE_ALL, null);
+
+        assertThat(result.rejectedConcepts()).singleElement().satisfies(rejected -> {
+            assertThat(rejected.iri()).isEqualTo(DECISION_C1);
+            assertThat(rejected.referencedBy()).containsExactly(DECISION_C2);
+        });
+        assertThat(stored[0]).as("referenced by a kept concept, so it stays").isTrue();
+    }
+
     @Test
     void testUploadFromFile_bothObjectAndDatatypeProperty_failsTheWholeUpload() throws Exception {
         String userId = "user123";
