@@ -5,6 +5,7 @@ import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.OntologyCreateModel;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import org.apache.jena.datatypes.xsd.XSDDatatype;
 import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Literal;
@@ -39,7 +40,7 @@ class OntologyModelFactoryTest {
         create.setDescriptionModel(description);
         Clock clock = Clock.fixed(Instant.parse("2026-10-28T08:00:00Z"), ZoneOffset.UTC);
 
-        Model model = OntologyModelFactory.create(VOCABULARY, create, clock);
+        Model model = OntologyModelFactory.create(OntologyInputValidator.requireValid(create, VOCABULARY), clock);
 
         Model expected = Ttl.parse("""
                 <%s> a owl:Ontology, skos:ConceptScheme, slovníky:slovník ;
@@ -55,7 +56,7 @@ class OntologyModelFactoryTest {
 
     @Test
     void creationMomentIsATypedDateTimeStampWithOffsetAndSeconds() {
-        OntModel model = OntologyModelFactory.create(VOCABULARY, named());
+        OntModel model = OntologyModelFactory.create(OntologyInputValidator.requireValid(named(), VOCABULARY));
 
         Resource moment = model.getResource(VOCABULARY)
                 .getPropertyResourceValue(model.createProperty(OfnIris.OKAMZIK_VYTVORENI));
@@ -70,7 +71,7 @@ class OntologyModelFactoryTest {
 
     @Test
     void graphHoldsOnlyTheOntologyAndItsCreationMoment() {
-        OntModel model = OntologyModelFactory.create(VOCABULARY, named());
+        OntModel model = OntologyModelFactory.create(OntologyInputValidator.requireValid(named(), VOCABULARY));
 
         assertThat(model.listSubjectsWithProperty(RDF.type, OWL2.Class).toList())
                 .as("no schema class declarations are written into a new ontology graph")

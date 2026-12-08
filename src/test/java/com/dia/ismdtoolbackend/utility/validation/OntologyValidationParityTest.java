@@ -6,7 +6,6 @@ import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.OntologyCreateModel;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
-import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import org.apache.jena.rdf.model.Model;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -22,8 +21,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The same invalid vocabulary input is refused by create ({@link OntologyModelFactory}) and edit
- * ({@link OntologyEditor}), through the real entries, before anything is built or changed. The upload's side is in
+ * The same invalid vocabulary input is refused by create ({@link OntologyInputValidator#requireValid}, whose
+ * {@link ValidVocabulary} is the only input {@code OntologyModelFactory} builds from) and edit ({@link OntologyEditor}),
+ * through the real entries, before anything is built or changed. The upload's side is in
  * {@code OntologyUploadValidationParityTest}.
  */
 class OntologyValidationParityTest {
@@ -46,7 +46,7 @@ class OntologyValidationParityTest {
         model.setNameModel(name);
         model.setDescriptionModel(description);
 
-        assertThatThrownBy(() -> OntologyModelFactory.create(IRI, model))
+        assertThatThrownBy(() -> OntologyInputValidator.requireValid(model, IRI))
                 .isInstanceOf(OntologyValidationException.class)
                 .hasMessageContaining(reason);
     }
@@ -72,7 +72,7 @@ class OntologyValidationParityTest {
         OntologyCreateModel model = new OntologyCreateModel();
         model.setNameModel(name("cs", "Doprava"));
 
-        assertThatThrownBy(() -> OntologyModelFactory.create(iri, model))
+        assertThatThrownBy(() -> OntologyInputValidator.requireValid(model, iri))
                 .isInstanceOf(OntologyValidationException.class);
     }
 

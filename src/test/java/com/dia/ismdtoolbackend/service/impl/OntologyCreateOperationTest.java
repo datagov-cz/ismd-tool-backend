@@ -9,6 +9,9 @@ import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import java.util.List;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import org.mockito.MockedStatic;
+import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckRequestDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckResponseDto;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
@@ -213,6 +216,22 @@ class OntologyCreateOperationTest {
                     .hasMessageContaining(GRAPH);
             verify(ontologyMetadataRepository, never()).save(any(OntologyMetadataEntity.class));
             verifyNoInteractions(outboxWriter);
+        }
+
+        /** The IRI is checked right after the validator: a taken one builds no RDF. */
+        @Test
+        void aTakenIri_isRefusedBeforeTheGraphIsBuilt() {
+            when(ontologyMetadataRepository.findByGraphName(anyString())).thenReturn(Optional.of(ontologyEntity()));
+
+            try (MockedStatic<OntologyModelFactory> factory = mockStatic(OntologyModelFactory.class)) {
+                assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                        .isInstanceOf(OntologyAlreadyExistsException.class);
+                assertThatThrownBy(() -> operation.createWithConcepts(
+                        com.dia.ismdtoolbackend.support.VocabularyCreationRequests.sample(), USER_ID))
+                        .isInstanceOf(OntologyAlreadyExistsException.class);
+                factory.verifyNoInteractions();
+            }
+            verify(conceptMetadataRepository, never()).findByConceptIri(anyString());
         }
 
         /** A concurrent create took the slug between the check and the insert. */
