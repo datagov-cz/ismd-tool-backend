@@ -2,6 +2,7 @@ package com.dia.ismdtoolbackend.service.impl;
 
 import com.dia.ismdtoolbackend.controller.dto.diagram.MaterializeResultDto;
 import com.dia.ismdtoolbackend.entity.DiagramPendingEditEntity;
+import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.enums.DiagramFailureCode;
 import com.dia.ismdtoolbackend.enums.DiagramOp;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Materialize (Převzít) orchestrator. Resolves the staged work-list up front, then applies each change
@@ -97,16 +99,20 @@ public class DiagramMaterializeService {
      * The staged work-list, ordered so every {@link DiagramOp#CONVERT_TO_HIERARCHY} applies last: it bumps
      * its target class's {@code updatedAt}, which would otherwise falsely stale that class's own edit.
      *
-     * <p>Classified in ONE query, then partitioned. Sorting on a comparator that classifies per comparison
-     * would re-read each row O(n log n) times, and a row racing away mid-sort would flip its own key and
-     * break the comparator's transitivity contract — which TimSort answers by throwing.
+     * <p>Classified from one read of the staged rows and one of their concepts' types, then partitioned.
+     * Sorting on a comparator that classifies per comparison would re-read each row O(n log n) times, and a
+     * row racing away mid-sort would flip its own key and break the comparator's transitivity contract —
+     * which TimSort answers by throwing.
      */
     private List<StagedChange> orderedWorkList(Long diagramId) {
+        List<DiagramPendingEditEntity> rows = pendingEditRepository.findByDiagramId(diagramId);
+        Map<String, ConceptType> types = changeApplier.typesOf(
+                rows.stream().map(DiagramPendingEditEntity::getConceptIri).toList());
         List<StagedChange> convertLast = new ArrayList<>();
         List<StagedChange> rest = new ArrayList<>();
-        for (DiagramPendingEditEntity row : pendingEditRepository.findByDiagramId(diagramId)) {
+        for (DiagramPendingEditEntity row : rows) {
             DiagramPendingEdit edit = row.getPendingEdit();
-            DiagramOp op = edit != null ? changeApplier.classify(edit) : null;
+            DiagramOp op = edit != null ? changeApplier.classify(edit, types.get(row.getConceptIri())) : null;
             StagedChange change = new StagedChange(row.getConceptIri(), op);
             (op == DiagramOp.CONVERT_TO_HIERARCHY ? convertLast : rest).add(change);
         }

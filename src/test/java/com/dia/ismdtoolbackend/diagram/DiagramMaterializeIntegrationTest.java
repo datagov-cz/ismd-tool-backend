@@ -640,6 +640,68 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
      * A failed change reports the op it was classified as, never null. The op comes from the up-front
      * work-list classification rather than a re-read, which could find the row already gone.
      */
+    /** An op-6 marker on a class is refused: run, it would delete the class and report success. */
+    @Test
+    void op6StagedOnAClass_isAValidationFailure_andTheClassSurvives() {
+        ConceptMetadataEntity klass = create(classModel("Guard Class"));
+        ConceptMetadataEntity target = create(classModel("Guard Target"));
+        ConceptMetadataEntity broader = create(classModel("Guard Broader"));
+        List<String> before = triplesOf(graph(), klass.getConceptIri());
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        DiagramPendingEdit.ConvertToHierarchy marker = new DiagramPendingEdit.ConvertToHierarchy();
+        marker.setAddBroaderOn(target.getConceptIri());
+        marker.setBroader(broader.getConceptIri());
+        overlay.setConvertToHierarchy(marker);
+        stageNode(klass.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).isEmpty();
+        assertThat(result.failed()).singleElement().satisfies(f -> {
+            assertThat(f.error()).isEqualTo(DiagramFailureCode.VALIDATION);
+            assertThat(f.message()).contains("convertToHierarchy");
+        });
+        assertThat(conceptRepo.findById(klass.getId())).as("the class is not deleted").isPresent();
+        assertThat(triplesOf(graph(), klass.getConceptIri())).isEqualTo(before);
+        assertThat(objectsOf(target.getConceptIri(), RDFS.subClassOf)).isEmpty();
+        assertThat(stagedEdit(klass.getConceptIri())).as("kept for the user to discard").isNotNull();
+    }
+
+    /** A field the type cannot hold fails instead of being dropped from an edit reported as applied. */
+    @Test
+    void aBroaderOverlayOnAVztah_isAValidationFailure_notASilentNoOp() {
+        ConceptMetadataEntity a = create(classModel("Guard A"));
+        ConceptMetadataEntity b = create(classModel("Guard B"));
+        ConceptMetadataEntity rel = create(relModel("guard vztah", a.getConceptIri(), b.getConceptIri()));
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setBroaderConcept(List.of(b.getConceptIri()));
+        stageNode(rel.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).isEmpty();
+        assertThat(result.failed()).singleElement()
+                .satisfies(f -> assertThat(f.error()).isEqualTo(DiagramFailureCode.VALIDATION));
+        assertThat(stagedEdit(rel.getConceptIri())).isNotNull();
+    }
+
+    @Test
+    void oneEndOfAVztah_reportsChangeRelationshipEnd() {
+        ConceptMetadataEntity a = create(classModel("End A"));
+        ConceptMetadataEntity b = create(classModel("End B"));
+        ConceptMetadataEntity c = create(classModel("End C"));
+        ConceptMetadataEntity rel = create(relModel("end vztah", a.getConceptIri(), b.getConceptIri()));
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setDomain(c.getConceptIri());
+        stageNode(rel.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).singleElement()
+                .satisfies(m -> assertThat(m.op()).isEqualTo(DiagramOp.CHANGE_RELATIONSHIP_END));
+        assertThat(objectsOf(rel.getConceptIri(), RDFS.domain)).containsExactly(c.getConceptIri());
+    }
+
     @Test
     void aFailedChange_reportsItsOp() {
         ConceptMetadataEntity a = create(classModel("Op A"));
@@ -661,6 +723,27 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
             assertThat(f.error()).isEqualTo(DiagramFailureCode.STALE_BASE);
             assertThat(f.op()).as("a failure must still name its op").isEqualTo(DiagramOp.CHANGE_HIERARCHY_TYPE);
         });
+    }
+
+    /** A failure is reported with the work-list's op, so the work-list must classify by type too. */
+    @Test
+    void aFailedChangeOnOneEndOfAVztah_reportsChangeRelationshipEnd() {
+        ConceptMetadataEntity a = create(classModel("Failed End A"));
+        ConceptMetadataEntity b = create(classModel("Failed End B"));
+        ConceptMetadataEntity rel = create(relModel("failed end vztah", a.getConceptIri(), a.getConceptIri()));
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setRange(b.getConceptIri());
+        stageNode(rel.getConceptIri(), overlay);
+        txTemplate.executeWithoutResult(tx -> {
+            DiagramPendingEdit staged = stagedEdit(rel.getConceptIri());
+            staged.setBaseUpdatedAt(LocalDateTime.of(2000, 1, 1, 0, 0));
+            restage(rel.getConceptIri(), staged);
+        });
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.failed()).singleElement()
+                .satisfies(f -> assertThat(f.op()).isEqualTo(DiagramOp.CHANGE_RELATIONSHIP_END));
     }
 
     // ADVERSARIAL REVIEW FINDING #3 — op-6 / stale-base collision, now FIXED (op-6 ordered last).

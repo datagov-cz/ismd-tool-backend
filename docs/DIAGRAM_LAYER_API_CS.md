@@ -505,6 +505,13 @@ IRI pojmu z jiného slovníku — v id uzlu, v `conceptIri` overlaye nebo v kter
   "message": "Pojem https://…/a3791---registr-vysokých-škol/pojem/elektronická-adresa nepatří do slovníku tohoto diagramu." }
 ```
 
+Pole overlaye, které typ pojmu nemůže nést, je také 400: převzetí by pole zahodilo a přesto hlásilo úspěch, u `convertToHierarchy` dokonce smazalo pojem, který není VZTAH. TŘÍDA nese `broaderConcept` a `exactMatch`, VLASTNOST `domain` a `exactMatch`, VZTAH `domain`, `range`, `exactMatch` a `convertToHierarchy`. Stejná kontrola proběhne znovu při převzetí (`VALIDATION`, overlay zůstává):
+
+```jsonc
+{ "success": false, "data": null,
+  "message": "Pojem https://…/pojem/má-adresu typu VZTAH nemůže v diagramu nést broaderConcept." }
+```
+
 Chybou 400 je i id hrany, kterým nelze naklíčovat řádek příslušnosti — viz *Hrany — explicitní příslušnost na plátně*:
 
 ```jsonc
@@ -574,7 +581,7 @@ Aplikuje každou nasazenou změnu. Jeden záznam na nasazenou **změnu** (změna
 
 **Každý záznam je klíčovaný přes `conceptIri`** — stejnou identitou, jakou používá `pendingEdits[]`, takže řádek výsledku přímo odpovídá nasazené úpravě, ze které vznikl. Žádné `nodeId` není: nasazená úprava nemusí mít uzel na plátně vůbec.
 
-`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CONVERT_TO_HIERARCHY`. (Nastavení domény vlastnosti bez domény i přesměrování existující se obojí hlásí jako `CHANGE_PROPERTY_PARENT` — z overlaye je nelze rozlišit.)
+`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CHANGE_RELATIONSHIP_END` · `CONVERT_TO_HIERARCHY`. `CHANGE_RELATIONSHIP_END` je přesměrování jednoho konce (`domain` nebo `range`) VZTAHu; `CHANGE_PROPERTY_PARENT` je `domain` VLASTNOSTI. (Nastavení domény vlastnosti bez domény i přesměrování existující se obojí hlásí jako `CHANGE_PROPERTY_PARENT` — z overlaye je nelze rozlišit.)
 
 **Otočení (op 2) se materializuje jako dvě nezávislé editace.** Obrácení hierarchie (B⊐A → A⊐B) se nasazuje jako overlay `broaderConcept` na *obou* pojmech; každý se materializuje samostatně jako `CHANGE_HIERARCHY_TYPE`. Neexistuje atomická dvouuzlová jednotka otočení — ani jedna polovina sama o sobě RDF nepoškodí a napůl aplikované otočení se hlásí po pojmech v `failed`, aby ho uživatel spustil znovu. Jedinou skutečně hlídanou dvouvolánovou jednotkou je `CONVERT_TO_HIERARCHY` (op 6).
 
@@ -582,7 +589,7 @@ Aplikuje každou nasazenou změnu. Jeden záznam na nasazenou **změnu** (změna
 
 `error` je uzavřený výčet (`DiagramFailureCode`), takže generovaný klient dostane union typ místo holého `String`; `status` se z něj odvozuje, takže si ty dva nemohou odporovat. Hodnoty na drátě zůstávají beze změny:
 
-- `error: "VALIDATION"` (HTTP 400) — editace pojmu neprošla validací; overlay zůstává, opravit a zkusit znovu.
+- `error: "VALIDATION"` (HTTP 400) — editace pojmu neprošla validací, nebo overlay nese pole, které typ pojmu nemůže nést; overlay zůstává, opravit a zkusit znovu.
 - `error: "STALE_BASE"` (HTTP 409) — podkladový pojem byl od nasazení overlaye editován (běžným `/api/concept`). Overlay zůstává. **Viz pravidlo nápravy níže.**
 - `error: "CASCADE_CONFLICT"` — op 6 (vztah→hierarchie) zablokována, protože domain/range jiného pojmu ukazuje na daný VZTAH (jeho smazání by kaskádovalo); zobrazit a nechat uživatele vyřešit.
 - `error: "FOREIGN_CONCEPT"` (HTTP 400) — IRI pojmu ve změně patří do jiného slovníku než vlastního (buď samotný pojem, nebo `addBroaderOn` / `broader` v op 6). Diagram smí zapisovat jen pojmy vlastního slovníku; legitimní klient tohle nikdy nevyprodukuje.
