@@ -35,6 +35,7 @@ import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
+import com.dia.ismdtoolbackend.utility.validation.ValidVocabulary;
 import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,10 +67,11 @@ class OntologyCreateOperation {
 
     OntologySummaryDto createOntology(OntologyCreateModel ontologyCreateModel, String userId) {
         String ontologyIRI = generateOntologyIri(ontologyCreateModel);
-        Model graphModel = OntologyModelFactory.create(ontologyIRI, ontologyCreateModel);
+        ValidVocabulary vocabulary = OntologyInputValidator.requireValid(ontologyCreateModel, ontologyIRI);
+        vocabularyLock.claimUntilCompletion(ontologyIRI);
+        requireFree(ontologyIRI);
+        Model graphModel = OntologyModelFactory.create(vocabulary);
         try {
-            vocabularyLock.claimUntilCompletion(ontologyIRI);
-            requireFree(ontologyIRI);
             ofnWriteGate.requireWritableVocabulary(graphModel, ontologyIRI);
             OntologyMetadataEntity metadataEntity;
             try {
@@ -132,20 +134,21 @@ class OntologyCreateOperation {
                                                             NkdLookup nkd) {
         if (userId == null || userId.isBlank()) throw new OntologyValidationException("ID uživatele je povinné.");
         String graph = generateOntologyIri(request.ontology());
-        // Build the whole graph with the existing creators before the first write.
-        Model graphModel = OntologyModelFactory.create(graph, request.ontology());
-        try {
-            vocabularyLock.claimUntilCompletion(graph);
-            requireFree(graph);
+        ValidVocabulary vocabularyInput = OntologyInputValidator.requireValid(request.ontology(), graph);
+        vocabularyLock.claimUntilCompletion(graph);
+        requireFree(graph);
 
-            var prepared = VocabularyConceptBuilder.prepare(request, graph);
-            prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
-                    ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
-            for (String iri : prepared.conceptIris().values()) {
-                if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
-                    throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);
-                }
+        var prepared = VocabularyConceptBuilder.prepare(request, graph);
+        prepared.concepts().forEach(concept -> StoredLengthRule.requireConceptFits(concept.getIdentifier(),
+                ConceptMetadataFactory.nameForMetadata(concept.getNameModel())));
+        for (String iri : prepared.conceptIris().values()) {
+            if (conceptMetadataRepository.findByConceptIri(iri).isPresent()) {
+                throw new ConceptValidationException("Pojem s tímto IRI již existuje: " + iri);
             }
+        }
+        // Build the whole graph with the existing creators before the first write.
+        Model graphModel = OntologyModelFactory.create(vocabularyInput);
+        try {
             ConceptCreator creator = new ConceptCreator();
             for (ConceptCreateModel concept : prepared.concepts()) {
                 Resource resource = creator.createSingleConcept(concept);
@@ -215,9 +218,8 @@ class OntologyCreateOperation {
     }
 
     OntologyIriCheckResponseDto checkIri(OntologyIriCheckRequestDto request) {
-        OntologyInputValidator.requireValidName(request.nameModel());
         String iri = generateOntologyIri(request.nameModel(), request.namespace());
-        boolean valid = OntologyInputValidator.iriProblems(iri).isEmpty();
+        boolean valid = OntologyInputValidator.checkIri(request.nameModel(), iri);
         boolean available = valid && findLocalCollision(iri).isEmpty();
         return new OntologyIriCheckResponseDto(iri, valid, available);
     }

@@ -26,9 +26,9 @@ import java.util.regex.Pattern;
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
 /**
- * The single validation rule set for a vocabulary. {@code OntologyModelFactory} and {@code OntologyEditor} call
- * {@code requireValid}, so no create or edit can skip it; the upload calls {@link #validateUploaded}. Every problem
- * is reported in one 400.
+ * The single validation rule set for a vocabulary. A create builds only from the {@link ValidVocabulary} that
+ * {@code requireValid} returns and {@code OntologyEditor} calls {@code requireValid} itself, so no create or edit can
+ * skip it; the upload calls {@link #validateUploaded}. Every problem is reported in one 400.
  */
 public final class OntologyInputValidator {
 
@@ -45,8 +45,11 @@ public final class OntologyInputValidator {
     private OntologyInputValidator() {
     }
 
-    /** @throws OntologyValidationException when the create payload or the IRI made from it breaks a rule */
-    public static void requireValid(OntologyCreateModel createModel, String iri) {
+    /**
+     * @return the payload and its IRI, which the factory builds from
+     * @throws OntologyValidationException when the create payload or the IRI made from it breaks a rule
+     */
+    public static ValidVocabulary requireValid(OntologyCreateModel createModel, String iri) {
         if (createModel == null) {
             throw new OntologyInputException("Data pro vytvoření slovníku jsou prázdná");
         }
@@ -59,6 +62,7 @@ public final class OntologyInputValidator {
         problems.addAll(tagProblems(description));
         checkDescription(description, problems);
         reject(problems);
+        return new ValidVocabulary(iri, createModel);
     }
 
     /**
@@ -90,9 +94,15 @@ public final class OntologyInputValidator {
         reject(problems);
     }
 
-    /** @throws OntologyValidationException when a name sent to the IRI check breaks a rule */
-    public static void requireValidName(NameModel nameModel) {
+    /**
+     * The IRI check, by the create's rules: the name first, then the IRI made from it.
+     *
+     * @return whether {@code iri} can name a vocabulary
+     * @throws OntologyValidationException when the name breaks a rule
+     */
+    public static boolean checkIri(NameModel nameModel, String iri) {
         reject(nameProblems(nameModel));
+        return iriProblems(iri).isEmpty();
     }
 
     /**
@@ -121,8 +131,8 @@ public final class OntologyInputValidator {
         reject(problems);
     }
 
-    /** Why {@code iri} cannot name a vocabulary; empty when it can. Also answers the IRI check. */
-    public static List<String> iriProblems(String iri) {
+    /** Why {@code iri} cannot name a vocabulary; empty when it can. */
+    static List<String> iriProblems(String iri) {
         if (iri == null || !UtilityMethods.isValidIRI(iri) || !SparqlIriValidator.isSafeHttpIri(iri)) {
             return List.of("Neplatné IRI slovníku: " + iri + ".");
         }
