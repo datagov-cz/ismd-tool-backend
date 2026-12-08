@@ -59,8 +59,9 @@ public record DiagramDto(
     }
 
     /**
-     * A canvas node: layout from PG, {@code data} joined from live RDF ⊕ overlay. {@code collapsed}
-     * completes the layout round-trip so a collapsed group survives a reload. Versioning belongs to the
+     * A canvas node: layout from PG, {@code data} joined from live RDF ⊕ overlay. {@code collapsed} and
+     * {@code hiddenProperties} complete the layout round-trip, so a collapsed group and the property rows
+     * removed from a class survive a reload. Versioning belongs to the
      * enclosing {@link DiagramDto}, never to a node.
      */
     @Schema(name = "DiagramNode")
@@ -71,6 +72,8 @@ public record DiagramDto(
             PositionDto position,
             String parentId,
             boolean collapsed,
+            /* The VLASTNOST IRIs removed from this class cell; empty rather than null. */
+            List<String> hiddenProperties,
             NodeData data
     ) {
     }
@@ -130,7 +133,7 @@ public record DiagramDto(
     ) {
 
         /**
-         * Builds a row from the one shared backing verdict. A stale row keeps its curated place inside the
+         * Builds a row from the one shared backing verdict. A stale row keeps its last-rendered place in the
          * class and carries no live content — no label, no resolved range — so the FE renders the absence
          * rather than the row disappearing.
          */

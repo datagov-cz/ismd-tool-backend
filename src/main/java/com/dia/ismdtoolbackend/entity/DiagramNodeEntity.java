@@ -55,9 +55,13 @@ public class DiagramNodeEntity {
     @Column(name = "parent_node_id")
     private Long parentNodeId;
 
-    /** Serialized IRI list of the VLASTNOST rows this class cell renders. */
+    /** Serialized IRI list of the VLASTNOST rows this class cell last rendered; keeps deleted ones visible. */
     @Column(name = "visible_properties_json", columnDefinition = "text")
     private String visiblePropertiesJson;
+
+    /** Serialized IRI list of the VLASTNOSTi the user removed from this class cell; null when none. */
+    @Column(name = "hidden_properties_json", columnDefinition = "text")
+    private String hiddenPropertiesJson;
 
     /**
      * The node references a concept outside the diagram's ontology graph, placed for context and rendered
@@ -93,8 +97,8 @@ public class DiagramNodeEntity {
     private List<String> parsedVisibleProperties;
 
     /**
-     * The property IRIs this class cell renders, empty on absent or malformed JSON. Empty is a meaningful
-     * value — an uncurated class shows no rows — so this never falls back to "all".
+     * The property IRIs this class cell last rendered, empty on absent or malformed JSON. Live rows come from
+     * each property's domain; this list only keeps a deleted property visible as a stale row.
      */
     public List<String> getVisibleProperties() {
         if (visiblePropertiesJson == null || visiblePropertiesJson.isBlank()) {
@@ -103,30 +107,53 @@ public class DiagramNodeEntity {
         if (parsedVisibleProperties != null && visiblePropertiesJson.equals(parsedFrom)) {
             return parsedVisibleProperties;
         }
-        try {
-            List<String> parsed = List.copyOf(DiagramJson.MAPPER.readValue(visiblePropertiesJson, IRI_LIST));
-            parsedVisibleProperties = parsed;
-            parsedFrom = visiblePropertiesJson;
-            return parsed;
-        } catch (JacksonException e) {
-            log.error("Failed to deserialize visible-properties JSON for diagram node id={}", id, e);
-            return List.of();
-        }
+        List<String> parsed = parseIris(visiblePropertiesJson, "visible");
+        parsedVisibleProperties = parsed;
+        parsedFrom = visiblePropertiesJson;
+        return parsed;
     }
 
     /** Stores the rendered property IRIs; null or empty clears the column. */
     public void setVisibleProperties(List<String> properties) {
         parsedVisibleProperties = null;
         parsedFrom = null;
-        if (properties == null || properties.isEmpty()) {
-            this.visiblePropertiesJson = null;
-            return;
+        this.visiblePropertiesJson = serializeIris(properties, "visible");
+    }
+
+    /**
+     * The property IRIs removed from this class cell, empty on absent or malformed JSON. Such a property
+     * renders no row here while its domain stays this class.
+     */
+    public List<String> getHiddenProperties() {
+        if (hiddenPropertiesJson == null || hiddenPropertiesJson.isBlank()) {
+            return List.of();
+        }
+        return parseIris(hiddenPropertiesJson, "hidden");
+    }
+
+    /** Stores the removed property IRIs; null or empty clears the column. */
+    public void setHiddenProperties(List<String> properties) {
+        this.hiddenPropertiesJson = serializeIris(properties, "hidden");
+    }
+
+    private List<String> parseIris(String json, String which) {
+        try {
+            return List.copyOf(DiagramJson.MAPPER.readValue(json, IRI_LIST));
+        } catch (JacksonException e) {
+            log.error("Failed to deserialize {}-properties JSON for diagram node id={}", which, id, e);
+            return List.of();
+        }
+    }
+
+    private String serializeIris(List<String> iris, String which) {
+        if (iris == null || iris.isEmpty()) {
+            return null;
         }
         try {
-            this.visiblePropertiesJson = DiagramJson.MAPPER.writeValueAsString(properties);
+            return DiagramJson.MAPPER.writeValueAsString(iris);
         } catch (JacksonException e) {
             throw new IllegalArgumentException(
-                    "Failed to serialize visible properties for diagram node id=" + id, e);
+                    "Failed to serialize " + which + " properties for diagram node id=" + id, e);
         }
     }
 }

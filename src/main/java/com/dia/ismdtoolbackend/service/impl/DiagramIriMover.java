@@ -114,13 +114,18 @@ class DiagramIriMover {
     private static boolean moveNode(DiagramNodeEntity node, Map<String, String> moved) {
         String iri = iri(node.getConceptIri(), moved);
         List<String> properties = iris(node.getVisibleProperties(), moved);
+        List<String> hidden = iris(node.getHiddenProperties(), moved);
         boolean iriChanges = !iri.equals(node.getConceptIri());
         boolean propertiesChange = !properties.equals(node.getVisibleProperties());
+        boolean hiddenChange = !hidden.equals(node.getHiddenProperties());
         node.setConceptIri(iri);
         if (propertiesChange) {
             node.setVisibleProperties(properties);
         }
-        return iriChanges || propertiesChange;
+        if (hiddenChange) {
+            node.setHiddenProperties(hidden);
+        }
+        return iriChanges || propertiesChange || hiddenChange;
     }
 
     private static boolean moveEdge(DiagramEdgeEntity edge, Map<String, String> moved) {

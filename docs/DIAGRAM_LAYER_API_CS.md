@@ -116,6 +116,7 @@ Backend už spojil řádky rozvržení s živým obsahem pojmů a aplikoval over
       "position": { "x": 240, "y": 80 },
       "parentId": null,
       "collapsed": false,           // jde tam a zpět: co pošlete v PUT …/layout, dostanete sem zpátky
+      "hiddenProperties": [],       // také tam a zpět: IRI VLASTNOSTí odebraných z této třídy
       "data": {
         "conceptType": "TRIDA",
         "iri": "https://…/pojem/zamestnanec",
@@ -276,11 +277,11 @@ Otázka zní jako jedno vyhledání, ale jsou to tři, protože členství se ev
 |---|---|---|
 | `NODE` | buňka třídy | řádku `diagram_nodes` |
 | `EDGE` | čára vztahu | řádku `diagram_edges` klíčovaném vlastním IRI vztahu |
-| `PROPERTY_ROW` | řádek **uvnitř** buňky své třídy | `visible_properties_json` daného uzlu |
+| `PROPERTY_ROW` | řádek **uvnitř** buňky své třídy | uzel třídy její domény (nasazená ⊕ RDF) bez `hidden_properties_json` daného uzlu |
 
 U `PROPERTY_ROW` pojmenovává `hostClass` třídu, v jejíž buňce se řádek vykresluje — bez toho se uživatel dozví „je na tomto diagramu", ale nemá jak ho najít. U ostatních tvarů chybí.
 
-Vlastnost je hlášena jen tehdy, když ji její hostitelská třída skutečně **uvádí**. Nekurátorovaná třída nezobrazuje žádné řádky, takže pouhá existence uzlu nestačí.
+Vlastnost je hlášena tam, kde ji plátno kreslí: v umístěném uzlu třídy její domény — doména nasazená na daném diagramu, pokud ji volající smí vidět, jinak `rdfs:domain` — který ji neskryl. Pouhé uvedení v seznamu uzlu nestačí.
 
 ### Struktura je per diagram, `pending` říká proč
 
@@ -304,7 +305,8 @@ Jedno volání nese vše: rozvržení **i** strukturální overlays. Odstraňte 
 |---|---|---|
 | `version` | **400** — vždy povinné | — |
 | `nodes` | **400** — vždy povinné | plátno vyprázdněno (nasazené úpravy nedotčeny — jsou v jiné tabulce) |
-| `nodes[].visibleProperties` | vykreslené řádky dané třídy **zůstávají** | daná třída nevykreslí **žádné** řádky vlastností |
+| `nodes[].visibleProperties` | uložený seznam dané třídy **zůstává** | uložený seznam se vyprázdní (živé řádky se vykreslují dál) |
+| `nodes[].hiddenProperties` | skryté řádky dané třídy **zůstávají** | všechny řádky skryté v dané třídě se znovu zobrazí |
 | `edges` | **členství hran nedotčeno** | všechny hrany odebrány z plátna |
 | `edges[].segments` | uložené vedení dané hrany **zachováno** | vedení vyčištěno na výchozí |
 | **`overlays`** | **nasazené úpravy nedotčeny** | **nasazené úpravy nedotčeny** |
@@ -387,11 +389,11 @@ Pojem chybějící v `overlays` si ponechá, co je na něm nasazeno. **Jediný**
 
 VZTAH vlastněný vaším slovníkem tedy smí mířit **na** cizí třídu (`range`), ale nikdy nesmí viset **na** ní (`domain`). Obojí se kontroluje při uložení i znovu při materializaci.
 
-### `nodes[].visibleProperties` — řádky, které třída vykresluje
+### `nodes[].visibleProperties` — řádky, které třída naposledy vykreslila
 
 > ⚠️ **Přejmenováno.** Na straně zápisu se tento klíč jmenoval `properties`. Nyní je to **`visibleProperties`** — podle sloupce, který zapisuje, a bez kolize s `data.properties` na straně čtení, což je jiný tvar (celé objekty `PropertyRow`, ne IRI). Ve stejném vydání se změnila i jeho sémantika — viz tabulku níže.
 
-**Ploché pole IRI vlastností.** Vlastnost se vykreslí jako řádek uvnitř třídy jen tehdy, dokud ji ta třída uvádí. Členství je **kurátorované, ne odvozené**: třída s `"visibleProperties": []` nezobrazí žádné řádky, i když její VLASTNOSTi v RDF existují, a backend se nikdy nevrací k „zobraz všechny".
+**Ploché pole IRI vlastností.** Řádky vlastností jsou **odvozené, ne kurátorované**: při čtení se každá VLASTNOST tohoto slovníku, jejíž doména (nasazený overlay, jinak `rdfs:domain`) je třída na plátně, vykreslí jako řádek uvnitř té třídy — včetně vlastnosti vytvořené ve formuláři pojmu až po uložení diagramu. Seznam o vykreslených řádcích nerozhoduje. Jeho jediným úkolem je udržet viditelnou **smazanou** vlastnost: IRI ze seznamu, jehož pojem zmizel, se v té třídě vykreslí jako řádek `stale`, takže ztráta je vidět a není tichá.
 
 **Klíč je trojstavový, stejně jako `overlays` a `segments` u hran — NEJDE o prostou úplnou náhradu:**
 
@@ -401,11 +403,17 @@ VZTAH vlastněný vaším slovníkem tedy smí mířit **na** cizí třídu (`ra
 | `[]` | třída nevykreslí **žádné** řádky |
 | `["iri-a", "iri-b"]` | právě tyto řádky, nahradí uložené |
 
-Vynechat klíč a poslat `[]` jsou **dvě různé věci**. Klient, který viditelnost vlastností neřídí, může klíč u všech uzlů vynechávat a kurátorované řádky tím nikdy nenaruší; smaže je jen explicitní `[]`. (Toto se změnilo — dříve vynechání klíče řádky smazalo, takže uložení sestavené z částečného tvaru uzlu je tiše vyprázdnilo.)
+Vynechat klíč a poslat `[]` jsou **dvě různé věci**. Klient, který seznam neřídí, může klíč u všech uzlů vynechávat a uložený stav tím nikdy nenaruší; smaže ho jen explicitní `[]`. (Toto se změnilo — dříve vynechání klíče řádky smazalo, takže uložení sestavené z částečného tvaru uzlu je tiše vyprázdnilo.)
 
 Tvar pro čtení a zápis se liší — proto už nesdílejí název: čtení vrací bohaté objekty `PropertyRow` pod `data.properties`, zápis bere holá IRI pod `visibleProperties`, takže uložení mapuje `node.data.properties.map(p => p.iri)`.
 
-**Přidání** řádku = zahrnout jeho IRI; **odebrání** = vynechat ho a zbytek poslat znovu. **Přesun vlastnosti k jiné třídě vyžaduje obojí**: uvést ji u nové hostitelské třídy *a* nasadit `{"domain": "<nová třída>"}` na její overlay. Samotný overlay nevykreslí nic — umístění a struktura jsou oddělené pokyny.
+Vynechání živé vlastnosti z tohoto seznamu na plátně nic nezmění — skrytí je `hiddenProperties`, níže. **Přesun vlastnosti k jiné třídě** je nasazení `{"domain": "<nová třída>"}` na její overlay; řádek při dalším čtení následuje nasazenou doménu. Posílejte řádky, které vykreslujete, aby po později smazané vlastnosti zůstal řádek `stale`.
+
+### `nodes[].hiddenProperties` — řádky odebrané z třídy
+
+**Ploché pole IRI vlastností, které uživatel z buňky této třídy odebral.** Vlastnost zde uvedená se v této třídě nevykreslí, ať živá, nebo `stale`. Jde jen o rozvržení: nic se nenasazuje a RDF zůstává beze změny. Skrytí platí **pro třídu** — jakmile je doména vlastnosti nasazena na jinou třídu, řádek se vykreslí tam. Na později vytvořené vlastnosti nemá vliv; objeví se jako obvykle.
+
+Trojstavové jako `visibleProperties`: vynechání nebo `null` uložený stav zachová, `[]` znovu zobrazí všechny skryté řádky, seznam ho nahradí. Klient, který skrývání neřídí, klíč vynechává.
 
 ### Hrany — explicitní členství na plátně
 

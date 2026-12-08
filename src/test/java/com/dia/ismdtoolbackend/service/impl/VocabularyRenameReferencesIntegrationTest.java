@@ -299,6 +299,23 @@ class VocabularyRenameReferencesIntegrationTest extends OutboxFlowTestBase {
         return edges.saveAndFlush(edge).getId();
     }
 
+    /** A node outside the namespace is found and rewritten through its hidden list alone. */
+    @Test
+    void hiddenPropertiesFollow_evenWhenNothingElseOnTheNodeMatches() {
+        String kolo = classIri("Kolo");
+        String foreign = "https://example.org/doprava-2/pojem/auto";
+        OntologyMetadataEntity other = data.createOntology("doprava-2", "https://example.org/doprava-2");
+        Long hiding = node(data.createDiagram(other, "Cizí"), foreign);
+        DiagramNodeEntity hidingNode = nodes.findById(hiding).orElseThrow();
+        hidingNode.setHiddenProperties(List.of(kolo));
+        nodes.saveAndFlush(hidingNode);
+
+        rename();
+
+        assertThat(nodes.findById(hiding).orElseThrow().getHiddenProperties())
+                .containsExactly(NEW_GRAPH + "/pojem/kolo");
+    }
+
     @Test
     void nodesAndEdgesFollow_onOtherVocabulariesDiagramsToo() {
         String auto = classIri("Auto");

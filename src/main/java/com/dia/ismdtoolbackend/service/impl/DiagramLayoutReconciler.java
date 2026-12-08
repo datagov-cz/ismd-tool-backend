@@ -273,11 +273,15 @@ public class DiagramLayoutReconciler {
         // Null is a no-op, so a client that does not manage property visibility keeps what is stored;
         // an explicit [] clears the rows.
         if (in.visibleProperties() != null) {
-            node.setVisibleProperties(in.visibleProperties().stream()
-                    .map(mapper::conceptIriFromNodeId)
-                    .distinct()
-                    .toList());
+            node.setVisibleProperties(iris(in.visibleProperties()));
         }
+        if (in.hiddenProperties() != null) {
+            node.setHiddenProperties(iris(in.hiddenProperties()));
+        }
+    }
+
+    private List<String> iris(List<String> wireIds) {
+        return wireIds.stream().map(mapper::conceptIriFromNodeId).distinct().toList();
     }
 
     private void resolveParents(DiagramLayoutDto layout, Map<String, DiagramNodeEntity> incoming) {
