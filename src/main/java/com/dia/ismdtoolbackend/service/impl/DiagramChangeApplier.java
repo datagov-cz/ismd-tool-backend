@@ -347,13 +347,12 @@ public class DiagramChangeApplier {
      * express it.
      *
      * <p>An unresolvable IRI carrying our own graph's scheme is a different thing entirely: it was ours and
-     * the concept has since been deleted. Nothing downstream would catch it — {@code ConceptInputValidator}
-     * has no {@code domain}/{@code range} rule, and {@code validateConceptInGraph} asserts only the subject
-     * — so the edit would write a dangling {@code rdfs:domain} and the canvas would draw the property on a
-     * class that no longer exists. Staled instead, which tells the user to re-point and restage.
+     * the concept has since been deleted. The concept edit would refuse it too ({@code ConceptInputValidator
+     * .requireKnownReferences}, as {@code VALIDATION}); staled here first, which tells the user the canvas is
+     * out of date and to re-point and restage.
      *
      * <p>Applied to {@code domain} only — a {@code range} or hierarchy target is referenced rather than
-     * written, so a foreign one is legitimate.
+     * written, so a foreign one is legitimate; an own deleted one is left to the concept edit.
      */
     private void requireResolvedIriIsOwnGraph(String diagramGraphName, String conceptIri) {
         if (conceptIri == null) {

@@ -32,6 +32,7 @@ import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.SKOS;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +125,8 @@ class ConceptEditOperation {
 
         Model model = fetchAndValidateGraph(graphName);
         validateConceptInGraph(metadata.getConceptIri(), graphName, model);
+        // Read before the editor applies its delta to the model.
+        Set<String> alreadyReferenced = ConceptInputValidator.referencedBy(model.getResource(metadata.getConceptIri()));
 
         // Aggregate key = the PRE-EDIT IRI (metadata.getConceptIri() before the reconcile mutates it),
         // NOT the new IRI. A createConcept keys on the concept's IRI; this concept's pre-edit IRI equals
@@ -138,6 +141,8 @@ class ConceptEditOperation {
         ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model,
                 graphName, !severWorkingCopyOnRename);
         ConceptNamespaceRule.requireInVocabulary(editResult.newConceptIRI, graphName);
+        ConceptInputValidator.requireKnownReferences(List.of(ConceptInputView.of(conceptEditModel)), alreadyReferenced,
+                graphName, VocabularyConceptLookup.of(conceptMetadataRepository, graphName));
         Optional<String> czechName = czechName(model, editResult.newConceptIRI);
         StoredLengthRule.requireConceptFits(editResult.newConceptIRI,
                 czechName.orElseGet(() -> ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel())));

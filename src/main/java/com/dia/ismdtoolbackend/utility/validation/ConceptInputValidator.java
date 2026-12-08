@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.models.concept.ConceptCreateModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptValidationUtil;
 import com.dia.ismdtoolbackend.models.concept.DigitalObjectModel;
+import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.eli.EsbirkaEliParser;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import com.dia.ismdtoolbackend.utility.RdfLangValues;
@@ -119,6 +120,74 @@ public final class ConceptInputValidator {
                         + " má v požadavku více datových sad: " + other + ", " + dataset);
             }
         }
+    }
+
+    public static final String REASON_UNKNOWN_CONCEPT = "pojem v tomto slovníku neexistuje";
+
+    /** Which of the given IRIs name a concept of the vocabulary; asked once per check. */
+    @FunctionalInterface
+    public interface VocabularyConcepts {
+        Set<String> existing(Collection<String> conceptIris);
+    }
+
+    /**
+     * A reference the input adds into its vocabulary's own namespace must name a concept of that vocabulary: a
+     * deleted or never-created one would be stored as a dangling triple. References into another vocabulary, NKD
+     * or an external namespace are not checked, nor are those the stored concept already holds — an upload may
+     * keep the RDF of a concept it rejected, and a full-snapshot edit resends what it found.
+     *
+     * @param inputs            the request's concepts, checked together so they may refer to each other
+     * @param alreadyReferenced the IRIs the stored concept already points at; empty for a create
+     * @throws ConceptValidationException naming every unknown reference
+     */
+    public static void requireKnownReferences(Collection<ConceptInputView> inputs, Set<String> alreadyReferenced,
+                                              String vocabularyIri, VocabularyConcepts concepts) {
+        reject("Neplatné odkazy na pojmy", unknownReferences(inputs, alreadyReferenced, vocabularyIri, concepts));
+    }
+
+    static List<InvalidInput> unknownReferences(Collection<ConceptInputView> inputs, Set<String> alreadyReferenced,
+                                                String vocabularyIri, VocabularyConcepts concepts) {
+        List<Map.Entry<String, String>> candidates = new ArrayList<>();
+        for (ConceptInputView input : inputs) {
+            if (input == null) {
+                continue;
+            }
+            if (input.references() != null) {
+                input.references().forEach((field, values) -> addOwn(candidates, field, values, vocabularyIri));
+            }
+            addOwn(candidates, "exactMatch", input.exactMatch(), vocabularyIri);
+        }
+        candidates.removeIf(candidate -> alreadyReferenced.contains(candidate.getValue()));
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        Set<String> existing = concepts.existing(candidates.stream().map(Map.Entry::getValue).distinct().toList());
+        return candidates.stream()
+                .filter(candidate -> !existing.contains(candidate.getValue()))
+                .distinct()
+                .map(candidate -> new InvalidInput(candidate.getKey(), candidate.getValue(), REASON_UNKNOWN_CONCEPT))
+                .toList();
+    }
+
+    private static void addOwn(List<Map.Entry<String, String>> candidates, String field, List<String> values,
+                               String vocabularyIri) {
+        if (values == null) return;
+        for (String value : values) {
+            if (value != null && OfnIris.isOwnedBy(value.trim(), vocabularyIri)) {
+                candidates.add(Map.entry(field, value.trim()));
+            }
+        }
+    }
+
+    /** The IRIs a stored concept points at, by any predicate: what an edit does not add. */
+    public static Set<String> referencedBy(Resource storedConcept) {
+        Set<String> iris = new java.util.HashSet<>();
+        storedConcept.listProperties().forEachRemaining(statement -> {
+            if (statement.getObject().isURIResource()) {
+                iris.add(statement.getObject().asResource().getURI());
+            }
+        });
+        return iris;
     }
 
     /** The problems of a list as one line, for an exception message. */

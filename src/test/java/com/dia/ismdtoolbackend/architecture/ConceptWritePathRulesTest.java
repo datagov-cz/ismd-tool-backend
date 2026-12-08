@@ -78,6 +78,18 @@ class ConceptWritePathRulesTest {
                 .containsExactlyInAnyOrder("editConcept", "renamedIri");
     }
 
+    /**
+     * A reference into the vocabulary's own namespace must name one of its concepts. Checked by the operations,
+     * which hold the repository: the edit (form, diagram, sync) and both creates through one helper. The AI create
+     * names its own concepts by ref and refuses an own-namespace IRI while preparing the request.
+     */
+    @Test
+    void ownReferencesAreCheckedByTheEditAndTheCreates() {
+        assertThat(callersOf(ConceptInputValidator.class, "requireKnownReferences")).containsExactlyInAnyOrder(
+                "ConceptEditOperation.editConcept",
+                "ConceptCreateOperation.requireKnownReferences");   // from createConcept and createConcepts
+    }
+
     @Test
     void theUploadValidatesAndChecksConformance() {
         assertThat(callersOf(ConceptInputValidator.class, "validate")).containsExactly("UploadConceptGate.findInvalid");
@@ -134,7 +146,7 @@ class ConceptWritePathRulesTest {
     @Test
     void rdfIsQueuedOnlyByTheseOperations() {
         assertThat(callersOf(OutboxWriter.class, "enqueueUpsert")).containsExactlyInAnyOrder(
-                "ConceptCreateOperation.createConcept",     // through ConceptCreator
+                "ConceptCreateOperation.createOne",         // through ConceptCreator
                 "ConceptEditOperation.editConcept",         // through ConceptEditor
                 "NkdSnapshotEndpointServiceImpl.flush",     // NKD link delta, no concept input
                 "NkdSnapshotOwnerWarmer.warmOwner");        // NKD link delta, no concept input

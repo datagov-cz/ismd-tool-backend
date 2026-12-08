@@ -106,11 +106,32 @@ class ConceptCreateOperation {
     List<ConceptMetadataModel> createConcepts(List<? extends ConceptCreateModel> createModels, String userId,
                                               NkdLookup nkd) {
         ConceptInputValidator.requireOneDatasetPerCodeList(createModels);
-        return createModels.stream().map(createModel -> createConcept(createModel, userId, nkd)).toList();
+        List<ConceptMetadataModel> created = createModels.stream()
+                .map(createModel -> createOne(createModel, userId, nkd)).toList();
+        requireKnownReferences(createModels);
+        return created;
     }
 
     /** The create, reading NKD only through {@code nkd}. */
     ConceptMetadataModel createConcept(ConceptCreateModel createModel, String userId, NkdLookup nkd) {
+        ConceptMetadataModel created = createOne(createModel, userId, nkd);
+        requireKnownReferences(List.of(createModel));
+        return created;
+    }
+
+    /**
+     * Checked once the request's rows are saved, so its concepts may refer to each other in any order; a refusal
+     * rolls the whole request back.
+     */
+    private void requireKnownReferences(List<? extends ConceptCreateModel> createModels) {
+        Map<String, List<ConceptInputView>> byGraph = new LinkedHashMap<>();
+        createModels.forEach(m -> byGraph.computeIfAbsent(m.getOntologyGraphName(), g -> new ArrayList<>())
+                .add(ConceptInputView.of(m)));
+        byGraph.forEach((graph, inputs) -> ConceptInputValidator.requireKnownReferences(inputs, Set.of(), graph,
+                VocabularyConceptLookup.of(conceptMetadataRepository, graph)));
+    }
+
+    private ConceptMetadataModel createOne(ConceptCreateModel createModel, String userId, NkdLookup nkd) {
         log.info("Creating concept: type={}, name={}, namespace={}, userId={}",
                 createModel.getConceptType(), createModel.getNameModel(),
                 createModel.getNamespace(), userId);

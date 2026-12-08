@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.outbox;
 
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import org.junit.jupiter.api.extension.ExtendWith;
 import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
@@ -94,6 +95,94 @@ class ConceptOutboxFlowIntegrationTest extends OutboxFlowTestBase {
         assertThat(conceptMetadataRepository.count()).as("no metadata row survives the failed batch").isZero();
         assertThat(outboxRepository.count()).as("no RDF write is queued").isZero();
         assertThat(tdb2.dataset().getNamedModel(GRAPH).isEmpty()).as("nothing reached TDB2").isTrue();
+    }
+
+    // ---- references into the vocabulary's own namespace must name one of its concepts ----------------
+
+    private static final String GHOST = GRAPH + "/pojem/duch";
+
+    private ClassConceptModel classUnder(String name, String broader) {
+        ClassConceptModel m = classModel(name);
+        m.setBroaderConcept(List.of(broader));
+        return m;
+    }
+
+    private com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel broaderEdit(List<String> broader) {
+        var edit = new com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel();
+        edit.setConceptType("třída");
+        edit.setBroaderConcept(broader);
+        return edit;
+    }
+
+    private Long idOf(String name) {
+        return conceptMetadataRepository.findAll().stream()
+                .filter(row -> name.equals(row.getConceptName())).findFirst().orElseThrow().getId();
+    }
+
+    @Test
+    void create_referringToAMissingOwnConcept_isRefused_andPersistsNothing() {
+        assertThatThrownBy(() -> service.createConcept(classUnder("Alpha", GHOST), USER))
+                .isInstanceOf(ConceptValidationException.class)
+                .hasMessageContaining("broaderConcept='" + GHOST + "'")
+                .hasMessageContaining(ConceptInputValidator.REASON_UNKNOWN_CONCEPT);
+
+        assertThat(conceptMetadataRepository.count()).isZero();
+        assertThat(outboxRepository.count()).isZero();
+    }
+
+    @Test
+    void create_referringToAnotherVocabulary_isNotChecked() {
+        service.createConcept(classUnder("Alpha", "https://slovnik.gov.cz/jiny/pojem/cizi"), USER);
+
+        assertThat(conceptMetadataRepository.count()).isEqualTo(1);
+    }
+
+    /** A request's concepts may refer to each other in any order: the check runs once their rows exist. */
+    @Test
+    void bulkCreate_mayReferToALaterConceptOfTheSameRequest() {
+        service.createConcepts(List.of(classUnder("Alpha", GRAPH + "/pojem/beta"), classModel("Beta")), USER);
+
+        assertThat(conceptMetadataRepository.count()).isEqualTo(2);
+    }
+
+    @Test
+    void bulkCreate_withOneUnknownReference_persistsNothing() {
+        assertThatThrownBy(() -> service.createConcepts(List.of(classModel("Beta"), classUnder("Alpha", GHOST)), USER))
+                .isInstanceOf(ConceptValidationException.class);
+
+        assertThat(conceptMetadataRepository.count()).isZero();
+        assertThat(outboxRepository.count()).isZero();
+    }
+
+    @Test
+    void edit_addingAReferenceToADeletedOwnConcept_isRefused_andWritesNothing() {
+        service.createConcepts(List.of(classModel("Alpha"), classModel("Beta")), USER);
+        String beta = conceptMetadataRepository.findById(idOf("Beta")).orElseThrow().getConceptIri();
+        service.deleteConcept(idOf("Beta"));
+        Long alpha = idOf("Alpha");
+        long queued = outboxRepository.count();
+
+        assertThatThrownBy(() -> service.editConcept(alpha, broaderEdit(List.of(beta))))
+                .isInstanceOf(ConceptValidationException.class)
+                .hasMessageContaining("broaderConcept='" + beta + "'");
+
+        assertThat(outboxRepository.count()).as("no RDF write is queued").isEqualTo(queued);
+    }
+
+    /** A full-snapshot edit resends what it read, so a reference the concept already holds is not judged. */
+    @Test
+    void edit_resendingAReferenceTheConceptAlreadyHolds_passes() {
+        service.createConcept(classModel("Alpha"), USER);
+        ConceptMetadataEntity alpha = conceptMetadataRepository.findAll().get(0);
+        Model graph = tdb2.dataset().getNamedModel(GRAPH);
+        graph.add(graph.getResource(alpha.getConceptIri()), org.apache.jena.vocabulary.RDFS.subClassOf,
+                graph.getResource(GHOST));
+
+        service.editConcept(alpha.getId(), broaderEdit(List.of(GHOST)));
+
+        Model after = tdb2.dataset().getNamedModel(GRAPH);
+        assertThat(after.contains(after.getResource(alpha.getConceptIri()),
+                org.apache.jena.vocabulary.RDFS.subClassOf, after.getResource(GHOST))).isTrue();
     }
 
     private static final String CODE_LIST = "https://data.mvcr.gov.cz/zdroj/číselníky/sdílený";
