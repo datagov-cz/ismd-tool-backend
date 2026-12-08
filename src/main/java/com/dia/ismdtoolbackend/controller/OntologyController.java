@@ -123,6 +123,10 @@ public class OntologyController {
         int rejected = uploaded.rejectedConcepts().size();
         if (rejected > 0) {
             message.append(". Neimportované pojmy: ").append(rejected);
+            long kept = uploaded.rejectedConcepts().stream().filter(r -> !r.referencedBy().isEmpty()).count();
+            if (kept > 0) {
+                message.append(" (z toho ponechány jako odkaz z jiných pojmů: ").append(kept).append(")");
+            }
         }
         int corrected = uploaded.correctedIris().size();
         if (corrected > 0) {
