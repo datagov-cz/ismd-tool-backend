@@ -758,7 +758,7 @@ class OntologyUploadServiceImplTest {
                 "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
                         + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
                         + " @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
-                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
+                        + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs ."
                         + " <%2$s> a owl:Class ; rdfs:label \"Škola\"@cs ."
                         + " <%3$s> a <%4$s>, skos:Concept, owl:Class ; skos:prefLabel \"Fakulta\"@cs ;"
                         + " rdfs:subClassOf <%2$s> .",
