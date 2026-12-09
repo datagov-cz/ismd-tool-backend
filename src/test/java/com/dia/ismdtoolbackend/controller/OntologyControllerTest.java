@@ -1480,6 +1480,7 @@ class OntologyControllerTest {
     // ========== Get Concepts By IRI Tests ==========
 
     @Test
+    @WithMockSecurityUser(userId = "user123")
     void testGetConceptsByIri_IsmdSuccess_includesSlug() throws Exception {
         String iri = "http://example.org/test-ontology";
 
@@ -1505,6 +1506,18 @@ class OntologyControllerTest {
                 .andExpect(jsonPath("$.data[0].name.cs").value("Foo"))
                 .andExpect(jsonPath("$.data[0].conceptType").value("TRIDA"))
                 .andExpect(jsonPath("$.message").value("Seznam pojmů byl úspěšně načten."));
+    }
+
+    /** ISMD vocabularies are drafts or working copies; an anonymous caller gets NKD only. */
+    @Test
+    void testGetConceptsByIri_IsmdAnonymous_401WithoutServiceCall() throws Exception {
+        mockMvc.perform(get("/api/ontology/concepts")
+                        .param("iri", "http://example.org/test-ontology")
+                        .param("source", "ISMD"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+
+        verify(ontologyService, never()).getConceptsByIri(any(), any());
     }
 
     @Test
@@ -1551,6 +1564,7 @@ class OntologyControllerTest {
     }
 
     @Test
+    @WithMockSecurityUser(userId = "user123")
     void testGetConceptsByIri_ServiceNotFoundRelayed() throws Exception {
         String iri = "http://example.org/missing";
 
@@ -1585,6 +1599,7 @@ class OntologyControllerTest {
     }
 
     @Test
+    @WithMockSecurityUser(userId = "user123")
     void testGetConceptsByIri_UnsupportedSourceRelayed() throws Exception {
         String iri = "http://example.org/x";
 

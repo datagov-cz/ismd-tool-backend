@@ -263,7 +263,7 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
   │                                          │
   │  Result: SecurityUser filled OR null     │
   ├──────────────────────────────────────────┤
-  │  Does request match /api/search/**?      │
+  │  /api/search/**, /api/ontology/concepts? │
   │  YES → process here, STOP                │
   │  NO  → pass to next chain ↓              │
   └──────────────┬───────────────────────────┘
@@ -273,11 +273,11 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
   │  @Order(1) — Public Filter Chain         │
   │  securityMatcher:                        │
   │    /actuator/health, /actuator/info      │
-  │    /api/ontology/*/download              │
-  │    /api/ontology/*/detail                │
-  │    /api/ontology/list                    │
-  │    /api/concept/list                     │
+  │    /api/nkd/**, /api/nkod/**, /api/rpp/**│
+  │    /api/eli/**, /api/codelist/**         │
   │    /v3/api-docs/**, /swagger-ui/**       │
+  │  (no ISMD-local reads: every ISMD        │
+  │   vocabulary is a draft or working copy) │
   │                                          │
   │  • permitAll(), no JWT processing        │
   ├──────────────────────────────────────────┤

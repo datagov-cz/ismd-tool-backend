@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
  * its path and method:
  * <ul>
  *   <li>all: 400, 500;</li>
- *   <li>outside {@link SecurityConfig#PUBLIC_PATHS}: 401, 403 (search: 401 only, for an invalid token);</li>
+ *   <li>outside {@link SecurityConfig#PUBLIC_PATHS}: 401, 403 ({@link SecurityConfig#OPTIONAL_AUTH_PATHS}: 401 only);</li>
  *   <li>a path variable, or a detail/download read: 404;</li>
  *   <li>not GET: 409;</li>
  *   <li>backed by an external service (NKD, NKOD, e-Sbírka, RPP, AI, search): 502, 503.</li>
@@ -68,7 +68,7 @@ public class OpenApiErrorResponses implements OpenApiCustomizer {
     void addErrors(String path, PathItem.HttpMethod method, Operation operation) {
         Set<HttpStatus> statuses = new TreeSet<>(List.of(HttpStatus.BAD_REQUEST, HttpStatus.INTERNAL_SERVER_ERROR));
         String concretePath = path.replaceAll("\\{[^}]+}", "_");
-        if (matchesAny(concretePath, SecurityConfig.SEARCH_PATHS)) {
+        if (matchesAny(concretePath, SecurityConfig.OPTIONAL_AUTH_PATHS)) {
             statuses.add(HttpStatus.UNAUTHORIZED);
         } else if (!matchesAny(concretePath, SecurityConfig.PUBLIC_PATHS)) {
             statuses.add(HttpStatus.UNAUTHORIZED);
