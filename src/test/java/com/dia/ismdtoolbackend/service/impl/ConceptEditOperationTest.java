@@ -289,11 +289,27 @@ class ConceptEditOperationTest {
         @Test
         void savesTheEditedName() {
             editModel.setNameModel(Texts.name("cs", "Updated Concept Name"));
+            graph.removeAll(conceptResource, SKOS.prefLabel, null).add(conceptResource, SKOS.prefLabel,
+                    graph.createLiteral("Updated Concept Name", "cs"));
 
             editCommitting(unchanged());
 
             verify(conceptMetadataRepository).save(savedCaptor.capture());
             assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Updated Concept Name");
+        }
+
+        /** An English-only payload leaves the Czech name stored, so the row keeps it too. */
+        @Test
+        void savesTheStoredCzechNameWhenThePayloadCarriesOnlyEnglish() {
+            editModel.setNameModel(Texts.name("en", "English"));
+            graph.removeAll(conceptResource, SKOS.prefLabel, null)
+                    .add(conceptResource, SKOS.prefLabel, graph.createLiteral("English", "en"))
+                    .add(conceptResource, SKOS.prefLabel, graph.createLiteral("Český", "cs"));
+
+            editCommitting(unchanged());
+
+            verify(conceptMetadataRepository).save(savedCaptor.capture());
+            assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Český");
         }
 
         @ParameterizedTest

@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
+
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
@@ -246,15 +248,15 @@ class OntologyEditorTest {
         }
 
         @Test
-        void nameWithoutCzechFallsBackToAnotherLanguageForTheIri() {
+        void aNameEditOfAVocabularyWithoutCzech_mustAddCzech() {
             Ttl.add(model, "<%s> skos:prefLabel \"Vocabulary\"@en .".formatted(OLD_IRI));
             OntologyEditModel editModel = new OntologyEditModel();
             editModel.setNameModel(Texts.name("en", "New ontology"));
 
-            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
-
-            assertThat(result.newOntologyIRI).isEqualTo(NEW_IRI);
-            assertModelIs("<%s> skos:prefLabel \"New ontology\"@en .".formatted(NEW_IRI));
+            assertThatThrownBy(() -> ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI))
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessage(OntologyInputValidator.NAME_CZECH);
+            assertModelIs("<%s> skos:prefLabel \"Vocabulary\"@en .".formatted(OLD_IRI));
         }
 
         @Test
@@ -323,10 +325,16 @@ class OntologyEditorTest {
                     "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(OLD_IRI)));
             Model txnModel = dataset.getDefaultModel();
             Model before = dataset.calculateRead(() -> ModelFactory.createDefaultModel().add(txnModel));
+            // The validator reads the description first; the staging read fails.
             OntologyEditModel failing = new OntologyEditModel() {
+                private int reads;
+
                 @Override
                 public com.dia.ismdtoolbackend.models.DescriptionModel getDescriptionModel() {
-                    throw new IllegalStateException("boom");
+                    if (reads++ > 0) {
+                        throw new IllegalStateException("boom");
+                    }
+                    return null;
                 }
             };
 

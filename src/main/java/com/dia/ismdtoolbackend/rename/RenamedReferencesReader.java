@@ -7,7 +7,7 @@ import com.dia.ismdtoolbackend.rename.dto.RenamedReferenceDto;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
-import com.dia.ismdtoolbackend.utility.editor.RdfLangValues;
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import lombok.RequiredArgsConstructor;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.RDFNode;

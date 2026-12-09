@@ -244,15 +244,15 @@ triple is an issue, never repaired); `OfnConformanceGate` checks the document ag
 
 | Tier | Rule | Examples |
 |---|---|---|
-| T1 shape | every triple fits the context; schema rules other than `required` | text without a language, `schema:url` as IRI, unknown predicate, two ranges |
+| T1 shape | every triple fits the context; schema rules other than T3, including what the schema requires of every concept | no Czech name, text without a language, `schema:url` as IRI, unknown predicate, two ranges |
 | T2 kind | exactly one OWL kind; marker matches | Třída without `owl:Class`, DTP + OP on one concept |
-| T3 completeness | schema `required` | Vlastnost/Vztah without domain or range, Neveřejný údaj without a provision |
+| T3 completeness | schema `required` of the concept's type | Vlastnost/Vztah without domain or range, Neveřejný údaj without a provision |
 
 | Write path | T1 / T2 | T3 |
 |---|---|---|
 | Concept create, concept edit (incl. diagram, working-copy sync) | refused: `OfnWriteGate.requireWritableConcepts` on the concept as it will be stored, 500 `OFN_WRITE_NONCONFORMANT` | allowed (draft) |
 | Vocabulary create (alone or with concepts), vocabulary edit | refused: `requireWritableVocabulary` on the whole graph, 500 `OFN_WRITE_NONCONFORMANT` | allowed |
-| Upload | T2 concept → that concept rejected (`RejectedConceptDto`); vocabulary-level T1 → whole upload rejected, 400 `UPLOAD_OFN_NONCONFORMANT` | stored as draft |
+| Upload | T1 or T2 concept → that concept rejected (`RejectedConceptDto`); vocabulary-level T1 → whole upload rejected, 400 `UPLOAD_OFN_NONCONFORMANT` | stored as draft |
 | ISMD download | blocked, 400 `ONTOLOGY_DOWNLOAD_BLOCKED_BY_OFN`, every issue listed | blocked |
 | NKD download | not gated (ISMD does not own NKD content) | — |
 

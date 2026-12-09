@@ -11,7 +11,7 @@ import java.util.Set;
 
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 import static com.dia.ismdtoolbackend.utility.editor.ConceptEditStatements.*;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Edits the governance metadata of a concept: PPDF flag, agenda, AIS and the governance code lists. */
 class ConceptGovernanceUpdater {

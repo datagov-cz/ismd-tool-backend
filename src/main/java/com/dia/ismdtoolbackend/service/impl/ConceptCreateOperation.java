@@ -19,7 +19,7 @@ import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
-import com.dia.ismdtoolbackend.utility.validation.ConceptCreateValidator;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
@@ -102,14 +102,44 @@ class ConceptCreateOperation {
         return referenced;
     }
 
+    /** The creates of one request, checked against each other first. */
+    List<ConceptMetadataModel> createConcepts(List<? extends ConceptCreateModel> createModels, String userId,
+                                              NkdLookup nkd) {
+        ConceptInputValidator.requireOneDatasetPerCodeList(createModels);
+        List<ConceptMetadataModel> created = createModels.stream()
+                .map(createModel -> createOne(createModel, userId, nkd)).toList();
+        requireKnownReferences(createModels);
+        return created;
+    }
+
     /** The create, reading NKD only through {@code nkd}. */
     ConceptMetadataModel createConcept(ConceptCreateModel createModel, String userId, NkdLookup nkd) {
+        ConceptMetadataModel created = createOne(createModel, userId, nkd);
+        requireKnownReferences(List.of(createModel));
+        return created;
+    }
+
+    /**
+     * Checked once the request's rows are saved, so its concepts may refer to each other in any order; a refusal
+     * rolls the whole request back.
+     */
+    private void requireKnownReferences(List<? extends ConceptCreateModel> createModels) {
+        Map<String, List<ConceptInputView>> byGraph = new LinkedHashMap<>();
+        createModels.forEach(m -> byGraph.computeIfAbsent(m.getOntologyGraphName(), g -> new ArrayList<>())
+                .add(ConceptInputView.of(m)));
+        byGraph.forEach((graph, inputs) -> ConceptInputValidator.requireKnownReferences(inputs, Set.of(), graph,
+                VocabularyConceptLookup.of(conceptMetadataRepository, graph)));
+    }
+
+    private ConceptMetadataModel createOne(ConceptCreateModel createModel, String userId, NkdLookup nkd) {
         log.info("Creating concept: type={}, name={}, namespace={}, userId={}",
                 createModel.getConceptType(), createModel.getNameModel(),
                 createModel.getNamespace(), userId);
 
         ConceptIriNormalizer.normalize(createModel);
-        ConceptCreateValidator.validate(createModel, userId);
+        if (userId == null || userId.isBlank()) {
+            throw new OntologyInputException("ID uživatele je povinné");
+        }
 
         Resource conceptResource = createConceptResource(createModel);
         String conceptUri = conceptResource.getURI();
@@ -156,7 +186,7 @@ class ConceptCreateOperation {
             Resource conceptResource = conceptCreator.createSingleConcept(createModel);
             log.debug("Successfully transformed concept to Jena Resource: {}", conceptResource.getURI());
             return conceptResource;
-        } catch (OntologyInputException e) {
+        } catch (ConceptValidationException | OntologyInputException e) {
             throw e;
         } catch (Exception e) {
             log.error("Failed to transform concept to Jena Resource", e);

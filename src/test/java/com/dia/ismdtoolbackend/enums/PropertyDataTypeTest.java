@@ -125,12 +125,16 @@ class PropertyDataTypeTest {
             "rdfs:Literal, http://www.w3.org/2000/01/rdf-schema#Literal",
             "Datum a čas, http://www.w3.org/2001/XMLSchema#dateTimeStamp",
             "' anyURI ', http://www.w3.org/2001/XMLSchema#anyURI",
-            "xsd:decimal, http://www.w3.org/2000/01/rdf-schema#Literal",
-            "http://example.org/custom, http://www.w3.org/2000/01/rdf-schema#Literal",
             "'  ', http://www.w3.org/2000/01/rdf-schema#Literal"
     })
-    void rangeIriResolvesEveryFormAndFallsBackToLiteral(String raw, String expected) {
+    void rangeIriResolvesEveryFormAndBlankIsLiteral(String raw, String expected) {
         assertThat(PropertyDataType.rangeIri(raw)).isEqualTo(expected);
+    }
+
+    @Test
+    void rangeIriOfAnUnknownValueFails() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> PropertyDataType.rangeIri("xsd:decimal"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

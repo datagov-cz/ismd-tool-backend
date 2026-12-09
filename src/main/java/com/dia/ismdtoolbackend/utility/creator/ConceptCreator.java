@@ -1,8 +1,10 @@
 package com.dia.ismdtoolbackend.utility.creator;
 
+import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.concept.*;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntModel;
@@ -22,7 +24,9 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 @Slf4j
 public class ConceptCreator {
 
+    /** @throws ConceptValidationException when the payload breaks a create rule; nothing is built then */
     public Resource createSingleConcept(ConceptCreateModel createModel) {
+        ConceptInputValidator.requireValid(createModel);
         OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
         try {
             URIGenerator uriGenerator = new URIGenerator();

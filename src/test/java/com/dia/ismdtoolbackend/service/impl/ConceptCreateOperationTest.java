@@ -8,7 +8,6 @@ import com.dia.ismdtoolbackend.enums.ConceptSourceTag;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
-import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptMetadataModel;
 import com.dia.ismdtoolbackend.ofn.ConformanceIssue;
@@ -199,64 +198,33 @@ class ConceptCreateOperationTest {
             verify(conceptCreator, never()).createSingleConcept(any());
         }
 
+        /** The creator validates; its refusal comes before any read or write and stays unwrapped. */
         @Test
-        void rejectsAMissingName() {
-            createModel.setNameModel(new NameModel());
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("Název pojmu je povinný");
-            verify(conceptCreator, never()).createSingleConcept(any());
-        }
-
-        @Test
-        void rejectsANameWithoutCzech() {
+        void invalidInputIsRejectedBeforeAnythingIsReadOrWritten() {
             createModel.setNameModel(Texts.name("en", "name"));
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("českou variantu");
-        }
-
-        @Test
-        void rejectsADescriptionWithoutCzech() {
-            createModel.setDescriptionModel(Texts.description("en", "English only"));
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("Popis pojmu");
-        }
-
-        @Test
-        void rejectsADefinitionWithoutCzech() {
-            createModel.setDefinitionModel(Texts.definition("en", "English only"));
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("Definice pojmu");
-        }
-
-        @Test
-        void rejectsANonEliLegalSourceAndCreatesNothing() {
             createModel.setDefiningLegalSource(List.of("http://example.org/not-eli"));
+            when(conceptCreator.createSingleConcept(createModel)).thenCallRealMethod();
 
             assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
                     .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("definingLegalSource")
-                    .hasMessageContaining("http://example.org/not-eli");
-            verify(conceptCreator, never()).createSingleConcept(any());
-            verifyNoInteractions(outboxWriter);
-            verify(conceptMetadataRepository, never()).save(any());
+                    .hasMessageContaining("českou variantu")
+                    .hasMessageContaining("definingLegalSource='http://example.org/not-eli'");
+            verifyNoInteractions(conceptMetadataRepository, jenaTDB2Repository, ofnWriteGate, outboxWriter);
         }
 
         @Test
-        void rejectsANonEliPrivacyProvision() {
-            createModel.setIsPublic(false);
-            createModel.setPrivacyProvisions(List.of("http://example.org/not-eli"));
+        void aBatchNamingOneCodeListWithTwoDatasetsIsRejectedBeforeTheFirstCreate() {
+            ClassConceptModel other = ConceptServiceTestData.createModel();
+            for (ClassConceptModel model : List.of(createModel, other)) {
+                model.setCodeListIri("https://example.org/ciselnik");
+                model.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/1");
+            }
+            other.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/2");
 
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
+            assertThatThrownBy(() -> operation.createConcepts(List.of(createModel, other), USER_ID,
+                    com.dia.ismdtoolbackend.service.snapshot.NkdLookup.none()))
                     .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("privacyProvisions");
+                    .hasMessageContaining("více datových sad");
             verify(conceptCreator, never()).createSingleConcept(any());
         }
 
@@ -477,6 +445,10 @@ class ConceptCreateOperationTest {
             });
             givenCreatable(model, OWN_CLASS, NKD_CLASS);
             givenSaves();
+            ConceptMetadataEntity ownClass = new ConceptMetadataEntity();
+            ownClass.setConceptIri(OWN_CLASS);
+            ownClass.setGraphName(GRAPH_NAME);
+            when(conceptMetadataRepository.findByConceptIriIn(List.of(OWN_CLASS))).thenReturn(List.of(ownClass));
 
             assertThat(operation.createConcept(model, USER_ID).getId()).isEqualTo(CONCEPT_ID);
             verify(nkdSparqlClient, never()).findPublishedAmong(org.mockito.ArgumentMatchers.anyList());
