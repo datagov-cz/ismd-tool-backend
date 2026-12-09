@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.models.diagram.DiagramJson;
 import com.dia.ismdtoolbackend.controller.dto.ResolvedConceptDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramConceptUsageDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramConceptUsageKind;
+import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.models.diagram.DiagramPendingEdit;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
@@ -62,7 +63,13 @@ public class DiagramConceptUsageService {
                         "Pojem se slugem " + conceptSlug + " nebyl nalezen."));
 
         String conceptIri = concept.getConceptIri();
-        List<DiagramRepository.ConceptUsageRow> rows = placements(conceptIri);
+        // A property's row sits in its domain class, so its live structure is needed to find placements.
+        boolean isProperty = concept.getConceptType() == ConceptType.VLASTNOST;
+        ConceptHierarchyLinks fetched = isProperty
+                ? jenaTDB2Repository.fetchConceptHierarchy(conceptIri, concept.getGraphName())
+                : null;
+        List<DiagramRepository.ConceptUsageRow> rows = diagramRepository.findConceptUsage(
+                conceptIri, jsonArrayOf(conceptIri), isProperty, fetched != null ? fetched.domain() : null);
         if (rows.isEmpty()) {
             // The concept is still identified: "on no diagram" is an answer the page renders.
             return new DiagramConceptUsageDto(conceptIri, label(concept), concept.getSlug(), List.of());
@@ -76,8 +83,12 @@ public class DiagramConceptUsageService {
         Map<Long, DiagramPendingEdit> overlays = overlays(conceptIri, visibleDiagramIds);
 
         // Live structure, fetched once; every placement layers its own overlay over it.
-        ConceptHierarchyLinks live =
-                jenaTDB2Repository.fetchConceptHierarchy(conceptIri, concept.getGraphName());
+        ConceptHierarchyLinks live = fetched != null ? fetched
+                : jenaTDB2Repository.fetchConceptHierarchy(conceptIri, concept.getGraphName());
+        rows = rows.stream().filter(r -> rendersHere(r, overlays.get(r.getDiagramId()), live.domain())).toList();
+        if (rows.isEmpty()) {
+            return new DiagramConceptUsageDto(conceptIri, label(concept), concept.getSlug(), List.of());
+        }
 
         Map<String, ResolvedConceptDto> resolved =
                 resolveEverything(conceptIri, rows, overlays, live);
@@ -91,9 +102,17 @@ public class DiagramConceptUsageService {
         return new DiagramConceptUsageDto(conceptIri, label(concept), concept.getSlug(), placements);
     }
 
-    /** Every diagram drawing the concept, across all three membership shapes. */
-    private List<DiagramRepository.ConceptUsageRow> placements(String conceptIri) {
-        return diagramRepository.findConceptUsage(conceptIri, jsonArrayOf(conceptIri));
+    /**
+     * A property row is a candidate in every class that may host it; it renders only in the domain the canvas
+     * shows — the staged one when the caller sees it, else the live one. Other placements always render.
+     */
+    private static boolean rendersHere(DiagramRepository.ConceptUsageRow row, DiagramPendingEdit overlay,
+                                       String liveDomain) {
+        if (!DiagramConceptUsageKind.PROPERTY_ROW.name().equals(row.getKind())) {
+            return true;
+        }
+        String domain = overlay != null && overlay.getDomain() != null ? overlay.getDomain() : liveDomain;
+        return Objects.equals(domain, row.getHostClassIri());
     }
 
     /**

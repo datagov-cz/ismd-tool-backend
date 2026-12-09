@@ -10,6 +10,7 @@ import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
 import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import lombok.RequiredArgsConstructor;
 import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.SKOS;
@@ -33,7 +34,8 @@ import java.util.stream.Collectors;
 /**
  * Finds the triples of a vocabulary that still name an IRI a rename took away, derived on read from
  * {@code rename_event} and the vocabulary's current graph. A chain of renames is followed to its last IRI; an IRI
- * that is live again (A→B→A, or recreated) is not reported. Nothing is stored per reader.
+ * that is live again (A→B→A, or recreated) is not reported, nor is one this vocabulary's own graph describes in its
+ * namespace: an upload concept kept as inert reference target, whose IRI resolves here. Nothing is stored per reader.
  */
 @Component
 @RequiredArgsConstructor
@@ -84,9 +86,12 @@ public class RenamedReferencesReader {
         Map<String, ConceptMetadataEntity> liveConcepts = liveConcepts(candidates);
         Map<String, OntologyMetadataEntity> liveVocabularies = liveVocabularies(candidates);
 
+        String ownNamespace = vocabulary.getGraphName() + "/";
         List<Hit> hits = new ArrayList<>();
         renamedAway.stream()
                 .filter(iri -> !liveConcepts.containsKey(iri) && !liveVocabularies.containsKey(iri))
+                .filter(iri -> !(iri.startsWith(ownNamespace)
+                        && model.listStatements(model.createResource(iri), null, (RDFNode) null).hasNext()))
                 .forEach(iri -> byObject.get(iri).forEach(triple -> hits.add(new Hit(triple, iri))));
         if (hits.isEmpty()) {
             return List.of();

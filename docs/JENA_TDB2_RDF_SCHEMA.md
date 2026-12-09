@@ -76,7 +76,7 @@ a PostgreSQL row:
 | Subject | Why it is there |
 |---|---|
 | Foreign concept described in place (IRI outside `<graph>/`, e.g. an NKD class with its labels) | Uploaded files describe referenced concepts. They are references only: the upload does not put them in the scheme. Their triples stay. |
-| Owned concept without `skos:inScheme` | An upload concept the user excluded or the OFN gate rejected, kept by `ExcludedConceptPruning` because another concept references it. Unreferenced ones are deleted. |
+| Owned concept without `skos:inScheme` | An upload concept the user excluded or the OFN gate rejected, kept by `ExcludedConceptPruning` because another concept references it; for a rejected one the upload response lists those concepts in `rejectedConcepts[].referencedBy`. Unreferenced ones are deleted. |
 
 ---
 

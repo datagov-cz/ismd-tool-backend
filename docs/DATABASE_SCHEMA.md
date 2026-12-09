@@ -256,7 +256,8 @@
 | `pos_x` / `pos_y` | DOUBLE PRECISION | NOT NULL | Canvas position |
 | `collapsed` | BOOLEAN | NOT NULL | Group collapse state |
 | `parent_node_id` | BIGINT | | Grouping parent (nullable) |
-| `visible_properties_json` | TEXT | | Serialized IRI list: the VLASTNOST rows this class cell renders (curated, never derived) |
+| `visible_properties_json` | TEXT | | Serialized IRI list: the VLASTNOST rows this class cell last rendered. Rows are derived from each property's domain; the list only keeps a deleted property visible as a stale row |
+| `hidden_properties_json` | TEXT | | Serialized IRI list: the VLASTNOSTi removed from this class cell (layout only). Changeset `031`, guarded by a `columnExists` precondition |
 | `is_foreign` | BOOLEAN | NOT NULL, DEFAULT FALSE | This node references a concept **outside** the diagram's ontology graph — placed for context and rendered read-only. Verified both ways on write: a foreign IRI is accepted only with this set, and setting it on an own-graph concept is a 400 |
 
 **Indexes / Constraints**:

@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.controller.dto.ResolvedConceptDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramConceptUsageDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramConceptUsageKind;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
+import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.repository.ConceptHierarchyLinks;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
@@ -26,6 +27,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -85,7 +89,7 @@ class DiagramConceptUsageServiceTest {
 
     private void placedOn(String iri, Usage... rows) {
         when(diagramRepository.findConceptUsage(eq(iri), eq("[\"" + iri.replace("\\", "\\\\").replace("\"", "\\\"")
-                + "\"]"))).thenReturn(List.of(rows));
+                + "\"]"), anyBoolean(), any())).thenReturn(List.of(rows));
     }
 
     private void overlays(String iri, List<Long> diagramIds, Overlay... rows) {
@@ -93,8 +97,16 @@ class DiagramConceptUsageServiceTest {
     }
 
     private void live(String iri, List<String> broader, List<String> exactMatch) {
+        live(iri, broader, exactMatch, null);
+    }
+
+    private void live(String iri, List<String> broader, List<String> exactMatch, String domain) {
         when(jenaTDB2Repository.fetchConceptHierarchy(iri, GRAPH))
-                .thenReturn(new ConceptHierarchyLinks(broader, exactMatch));
+                .thenReturn(new ConceptHierarchyLinks(broader, exactMatch, domain));
+    }
+
+    private void property(String iri) {
+        concept(iri, "Vlastnost").setConceptType(ConceptType.VLASTNOST);
     }
 
     /** Resolves exactly the given concepts; any other IRI in the batch resolves to nothing. */
@@ -139,7 +151,8 @@ class DiagramConceptUsageServiceTest {
     void iriWithQuoteAndBackslash_isEscapedInTheContainmentOperand() {
         String odd = "https://x/pojem/a\"b\\c";
         concept(odd, "Divný");
-        when(diagramRepository.findConceptUsage(odd, "[\"https://x/pojem/a\\\"b\\\\c\"]")).thenReturn(List.of());
+        when(diagramRepository.findConceptUsage(odd, "[\"https://x/pojem/a\\\"b\\\\c\"]", false, null))
+                .thenReturn(List.of());
 
         assertThat(service.usageForSlug("self", ALL_VISIBLE).conceptName()).containsEntry("cs", "Divný");
     }
@@ -177,7 +190,7 @@ class DiagramConceptUsageServiceTest {
                 new Overlay(1L, "{\"range\":\"" + C + "\",\"exactMatch\":[\"" + B + "\"]}"),
                 new Overlay(2L, "{\"domain\":\"" + C + "\",\"broaderConcept\":[],\"exactMatch\":[\" \"]}"),
                 new Overlay(3L, "{not json"));
-        live(SELF, List.of(A), List.of(A));
+        live(SELF, List.of(A), List.of(A), HOST);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<String>> batch = ArgumentCaptor.forClass(List.class);
         resolving(resolved(SELF, resolved(A), resolved(B)), resolved(A), resolved(B), resolved(C),
@@ -261,6 +274,60 @@ class DiagramConceptUsageServiceTest {
             assertThat(p.range()).isNull();
             assertThat(p.broader()).isEmpty();
         });
+    }
+
+    /** A property's live domain is read first and narrows the query to the classes that may host it. */
+    @Test
+    void property_queriesWithItsLiveDomain() {
+        property(SELF);
+        live(SELF, List.of(), List.of(), HOST);
+        when(diagramRepository.findConceptUsage(SELF, "[\"" + SELF + "\"]", true, HOST)).thenReturn(List.of());
+
+        assertThat(service.usageForSlug("self", ALL_VISIBLE).placements()).isEmpty();
+    }
+
+    /** A class gets no property candidates and its structure is read only when it is placed somewhere. */
+    @Test
+    void nonProperty_queriesWithoutADomain() {
+        concept(SELF, "Pojem");
+        when(diagramRepository.findConceptUsage(SELF, "[\"" + SELF + "\"]", false, null)).thenReturn(List.of());
+
+        assertThat(service.usageForSlug("self", ALL_VISIBLE).placements()).isEmpty();
+        verifyNoInteractions(jenaTDB2Repository);
+    }
+
+    /**
+     * Candidates are every class that may host the row; only the one the canvas renders is reported — the
+     * staged domain where the caller sees it, the live domain where it does not.
+     */
+    @Test
+    void propertyRow_isReportedOnlyInTheDomainTheCanvasRenders() {
+        property(SELF);
+        live(SELF, List.of(), List.of(), HOST);
+        placedOn(SELF,
+                new Usage(1L, "D1", "muj", "PROPERTY_ROW", HOST),
+                new Usage(1L, "D1", "muj", "PROPERTY_ROW", C),
+                new Usage(2L, "D2", "cizi", "PROPERTY_ROW", HOST),
+                new Usage(2L, "D2", "cizi", "PROPERTY_ROW", C));
+        overlays(SELF, List.of(1L), new Overlay(1L, "{\"domain\":\"" + C + "\"}"));
+        resolving(resolved(SELF), resolved(HOST), resolved(C));
+
+        DiagramConceptUsageDto dto = service.usageForSlug("self", "muj"::equals);
+
+        assertThat(dto.placements())
+                .extracting(DiagramConceptUsageDto.Placement::diagramId, p -> p.hostClass().iri())
+                .containsExactlyInAnyOrder(tuple(1L, C), tuple(2L, HOST));
+    }
+
+    @Test
+    void propertyWhoseCandidatesAllLoseToAnotherHost_isOnNoDiagram() {
+        property(SELF);
+        live(SELF, List.of(), List.of(), HOST);
+        placedOn(SELF, new Usage(1L, "D1", "slovnik", "PROPERTY_ROW", C));
+        overlays(SELF, List.of(1L));
+
+        assertThat(service.usageForSlug("self", ALL_VISIBLE).placements()).isEmpty();
+        verifyNoInteractions(resolutionEngine);
     }
 
     @Test

@@ -125,7 +125,11 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             roleResolver.excludeRejectedConcepts(finalModel, graphName, rejectedConcepts);
 
             // 5. Excluded concepts nothing references are removed, so "no PG row ⇒ no owned RDF" holds.
-            ExcludedConceptPruning.apply(finalModel, graphName);
+            //    A rejected concept kept as a reference names the concepts that keep it.
+            Map<String, List<String>> referencers = ExcludedConceptPruning.apply(finalModel, graphName).referencers();
+            rejectedConcepts = rejectedConcepts.stream()
+                    .map(rejected -> rejected.withReferencedBy(referencers.getOrDefault(rejected.iri(), List.of())))
+                    .toList();
 
             // Serialized before anything is stored, so a failure here leaves no data behind.
             String ontologyContent = fileReader.convertOntModelToTtl(finalModel);
