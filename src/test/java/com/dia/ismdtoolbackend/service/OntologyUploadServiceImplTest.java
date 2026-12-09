@@ -760,7 +760,8 @@ class OntologyUploadServiceImplTest {
                         + " @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
                         + " <%1$s> a owl:Ontology, skos:ConceptScheme, <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/slovník> ."
                         + " <%2$s> a owl:Class ; rdfs:label \"Škola\"@cs ."
-                        + " <%3$s> a <%4$s>, skos:Concept, owl:Class ; rdfs:subClassOf <%2$s> .",
+                        + " <%3$s> a <%4$s>, skos:Concept, owl:Class ; skos:prefLabel \"Fakulta\"@cs ;"
+                        + " rdfs:subClassOf <%2$s> .",
                 DECISION_ONTOLOGY, DECISION_C1, DECISION_C2, DECISION_POJEM).getBytes()));
         when(multipartFile.getOriginalFilename()).thenReturn("test.ttl");
         when(multipartFile.isEmpty()).thenReturn(false);
