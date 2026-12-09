@@ -515,6 +515,32 @@ class DiagramChangeApplierTest {
         assertThat(model.getValue().getBroaderConcept()).containsExactly(C, A);
     }
 
+    /** A marker on a class would otherwise delete the class it is staged on, and report success. */
+    @Test
+    void convert_stagedOnAClass_isRefusedBeforeAnythingRuns() {
+        stage(A, convert(B, C));
+        known(concept(3, A, ConceptType.TRIDA, GRAPH));
+
+        assertThatThrownBy(() -> applier.applyChange(DIAGRAM_ID, A, NKD))
+                .isInstanceOf(ConceptValidationException.class)
+                .hasMessageContaining("convertToHierarchy");
+        verifyNoInteractions(conceptService, jenaTDB2Repository, diagramEdgeRepository);
+        verify(pendingEditRepository, never()).delete(any());
+    }
+
+    /** The edit model of a VZTAH has no broader field, so the change would be a no-op reported as applied. */
+    @Test
+    void aFieldTheTypeCannotHold_isRefusedNotDropped() {
+        stage(REL, broader(A));
+        known(concept(3, REL, ConceptType.VZTAH, GRAPH));
+
+        assertThatThrownBy(() -> applier.applyChange(DIAGRAM_ID, REL, NKD))
+                .isInstanceOf(ConceptValidationException.class)
+                .hasMessageContaining("broaderConcept");
+        verifyNoInteractions(conceptService);
+        verify(pendingEditRepository, never()).delete(any());
+    }
+
     @Test
     void convert_referencedByAnotherConcept_isACascadeConflict() {
         stage(REL, convert(B, A));
@@ -583,7 +609,7 @@ class DiagramChangeApplierTest {
     // ---- classify -------------------------------------------------------------------------------
 
     @Test
-    void classify_namesTheOpFromTheOverlayFieldsAlone() {
+    void classify_namesTheOpFromTheOverlayFieldsAndTheType() {
         DiagramPendingEdit domainOnly = new DiagramPendingEdit();
         domainOnly.setDomain(A);
         DiagramPendingEdit rangeOnly = new DiagramPendingEdit();
@@ -594,11 +620,31 @@ class DiagramChangeApplierTest {
         DiagramPendingEdit exact = new DiagramPendingEdit();
         exact.setExactMatch(List.of());
 
-        assertThat(applier.classify(convert(A, B))).isEqualTo(DiagramOp.CONVERT_TO_HIERARCHY);
-        assertThat(applier.classify(both)).isEqualTo(DiagramOp.SWAP_DIRECTION);
-        assertThat(applier.classify(broader(A))).isEqualTo(DiagramOp.CHANGE_HIERARCHY_TYPE);
-        assertThat(applier.classify(exact)).isEqualTo(DiagramOp.CHANGE_HIERARCHY_TYPE);
-        assertThat(applier.classify(domainOnly)).isEqualTo(DiagramOp.CHANGE_PROPERTY_PARENT);
-        assertThat(applier.classify(rangeOnly)).isEqualTo(DiagramOp.CHANGE_PROPERTY_PARENT);
+        assertThat(applier.classify(convert(A, B), null)).isEqualTo(DiagramOp.CONVERT_TO_HIERARCHY);
+        assertThat(applier.classify(both, ConceptType.VZTAH)).isEqualTo(DiagramOp.SWAP_DIRECTION);
+        assertThat(applier.classify(broader(A), ConceptType.TRIDA)).isEqualTo(DiagramOp.CHANGE_HIERARCHY_TYPE);
+        assertThat(applier.classify(exact, ConceptType.VZTAH)).isEqualTo(DiagramOp.CHANGE_HIERARCHY_TYPE);
+        assertThat(applier.classify(domainOnly, ConceptType.VLASTNOST)).isEqualTo(DiagramOp.CHANGE_PROPERTY_PARENT);
+        assertThat(applier.classify(domainOnly, ConceptType.VZTAH)).isEqualTo(DiagramOp.CHANGE_RELATIONSHIP_END);
+        assertThat(applier.classify(rangeOnly, ConceptType.VZTAH)).isEqualTo(DiagramOp.CHANGE_RELATIONSHIP_END);
+    }
+
+    /** Without a type (the concept row is gone) the op falls back to the fields alone. */
+    @Test
+    void classify_withoutAType_namesTheOpFromTheFields() {
+        DiagramPendingEdit domainOnly = new DiagramPendingEdit();
+        domainOnly.setDomain(A);
+
+        assertThat(applier.classify(domainOnly, null)).isEqualTo(DiagramOp.CHANGE_PROPERTY_PARENT);
+    }
+
+    @Test
+    void typesOf_readsEveryStagedConceptInOneQuery() {
+        when(conceptMetadataRepository.findByConceptIriIn(List.of(REL, A)))
+                .thenReturn(List.of(concept(3, REL, ConceptType.VZTAH, GRAPH), concept(4, A, ConceptType.TRIDA, GRAPH)));
+
+        assertThat(applier.typesOf(List.of(REL, A)))
+                .containsExactlyInAnyOrderEntriesOf(java.util.Map.of(REL, ConceptType.VZTAH, A, ConceptType.TRIDA));
+        assertThat(applier.typesOf(List.of())).isEmpty();
     }
 }

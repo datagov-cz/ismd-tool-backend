@@ -597,6 +597,13 @@ A concept IRI from another ontology — in a node id, an overlay `conceptIri`, o
   "message": "Pojem https://…/a3791---registr-vysokých-škol/pojem/elektronická-adresa nepatří do slovníku tohoto diagramu." }
 ```
 
+An overlay field the concept's type cannot hold is also a 400, since materializing it would drop the field while reporting success — or, for `convertToHierarchy`, delete a concept that is not a VZTAH. A TRIDA holds `broaderConcept` and `exactMatch`; a VLASTNOST `domain` and `exactMatch`; a VZTAH `domain`, `range`, `exactMatch` and `convertToHierarchy`. The same check re-runs at materialize (`VALIDATION`, overlay retained):
+
+```jsonc
+{ "success": false, "data": null,
+  "message": "Pojem https://…/pojem/má-adresu typu VZTAH nemůže v diagramu nést broaderConcept." }
+```
+
 ### `DIAGRAM_CONTENT_UNAVAILABLE` (HTTP 502) — the read could not reach the ontology's graph
 
 `GET …/detail` could not read the diagram's **own** graph, so there is no content to assemble. Nothing was written and nothing is lost — **retry**, unlike the read-back failure below.
@@ -654,13 +661,13 @@ Applies every staged change. One entry per staged **change** (a change may span 
 
 **Every entry is keyed by `conceptIri`** — the same identity `pendingEdits[]` uses, so a result row maps straight onto the staged edit it came from. There is no `nodeId`: a staged edit need not have a canvas node at all.
 
-`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CONVERT_TO_HIERARCHY`. (Setting a domainless property's domain and repointing an existing one both report as `CHANGE_PROPERTY_PARENT` — indistinguishable from the overlay.)
+`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CHANGE_RELATIONSHIP_END` · `CONVERT_TO_HIERARCHY`. `CHANGE_RELATIONSHIP_END` is one end (`domain` or `range`) of a VZTAH repointed; `CHANGE_PROPERTY_PARENT` is a VLASTNOST's `domain`. (Setting a domainless property's domain and repointing an existing one both report as `CHANGE_PROPERTY_PARENT` — indistinguishable from the overlay.)
 
 **Flip (op 2) materializes as two independent edits.** Reversing a hierarchy (B⊐A → A⊐B) is staged as a `broaderConcept` overlay on *both* concepts; each materializes independently as a `CHANGE_HIERARCHY_TYPE`. There is no atomic two-node flip unit — neither half corrupts RDF on its own, and a half-applied flip is reported per-concept in `failed` for the user to re-run. Only `CONVERT_TO_HIERARCHY` (op 6) is a genuinely gated two-call unit.
 
 **Error cases the FE handles.** `error` is a closed enum (`DiagramFailureCode`), so a generated client gets a union type rather than a bare `String`; `status` is derived from it and the two can never disagree. The wire values are unchanged:
 
-- `error: "VALIDATION"` (HTTP 400) — the concept edit failed validation; overlay retained, fix and retry.
+- `error: "VALIDATION"` (HTTP 400) — the concept edit failed validation, or the overlay sets a field the concept's type cannot hold; overlay retained, fix and retry.
 - `error: "STALE_BASE"` (HTTP 409) — the underlying concept was edited (via normal `/api/concept`) since the overlay was staged. Overlay retained. **See the recovery rule below.**
 - `error: "CASCADE_CONFLICT"` — op 6 (rel→hierarchy) blocked because another concept's domain/range points at the VZTAH (deleting it would cascade); surface and let the user resolve.
 - `error: "FOREIGN_CONCEPT"` (HTTP 400) — a concept IRI in the change belongs to a different ontology than the diagram's own (either the concept itself, or op 6's `addBroaderOn` / `broader`). The diagram may only write its own ontology's concepts; a legitimate client never produces this.

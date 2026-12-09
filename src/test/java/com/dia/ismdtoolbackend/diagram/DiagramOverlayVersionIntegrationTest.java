@@ -75,8 +75,8 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
     void setUp() {
         when(tdb2.fetchGraph(any())).thenReturn(ModelFactory.createDefaultModel());
         ontology = data.createOntology(SLUG, GRAPH);
-        seedConcept(CLASS_A, "Třída A");
-        seedConcept(CLASS_B, "Třída B");
+        seedConcept(CLASS_A, "Třída A", ConceptType.TRIDA);
+        seedConcept(CLASS_B, "Třída B", ConceptType.TRIDA);
         diagramId = data.createDiagram(ontology, "Test diagram");
     }
 
@@ -84,8 +84,8 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
      * A concept metadata row only — no RDF. The overlay path reads live content through a mocked
      * {@link JenaTDB2Repository} (empty graph → stale node), which does not affect versioning.
      */
-    private void seedConcept(String iri, String name) {
-        data.createConcept(ontology, iri, name, ConceptType.TRIDA);
+    private void seedConcept(String iri, String name, ConceptType type) {
+        data.createConcept(ontology, iri, name, type);
     }
 
     /** Put both classes on the canvas, returning the version of that save. */
@@ -135,7 +135,7 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
     @Test
     void overlayOnSave_stagesForAConceptThatIsNotACanvasNode() {
         seedCanvas();                                  // only CLASS_A and CLASS_B are nodes
-        seedConcept(REL, "vztah");
+        seedConcept(REL, "vztah", ConceptType.VZTAH);
 
         DiagramDto saved = saveWithOverlays(
                 new DiagramLayoutDto.Overlay(DiagramMapper.NODE_ID_PREFIX + REL,
@@ -160,7 +160,7 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
     @Test
     void savingTheLayout_doesNotDiscardAStagedEdit() {
         seedCanvas();
-        seedConcept(REL, "vztah");
+        seedConcept(REL, "vztah", ConceptType.VZTAH);
         saveWithOverlays(new DiagramLayoutDto.Overlay(DiagramMapper.NODE_ID_PREFIX + REL,
                 null, CLASS_B, null, null, null));
 
@@ -185,7 +185,7 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
     @Test
     void omittingOverlaysEntirely_leavesStagedWorkUntouched() {
         seedCanvas();
-        seedConcept(REL, "vztah");
+        seedConcept(REL, "vztah", ConceptType.VZTAH);
         saveWithOverlays(
                 broaderOverlay(CLASS_A, CLASS_B),
                 new DiagramLayoutDto.Overlay(DiagramMapper.NODE_ID_PREFIX + REL,
@@ -214,7 +214,7 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
     @Test
     void savingOneOverlay_leavesTheOthersStaged() {
         seedCanvas();
-        seedConcept(REL, "vztah");
+        seedConcept(REL, "vztah", ConceptType.VZTAH);
         saveWithOverlays(new DiagramLayoutDto.Overlay(DiagramMapper.NODE_ID_PREFIX + REL,
                 null, CLASS_B, null, null, null));
 
@@ -252,7 +252,7 @@ class DiagramOverlayVersionIntegrationTest extends PostgresIntegrationTestBase {
     @Test
     void anAllNullEntry_discardsThatOverlayOnly() {
         seedCanvas();
-        seedConcept(REL, "vztah");
+        seedConcept(REL, "vztah", ConceptType.VZTAH);
         saveWithOverlays(
                 broaderOverlay(CLASS_A, CLASS_B),
                 new DiagramLayoutDto.Overlay(DiagramMapper.NODE_ID_PREFIX + REL,

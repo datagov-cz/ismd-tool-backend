@@ -8,6 +8,7 @@ import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import com.dia.ismdtoolbackend.entity.DiagramNodeEntity;
 import com.dia.ismdtoolbackend.entity.DiagramPendingEditEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
+import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.enums.DiagramEdgeKind;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.mapper.DiagramMapper;
@@ -105,6 +106,12 @@ public class DiagramLayoutReconciler {
             return concept != null ? concept.getGraphName() : null;
         }
 
+        /** The concept's stored type; null when it has no row. */
+        ConceptType typeOf(String conceptIri) {
+            ConceptMetadataEntity concept = byIri.get(conceptIri);
+            return concept != null ? concept.getConceptType() : null;
+        }
+
         /** The concept's {@code updatedAt} at stage time; null when it has no row. */
         LocalDateTime updatedAtOf(String conceptIri) {
             ConceptMetadataEntity concept = byIri.get(conceptIri);
@@ -186,6 +193,8 @@ public class DiagramLayoutReconciler {
                 continue;
             }
             requireSameGraph(diagramGraphName, edit, scope);
+            // A concept with no row is left to Převzít, which reports it as skippedStale.
+            DiagramOverlayFields.requireApplicable(edit, scope.typeOf(iri), iri);
 
             // The stale-base fingerprint is stamped only at first stage; refreshing it on every save
             // would absorb a concurrent concept edit instead of reporting it.
