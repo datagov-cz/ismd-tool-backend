@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.EditConflictException;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputView;
@@ -58,6 +59,9 @@ class ConceptEditOperation {
     private final OfnWriteGate ofnWriteGate;
     private final DiagramIriMover diagramIriMover;
     private final RenamedIriReferences renamedIriReferences;
+
+    static final String CONFLICT_MESSAGE =
+            "Pojem mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu.";
 
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel) {
         return editConcept(conceptId, conceptEditModel, nkdLinkReconciler.live());
@@ -119,6 +123,8 @@ class ConceptEditOperation {
         // read of the critical section (read graph → compute delta → enqueue), so it spans the whole
         // window in which a concurrent edit could enqueue an out-of-order same-aggregate outbox row.
         ConceptMetadataEntity metadata = accessGuard.fetchAndValidateMetadata(conceptId, true);
+        EditConflictException.requireRevision(conceptEditModel.getExpectedRevision(),
+                () -> conceptMetadataRepository.findRevisionById(conceptId), CONFLICT_MESSAGE);
         String graphName = metadata.getGraphName();
         initialGraphGuard.requireInitialGraphApplied(graphName);
 
@@ -281,10 +287,14 @@ class ConceptEditOperation {
                 // Explicit touch: an RDF-only edit dirties no mapped column, so a plain save() would be a
                 // no-op and updatedAt would never move. Also propagates to the parent ontology.
                 metadataTouchService.touchConceptAndOntology(metadata);
+                conceptMetadataRepository.incrementRevision(metadata.getId());
             }
             ConceptMetadataEntity savedMetadata = conceptMetadataRepository.save(metadata);
             log.info("Metadata updated successfully for concept: {}", conceptIRI);
-            return conceptMetadataMapper.toDto(savedMetadata);
+            ConceptMetadataModel result = conceptMetadataMapper.toDto(savedMetadata);
+            // The loaded entity still holds the revision read before the increment.
+            result.setRevision(conceptMetadataRepository.findRevisionById(metadata.getId()).orElse(null));
+            return result;
         } catch (Exception e) {
             log.error("Failed to update concept metadata", e);
             throw new OntologyProcessingException("Nepodařilo se aktualizovat metadata pojmu.", e);

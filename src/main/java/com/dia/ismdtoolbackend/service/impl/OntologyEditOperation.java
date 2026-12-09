@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.EditConflictException;
 import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
@@ -65,6 +66,10 @@ class OntologyEditOperation {
         // The whole graph is read and replaced: no concept write may run, or wait to be applied, meanwhile.
         graphWriteLock.claimUntilCompletion(oldOntologyIRI);
         requireStillAt(id, oldOntologyIRI);
+        // Under the graph claim: a concurrent edit of this vocabulary has committed or not started.
+        EditConflictException.requireRevision(ontologyEditModel.getExpectedRevision(),
+                () -> ontologyMetadataRepository.findRevisionById(id),
+                "Slovník mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu.");
         initialGraphGuard.requireNoUnappliedWrites(oldOntologyIRI);
         Model model = fetchOntologyModel(oldOntologyIRI);
 
@@ -86,8 +91,11 @@ class OntologyEditOperation {
         // touches RDF (name, description) leaves every mapped column identical, so the touch is what
         // makes updatedAt move at all.
         metadataTouchService.touchOntology(metadataEntity);
+        // Only the vocabulary's own edit moves its revision; concept writes move just updatedAt.
+        ontologyMetadataRepository.incrementRevision(metadataEntity.getId());
 
         OntologySummaryDto resultModel = ontologyMetadataMapper.toSummary(metadataEntity);
+        resultModel.setRevision(ontologyMetadataRepository.findRevisionById(metadataEntity.getId()).orElse(null));
         metadataEnricher.enrichMetadataFromRDF(resultModel, metadataEntity);
         resultModel.setConceptCount((int) conceptMetadataRepository.countByGraphName(metadataEntity.getGraphName()));
         return resultModel;

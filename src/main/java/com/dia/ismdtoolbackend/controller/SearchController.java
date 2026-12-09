@@ -77,19 +77,19 @@ public class SearchController {
                 q.trim(), type, source, limit, offset, lang,
                 ontologyIri, relationTypes, securityUser);
 
-        return ResponseEntity.ok(ApiResponseDto.success(response, "Search completed successfully"));
+        return ResponseEntity.ok(ApiResponseDto.success(response, "Vyhledávání úspěšně provedeno."));
     }
 
     private void validateSearchParams(String q, int limit, int offset) {
         if (q == null || q.trim().length() < minQueryLength) {
             throw new IllegalArgumentException(
-                    "Search query must be at least " + minQueryLength + " characters long");
+                    "Hledaný text musí mít alespoň " + minQueryLength + (minQueryLength >= 2 && minQueryLength <= 4 ? " znaky." : " znaků."));
         }
         if (limit < 1 || limit > maxLimit) {
-            throw new IllegalArgumentException("Limit must be between 1 and " + maxLimit);
+            throw new IllegalArgumentException("Parametr limit musí být v rozsahu 1 až " + maxLimit + ".");
         }
         if (offset < 0) {
-            throw new IllegalArgumentException("Offset must be non-negative");
+            throw new IllegalArgumentException("Parametr offset nesmí být záporný.");
         }
     }
 }

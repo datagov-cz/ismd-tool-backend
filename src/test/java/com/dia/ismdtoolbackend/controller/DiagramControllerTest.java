@@ -603,7 +603,7 @@ class DiagramControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("REQUEST_VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString(
-                        "name: Název diagramu může mít nejvýše 255 znaků.")));
+                        "Název diagramu může mít nejvýše 255 znaků.")));
 
         verifyNoInteractions(diagramService);
     }

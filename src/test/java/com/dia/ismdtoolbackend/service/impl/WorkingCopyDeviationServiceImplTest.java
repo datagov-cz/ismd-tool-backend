@@ -225,7 +225,7 @@ class WorkingCopyDeviationServiceImplTest {
         PublishedConceptDeviationModel result = service.deviationFor(IRI);
 
         assertThat(result.getStatus()).isEqualTo(DeviationStatus.QUERY_ERROR);
-        assertThat(result.getErrorMessage()).contains("enricher bug");
+        assertThat(result.getErrorMessage()).isEqualTo("Porovnání s NKD se nezdařilo.");
     }
 
     @Test
