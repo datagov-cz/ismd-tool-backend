@@ -72,7 +72,7 @@ class UsableNameRuleTest {
 
         assertThat(ConceptInputValidator.validate(create)).extracting(ConceptInputValidator.InvalidInput::field)
                 .containsExactly("nameModel");
-        assertThat(ConceptInputValidator.validate(edit)).extracting(ConceptInputValidator.InvalidInput::value)
+        assertThat(ConceptInputValidator.validate(ConceptInputView.of(edit))).extracting(ConceptInputValidator.InvalidInput::value)
                 .containsExactly("!!!");
     }
 }

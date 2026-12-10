@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.DescriptionModel;
@@ -30,7 +31,7 @@ public class OntologyEditor {
         Resource existingOntology = model.getResource(iri);
 
         if (existingOntology == null || !model.containsResource(existingOntology)) {
-            throw new IllegalArgumentException("Ontology with IRI " + iri + " not found in the model");
+            throw new IllegalArgumentException("Slovník " + iri + " v úložišti RDF chybí.");
         }
 
         String newOntologyIRI = renamedIri(existingOntology,
@@ -47,7 +48,7 @@ public class OntologyEditor {
                 Resource targetResource = model.getResource(newOntologyIRI);
                 if (model.containsResource(targetResource)) {
                     throw new OntologyValidationException(
-                            "Ontology with IRI " + newOntologyIRI + " already exists in the model");
+                            "Slovník " + newOntologyIRI + " už v úložišti RDF existuje.");
                 }
             }
         }

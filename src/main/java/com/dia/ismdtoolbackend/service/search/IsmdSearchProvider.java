@@ -172,7 +172,7 @@ public class IsmdSearchProvider implements SearchProvider {
             return new SearchProviderResult(paged, results.size(),
                     totalOntologies, totalConcepts, totalDiagrams,
                     SearchSourceStatus.DEGRADED,
-                    "Fuseki unavailable, returning PostgreSQL results only");
+                    "Úložiště RDF není dostupné, výsledky jsou neúplné.");
         }
 
         return new SearchProviderResult(paged, results.size(), totalOntologies, totalConcepts, totalDiagrams);

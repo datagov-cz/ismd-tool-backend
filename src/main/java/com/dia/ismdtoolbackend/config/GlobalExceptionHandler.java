@@ -9,6 +9,7 @@ import com.dia.ismdtoolbackend.exception.*;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntologyException;
+import jakarta.validation.ConstraintViolation;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -22,6 +23,7 @@ import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -58,6 +60,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponseDto<Void>> handleAccessDenied(AccessDeniedException e) {
         log.error("Access denied: {}", e.getMessage());
         return error(ErrorCode.ACCESS_DENIED);
+    }
+
+    @ExceptionHandler(EditConflictException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleEditConflict(EditConflictException e) {
+        log.info("Edit conflict: {}", e.getMessage());
+        return error(ErrorCode.EDIT_CONFLICT, e.getMessage());
     }
 
     @ExceptionHandler(OntologyCreationConflictException.class)
@@ -206,11 +214,23 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleMethodArgumentNotValid(MethodArgumentNotValidException e) {
         String details = e.getBindingResult().getFieldErrors().stream()
-                .map(fe -> fe.getField() + ": " + (fe.getDefaultMessage() == null ? "neplatná hodnota" : fe.getDefaultMessage()))
+                .map(GlobalExceptionHandler::fieldMessage)
+                .distinct()
                 .reduce((a, b) -> a + "; " + b)
                 .orElse("Neplatná data v požadavku.");
         log.warn("Validation failed: {}", details);
         return error(ErrorCode.REQUEST_VALIDATION_FAILED, "Neplatná data v požadavku: " + details);
+    }
+
+    /** A constraint's own message names the field already; a library default gets the field name before it. */
+    static String fieldMessage(FieldError fe) {
+        String message = fe.getDefaultMessage();
+        if (message == null) {
+            return fe.getField() + ": neplatná hodnota";
+        }
+        boolean own = fe.contains(ConstraintViolation.class)
+                && !fe.unwrap(ConstraintViolation.class).getMessageTemplate().startsWith("{");
+        return own ? message : fe.getField() + ": " + message;
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)

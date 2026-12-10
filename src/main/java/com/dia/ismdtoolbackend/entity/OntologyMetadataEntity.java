@@ -58,4 +58,8 @@ public class OntologyMetadataEntity {
     @LastModifiedDate
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /** Edit revision of the vocabulary. Changed only by the repository's {@code incrementRevision}, never by a save. */
+    @Column(name = "revision", nullable = false, insertable = false, updatable = false)
+    private long revision;
 }

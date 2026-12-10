@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.creator;
 
-import com.dia.ismdtoolbackend.models.concept.*;
 import com.dia.ismdtoolbackend.utility.sparql.SparqlSolutions;
 import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
@@ -19,17 +18,12 @@ final class ConceptCodeListWriter {
 
     /**
      * Writes the code-list structure: the concept links to the číselník, which is a named
-     * subject carrying its type and its NKOD dataset. Both IRIs are mandatory together.
+     * subject carrying its type and its NKOD dataset. {@code ConceptInputValidator}
+     * has rejected one IRI without the other.
      */
     void addCodeListDataset(Resource resource, String codeListIri, String datasetUrl) {
         boolean hasIri = codeListIri != null && !codeListIri.trim().isEmpty();
         boolean hasDataset = datasetUrl != null && !datasetUrl.trim().isEmpty();
-
-        if (!hasIri && !hasDataset) return;
-
-        ConceptValidationUtil.validateCodeListIri(codeListIri);
-        ConceptValidationUtil.validateCodeListDataset(datasetUrl);
-        ConceptValidationUtil.validateCodeListCompleteness(codeListIri, datasetUrl);
 
         if (!hasIri || !hasDataset) return;
 

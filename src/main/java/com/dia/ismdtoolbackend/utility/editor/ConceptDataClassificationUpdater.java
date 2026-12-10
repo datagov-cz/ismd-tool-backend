@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Set;
 
 import static com.dia.ismdtoolbackend.utility.editor.ConceptEditStatements.*;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /**
  * Edits the rdf:type classification of a concept (subjekt/objekt, veřejný/neveřejný) and its privacy

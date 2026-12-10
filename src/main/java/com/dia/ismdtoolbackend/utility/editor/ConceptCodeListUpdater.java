@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Set;
 
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Edits the code list a class concept takes its instances from. */
 class ConceptCodeListUpdater {

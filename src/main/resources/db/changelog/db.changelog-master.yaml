@@ -84,3 +84,5 @@ databaseChangeLog:
       file: db/changelog/v1/030-create-rename-event.yaml
   - include:
       file: db/changelog/v1/031-diagram-node-hidden-properties.yaml
+  - include:
+      file: db/changelog/v1/032-edit-revision.yaml

@@ -510,6 +510,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     void missingConceptIsRejected() {
         assertThatThrownBy(ConceptEditorClassConceptTest.this::edit)
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Concept with IRI " + CONCEPT + " not found in the model");
+                .hasMessage("Pojem " + CONCEPT + " v úložišti RDF chybí.");
     }
 }

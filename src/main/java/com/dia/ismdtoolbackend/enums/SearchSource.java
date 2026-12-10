@@ -43,7 +43,7 @@ public enum SearchSource {
             }
         }
         throw new IllegalArgumentException(
-                "Unknown search source: " + value + ". Valid values: NKD, ISMD, UNPUBLISHED, ALL"
+                "Neznámý zdroj vyhledávání: " + value + ". Platné hodnoty: NKD, ISMD, UNPUBLISHED, ALL"
         );
     }
 
