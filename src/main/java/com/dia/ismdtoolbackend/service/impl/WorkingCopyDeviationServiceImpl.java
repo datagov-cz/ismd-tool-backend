@@ -175,7 +175,7 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
                                                              Optional<ConceptDetailModel> prefetched,
                                                              boolean enrich) {
         if (local == null) {
-            return error(DeviationStatus.QUERY_ERROR, "Local concept detail not available", conceptIri);
+            return error(DeviationStatus.QUERY_ERROR, "Detail pojmu se nepodařilo načíst.", conceptIri);
         }
         try {
             // A non-null prefetched is authoritative, including when it is empty (absent from NKD).
@@ -184,7 +184,7 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
             if (publishedOpt.isEmpty()) {
                 log.warn("Published concept not found in NKD: {}", conceptIri);
                 return error(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD,
-                        "Concept not found in NKD SPARQL endpoint", conceptIri);
+                        "Pojem v NKD nebyl nalezen.", conceptIri);
             }
             // WORKING_COPY: this concept's own IRI is the NKD twin it is compared against.
             PublishedConceptDeviationModel deviation = conceptDeviationComparator.compareConceptDetails(
@@ -196,13 +196,13 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
         } catch (SparqlEndpointUnavailableException e) {
             log.error("NKD unavailable while checking working-copy deviation for {}: {}", conceptIri, e.getMessage());
             return error(DeviationStatus.ENDPOINT_UNAVAILABLE,
-                    "NKD SPARQL endpoint unavailable: " + e.getMessage(), conceptIri);
+                    "NKD není momentálně dostupná.", conceptIri);
         } catch (Exception e) {
             // Not an upstream outage: a bug or bad local data. QUERY_ERROR keeps the comparison untrusted
             // (no snapshot actions offered) without blaming NKD for a fault on our side.
             log.error("Failed to compute working-copy deviation for {}: {}", conceptIri, e.getMessage(), e);
             return error(DeviationStatus.QUERY_ERROR,
-                    "Deviation check failed: " + e.getMessage(), conceptIri);
+                    "Porovnání s NKD se nezdařilo.", conceptIri);
         }
     }
 

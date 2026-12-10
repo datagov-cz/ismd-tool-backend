@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
 import jakarta.persistence.QueryHint;
@@ -15,6 +16,15 @@ import java.util.List;
 import java.util.Optional;
 
 public interface OntologyMetadataRepository extends JpaRepository<OntologyMetadataEntity, Long> {
+
+    /** The stored edit revision, read from the database rather than from an entity already loaded. */
+    @Query("SELECT o.revision FROM OntologyMetadataEntity o WHERE o.id = :id")
+    Optional<Long> findRevisionById(@Param("id") Long id);
+
+    /** Raises the edit revision in the database; the column is not written by a save. */
+    @Modifying
+    @Query("UPDATE OntologyMetadataEntity o SET o.revision = o.revision + 1 WHERE o.id = :id")
+    int incrementRevision(@Param("id") Long id);
 
     /**
      * Fetch an ontology's metadata row with a {@code SELECT … FOR UPDATE} row lock.

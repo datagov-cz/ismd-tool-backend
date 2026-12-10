@@ -192,7 +192,7 @@ public class SearchServiceImpl implements SearchService {
                                 SourceStatusDto.builder()
                                         .status(SearchSourceStatus.TIMEOUT)
                                         .returnedCount(0)
-                                        .message(providerName + " search timed out")
+                                        .message("Vyhledávání ve zdroji " + providerName + " nestihlo odpovědět včas.")
                                         .build());
                     }
 
@@ -202,7 +202,7 @@ public class SearchServiceImpl implements SearchService {
                             SourceStatusDto.builder()
                                     .status(SearchSourceStatus.ERROR)
                                     .returnedCount(0)
-                                    .message(providerName + " search failed: " + cause.getMessage())
+                                    .message("Vyhledávání ve zdroji " + providerName + " se nezdařilo.")
                                     .build());
                 });
     }
@@ -212,7 +212,7 @@ public class SearchServiceImpl implements SearchService {
             if (requested == SearchSource.ISMD
                     || requested == SearchSource.ALL
                     || requested == SearchSource.UNPUBLISHED) {
-                throw new SecurityException("Authentication required to search ISMD resources");
+                throw new SecurityException("Vyhledávání ve slovnících ISMD je dostupné jen přihlášeným uživatelům.");
             }
             return SearchSource.NKD;
         }

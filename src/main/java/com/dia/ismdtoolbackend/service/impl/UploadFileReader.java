@@ -85,7 +85,7 @@ class UploadFileReader {
     /** Rejects an empty, oversized or unsupported file, then parses it. */
     OntModel read(MultipartFile file) throws IOException {
         if (file.isEmpty()) {
-            throw new EmptyFileException("Uploaded file is empty");
+            throw new EmptyFileException("Nahraný soubor je prázdný.");
         }
 
         long maxBytes = DataSize.parse(maxFileSizeConfig).toBytes();

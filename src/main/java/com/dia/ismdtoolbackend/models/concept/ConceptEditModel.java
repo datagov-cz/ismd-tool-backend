@@ -23,7 +23,7 @@ import java.util.List;
         @JsonSubTypes.Type(value = RelationshipConceptEditModel.class, name = "VZTAH")
 })
 public abstract class ConceptEditModel {
-    @NotBlank
+    @NotBlank(message = "Typ pojmu je povinný.")
     protected String conceptType;
     protected String namespace;
     protected NameModel nameModel;
@@ -37,6 +37,8 @@ public abstract class ConceptEditModel {
     protected List<String> relatedLegalSource;
     protected List<String> exactMatch;
     protected Boolean inTezaurus;
+    /** The concept's {@code revision} the form was loaded at; a save against a newer one answers 409 EDIT_CONFLICT. */
+    protected Long expectedRevision;
 
     public abstract ConceptType getConceptTypeEnum();
 }

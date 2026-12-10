@@ -48,11 +48,11 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
                                                             String linkType, OwnerChangeSet ownerChangeSet,
                                                             NkdLookup nkd) {
         if (!SnapshotLinkType.isAllowed(linkType)) {
-            throw new OntologyValidationException("Link to a published NKD concept is allowed only for "
-                    + java.util.Arrays.toString(SnapshotLinkType.values()) + ", not '" + linkType + "'.");
+            throw new OntologyValidationException("Odkaz na publikovaný pojem NKD je povolen jen pro "
+                    + java.util.Arrays.toString(SnapshotLinkType.values()) + ", ne pro '" + linkType + "'.");
         }
         if (!SparqlIriValidator.isSafeHttpIri(nkdIri)) {
-            throw new OntologyValidationException("Unsafe NKD IRI for snapshot: " + nkdIri);
+            throw new OntologyValidationException("Neplatné IRI pojmu NKD: " + nkdIri);
         }
 
         String graphName = owner.getGraphName();
@@ -133,14 +133,14 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
     private PublishedConceptDeviationModel computeDeviation(NkdConceptSnapshotEntity snapshot, NkdLookup nkd) {
         ConceptDetailModel local = snapshot.getSnapshot();
         if (local == null) {
-            return error(snapshot, DeviationStatus.QUERY_ERROR, "Stored snapshot detail unavailable");
+            return error(snapshot, DeviationStatus.QUERY_ERROR, "Uložená kopie pojmu není dostupná.");
         }
         Optional<NkdLookup.Fetched> fetched = nkd.concept(snapshot.getNkdIri());
         if (fetched.isEmpty()) {
-            return error(snapshot, DeviationStatus.ENDPOINT_UNAVAILABLE, "NKD unavailable");
+            return error(snapshot, DeviationStatus.ENDPOINT_UNAVAILABLE, "NKD není momentálně dostupná.");
         }
         if (fetched.get().published().isEmpty()) {
-            return error(snapshot, DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD, "Concept not found in NKD");
+            return error(snapshot, DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD, "Pojem v NKD nebyl nalezen.");
         }
         try {
             // LINK_TARGET: the stored copy is compared against the foreign NKD concept it was copied from.
@@ -150,7 +150,7 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
             // Not an upstream outage: a bug or bad stored data. QUERY_ERROR keeps the comparison untrusted
             // without blaming NKD for a fault on our side.
             log.error("Deviation check failed for snapshot {}: {}", snapshot.getNkdIri(), e.getMessage(), e);
-            return error(snapshot, DeviationStatus.QUERY_ERROR, "Deviation check failed: " + e.getMessage());
+            return error(snapshot, DeviationStatus.QUERY_ERROR, "Porovnání s NKD se nezdařilo.");
         }
     }
 

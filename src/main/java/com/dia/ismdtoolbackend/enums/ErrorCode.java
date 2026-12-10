@@ -81,6 +81,10 @@ public enum ErrorCode {
     VALIDATION_REPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Validační report se nepodařilo uložit nebo načíst."),
     VALIDATION_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Validační služba není momentálně dostupná."),
 
+    // Concurrent edit
+    EDIT_CONFLICT(HttpStatus.CONFLICT,
+            "Záznam mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu."),
+
     // Diagram
     DIAGRAM_VERSION_CONFLICT(HttpStatus.CONFLICT, "Diagram mezitím uložil někdo jiný."),
     DIAGRAM_NAME_CONFLICT(HttpStatus.CONFLICT, "Diagram s tímto názvem už ve slovníku existuje."),

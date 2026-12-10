@@ -55,7 +55,7 @@ public class ConceptEditor {
         Resource existingConcept = model.getResource(conceptIri);
 
         if (existingConcept == null || !model.containsResource(existingConcept)) {
-            throw new IllegalArgumentException("Concept with IRI " + conceptIri + " not found in the model");
+            throw new IllegalArgumentException("Pojem " + conceptIri + " v úložišti RDF chybí.");
         }
 
         // Rejects the whole edit (HTTP 400) before any model mutation.
@@ -96,7 +96,7 @@ public class ConceptEditor {
             ConceptTypeEditor typeEditor = typeEditors.get(editModel.getConceptTypeEnum());
             if (typeEditor == null) {
                 throw new IllegalArgumentException(
-                        "Unsupported concept type: " + editModel.getConceptTypeEnum());
+                        "Nepodporovaný typ pojmu: " + editModel.getConceptTypeEnum());
             }
             typeEditor.edit(editModel, context, model, statementsToRemove, statementsToAdd);
             dropUnchanged(statementsToRemove, statementsToAdd);

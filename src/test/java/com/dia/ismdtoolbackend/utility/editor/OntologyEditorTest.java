@@ -181,7 +181,7 @@ class OntologyEditorTest {
 
             assertThatThrownBy(() -> ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI))
                     .isExactlyInstanceOf(OntologyValidationException.class)
-                    .hasMessage("Ontology with IRI " + NEW_IRI + " already exists in the model");
+                    .hasMessage("Slovník " + NEW_IRI + " už v úložišti RDF existuje.");
             assertThat(model.isIsomorphicWith(before)).isTrue();
         }
     }
@@ -301,7 +301,7 @@ class OntologyEditorTest {
         void vocabularyMissingFromTheModelIsRejected() {
             assertThatThrownBy(() -> ontologyEditor.editOntology(edit("X", null), model, OLD_NS, OLD_IRI))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Ontology with IRI " + OLD_IRI + " not found in the model");
+                    .hasMessage("Slovník " + OLD_IRI + " v úložišti RDF chybí.");
         }
 
         @Test

@@ -25,12 +25,12 @@ import java.util.List;
         @JsonSubTypes.Type(value = RelationshipConceptModel.class, name = "VZTAH")
 })
 public abstract class ConceptCreateModel {
-    @NotBlank
+    @NotBlank(message = "Chybí slovník, do kterého pojem patří.")
     protected String ontologyGraphName;
-    @NotBlank
+    @NotBlank(message = "Typ pojmu je povinný.")
     protected String conceptType;
     protected String namespace;
-    @NotNull
+    @NotNull(message = "Název je povinný.")
     @Valid
     protected NameModel nameModel;
     protected String identifier;

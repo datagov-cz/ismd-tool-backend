@@ -45,7 +45,7 @@ class OpenApiErrorResponsesTest {
     @Test
     void publicReadHasNoAuthStatuses() {
         Operation list = ok();
-        customised("/api/ontology/list", new PathItem().get(list));
+        customised("/api/codelist/property-datatypes", new PathItem().get(list));
 
         assertThat(list.getResponses()).containsOnlyKeys("200", "400", "500");
     }
@@ -56,6 +56,22 @@ class OpenApiErrorResponsesTest {
         customised("/api/nkd/ontology/detail", new PathItem().get(detail));
 
         assertThat(detail.getResponses()).containsOnlyKeys("200", "400", "404", "500", "502", "503");
+    }
+
+    @Test
+    void ismdReadRequiresAuth() {
+        Operation list = ok();
+        customised("/api/ontology/list", new PathItem().get(list));
+
+        assertThat(list.getResponses()).containsKeys("401", "403");
+    }
+
+    @Test
+    void conceptsByIriAcceptsAnonymousNkdButAnswers401() {
+        Operation concepts = ok();
+        customised("/api/ontology/concepts", new PathItem().get(concepts));
+
+        assertThat(concepts.getResponses()).containsKey("401").doesNotContainKey("403");
     }
 
     @Test

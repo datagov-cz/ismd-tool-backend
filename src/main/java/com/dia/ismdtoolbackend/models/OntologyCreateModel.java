@@ -9,10 +9,10 @@ import lombok.Getter;
 @Data
 public class OntologyCreateModel {
     private String namespace;
-    @NotNull
+    @NotNull(message = "Název je povinný.")
     @Valid
     private NameModel nameModel;
-    @NotNull
+    @NotNull(message = "Popis je povinný.")
     @Valid
     private DescriptionModel descriptionModel;
 }

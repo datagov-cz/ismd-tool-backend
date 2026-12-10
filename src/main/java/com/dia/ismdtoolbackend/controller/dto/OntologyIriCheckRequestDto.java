@@ -9,6 +9,6 @@ public record OntologyIriCheckRequestDto(
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String namespace,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotNull @Valid NameModel nameModel
+        @NotNull(message = "Název je povinný.") @Valid NameModel nameModel
 ) {
 }
