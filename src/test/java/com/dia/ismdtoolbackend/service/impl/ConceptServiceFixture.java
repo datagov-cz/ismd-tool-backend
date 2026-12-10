@@ -128,4 +128,23 @@ public final class ConceptServiceFixture {
     private InitialGraphGuard initialGraphGuard() {
         return new InitialGraphGuard(outboxRepository);
     }
+
+    /**
+     * Answers every concept the request refers to as one of {@code graph}'s, for tests about something else;
+     * the reference rule has its own tests.
+     */
+    public ConceptServiceFixture referencedConceptsExistIn(String graph) {
+        org.mockito.Mockito.lenient().when(conceptMetadataRepository.findByConceptIriIn(org.mockito.ArgumentMatchers.anyList()))
+                .thenAnswer(inv -> {
+                    java.util.List<String> iris = inv.getArgument(0);
+                    return iris.stream().map(iri -> {
+                        com.dia.ismdtoolbackend.entity.ConceptMetadataEntity c =
+                                new com.dia.ismdtoolbackend.entity.ConceptMetadataEntity();
+                        c.setConceptIri(iri);
+                        c.setGraphName(graph);
+                        return c;
+                    }).toList();
+                });
+        return this;
+    }
 }

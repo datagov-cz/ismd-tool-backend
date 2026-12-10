@@ -50,6 +50,7 @@ class ConceptCreateOfnSafetyNetTest {
         conceptMetadataRepository = fixture.conceptMetadataRepository();
         ontologyMetadataRepository = fixture.ontologyMetadataRepository();
         outboxWriter = fixture.outboxWriter();
+        fixture.referencedConceptsExistIn(GRAPH);
         operation = fixture.buildCreateOperation();
     }
 

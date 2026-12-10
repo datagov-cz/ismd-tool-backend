@@ -8,6 +8,11 @@ import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
+import com.dia.ismdtoolbackend.utility.validation.ValidVocabulary;
+import com.dia.ismdtoolbackend.models.OntologyCreateModel;
+import com.dia.ismdtoolbackend.models.OntologyEditModel;
+import org.apache.jena.rdf.model.Resource;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
@@ -20,6 +25,8 @@ import org.apache.jena.update.UpdateExecution;
 import org.apache.jena.update.UpdateProcessor;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -29,8 +36,8 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Every path that writes concept input goes through {@link ConceptInputValidator}, and every other RDF write is
- * listed here with its reason. A failing list means a new write path: decide how it validates concept input
+ * Every path that writes concept input goes through {@link ConceptInputValidator}, every vocabulary create, edit
+ * and upload through {@link OntologyInputValidator}, and every other RDF write is listed here with its reason. A failing list means a new write path: decide how it validates concept input
  * before adding it. The paths are described in {@code docs/workflows/concept-validation-paths.html}.
  *
  * <p>These rules see calls, not their order or outcome; {@code ConceptValidationParityTest} proves that invalid
@@ -71,6 +78,18 @@ class ConceptWritePathRulesTest {
                 .containsExactlyInAnyOrder("editConcept", "renamedIri");
     }
 
+    /**
+     * A reference into the vocabulary's own namespace must name one of its concepts. Checked by the operations,
+     * which hold the repository: the edit (form, diagram, sync) and both creates through one helper. The AI create
+     * names its own concepts by ref and refuses an own-namespace IRI while preparing the request.
+     */
+    @Test
+    void ownReferencesAreCheckedByTheEditAndTheCreates() {
+        assertThat(callersOf(ConceptInputValidator.class, "requireKnownReferences")).containsExactlyInAnyOrder(
+                "ConceptEditOperation.editConcept",
+                "ConceptCreateOperation.requireKnownReferences");   // from createConcept and createConcepts
+    }
+
     @Test
     void theUploadValidatesAndChecksConformance() {
         assertThat(callersOf(ConceptInputValidator.class, "validate")).containsExactly("UploadConceptGate.findInvalid");
@@ -84,7 +103,7 @@ class ConceptWritePathRulesTest {
         }
     }
 
-    // --- Vocabulary RDF: no concept input, validated by the operations ----------
+    // --- Vocabulary RDF is built and edited in one place each, which validates ---
 
     @Test
     void vocabulariesAreBuiltAndEditedOnlyByTheseOperations() {
@@ -95,12 +114,39 @@ class ConceptWritePathRulesTest {
                 .containsExactly("OntologyEditOperation.performOntologyEdit");
     }
 
+    /** A create builds only from what the validator passed: the factory takes nothing else. */
+    @Test
+    void vocabulariesAreBuiltOnlyFromValidatedInput() {
+        assertThat(constructorsOf(type -> type.isEquivalentTo(ValidVocabulary.class)))
+                .containsExactly("OntologyInputValidator");
+        assertThat(MAIN_CLASSES.get(OntologyModelFactory.class).getMethods().stream()
+                .filter(method -> method.getModifiers().contains(JavaModifier.PUBLIC))
+                .map(method -> method.getName() + method.getRawParameterTypes().stream()
+                        .map(JavaClass::getSimpleName).toList()))
+                .containsExactly("create[ValidVocabulary]");
+    }
+
+    @Test
+    void theCreatesTheEditorAndTheUploadValidateTheVocabulary() {
+        assertThat(callersOf(OntologyInputValidator.class, "requireValid", OntologyCreateModel.class, String.class))
+                .containsExactlyInAnyOrder("OntologyCreateOperation.createOntology",
+                        "OntologyCreateOperation.createWithConcepts");
+        assertThat(callersOf(OntologyInputValidator.class, "requireValid",
+                OntologyEditModel.class, Resource.class, String.class))
+                .containsExactly("OntologyEditor.editOntology");
+        assertThat(callersOf(OntologyInputValidator.class, "validateUploaded"))
+                .containsExactly("OntologyUploadServiceImpl.uploadFromFile");
+        assertThat(callersOf(OntologyInputValidator.class, "checkIri"))
+                .containsExactly("OntologyCreateOperation.checkIri");
+        assertThat(callersOf(OntologyInputValidator.class, "iriProblems")).isEmpty();
+    }
+
     // --- The outbox --------------------------------------------------------------
 
     @Test
     void rdfIsQueuedOnlyByTheseOperations() {
         assertThat(callersOf(OutboxWriter.class, "enqueueUpsert")).containsExactlyInAnyOrder(
-                "ConceptCreateOperation.createConcept",     // through ConceptCreator
+                "ConceptCreateOperation.createOne",         // through ConceptCreator
                 "ConceptEditOperation.editConcept",         // through ConceptEditor
                 "NkdSnapshotEndpointServiceImpl.flush",     // NKD link delta, no concept input
                 "NkdSnapshotOwnerWarmer.warmOwner");        // NKD link delta, no concept input
@@ -177,7 +223,8 @@ class ConceptWritePathRulesTest {
 
     private static Set<String> constructorsOf(Predicate<JavaClass> type) {
         return MAIN_CLASSES.stream()
-                .flatMap(javaClass -> javaClass.getConstructorCallsFromSelf().stream())
+                .flatMap(javaClass -> Stream.concat(javaClass.getConstructorCallsFromSelf().stream(),
+                        javaClass.getConstructorReferencesFromSelf().stream()))
                 .filter(call -> type.test(call.getTargetOwner()) && !call.getOriginOwner().equals(call.getTargetOwner()))
                 .map(call -> call.getOriginOwner().getSimpleName())
                 .collect(Collectors.toSet());
@@ -185,6 +232,25 @@ class ConceptWritePathRulesTest {
 
     private static Set<String> callersOf(Class<?> owner, String method) {
         return callersOf(MAIN_CLASSES.get(owner), method);
+    }
+
+    /** Callers of the one overload of {@code method} that takes {@code parameters}. */
+    private static Set<String> callersOf(Class<?> owner, String method, Class<?>... parameters) {
+        List<String> wanted = Arrays.stream(parameters).map(Class::getName).toList();
+        assertThat(MAIN_CLASSES.get(owner).getMethods()).as(owner.getSimpleName() + "." + method + wanted)
+                .anyMatch(m -> m.getName().equals(method) && parameterNames(m).equals(wanted));
+        return accesses()
+                .filter(access -> access.getTargetOwner().isEquivalentTo(owner)
+                        && access.getTarget().getName().equals(method)
+                        && access.getTarget().getRawParameterTypes().stream().map(JavaClass::getName).toList()
+                        .equals(wanted)
+                        && !access.getOriginOwner().isEquivalentTo(owner))
+                .map(ConceptWritePathRulesTest::origin)
+                .collect(Collectors.toSet());
+    }
+
+    private static List<String> parameterNames(JavaCodeUnit method) {
+        return method.getRawParameterTypes().stream().map(JavaClass::getName).toList();
     }
 
     /** {@code Class.method} of every caller outside the class; a lambda or method reference counts too. */

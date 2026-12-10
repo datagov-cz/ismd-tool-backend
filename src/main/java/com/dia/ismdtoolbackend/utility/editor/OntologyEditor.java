@@ -8,6 +8,7 @@ import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.*;
@@ -35,7 +36,9 @@ public class OntologyEditor {
         }
 
         String newOntologyIRI = renamedIri(existingOntology,
-                editModel.getNameModel() == null ? null : editModel.getNameModel().getName());
+                editModel == null || editModel.getNameModel() == null ? null : editModel.getNameModel().getName());
+        // Rejects the whole edit (HTTP 400) before any model mutation.
+        OntologyInputValidator.requireValid(editModel, existingOntology, newOntologyIRI);
         boolean nameChanged = !newOntologyIRI.equals(iri);
         String newNamespace = oldNamespace;
 

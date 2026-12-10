@@ -445,6 +445,10 @@ class ConceptCreateOperationTest {
             });
             givenCreatable(model, OWN_CLASS, NKD_CLASS);
             givenSaves();
+            ConceptMetadataEntity ownClass = new ConceptMetadataEntity();
+            ownClass.setConceptIri(OWN_CLASS);
+            ownClass.setGraphName(GRAPH_NAME);
+            when(conceptMetadataRepository.findByConceptIriIn(List.of(OWN_CLASS))).thenReturn(List.of(ownClass));
 
             assertThat(operation.createConcept(model, USER_ID).getId()).isEqualTo(CONCEPT_ID);
             verify(nkdSparqlClient, never()).findPublishedAmong(org.mockito.ArgumentMatchers.anyList());

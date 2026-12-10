@@ -318,7 +318,7 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
         ConceptMetadataEntity rel = create(relModel("em vztah", a.getConceptIri(), b.getConceptIri()));
         String relIri = rel.getConceptIri();
 
-        String match = "https://slovnik.gov.cz/g/pojem/jiny";
+        String match = "https://slovnik.gov.cz/jiny-slovnik/pojem/jiny";
         DiagramPendingEdit overlay = new DiagramPendingEdit();
         overlay.setExactMatch(List.of(match));
         stageNode(relIri, overlay);
@@ -403,6 +403,31 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
 
     // The mirror of the above: an unresolvable FOREIGN domain stays tolerated. It becomes an ordinary triple
     // object, so tightening the guard to "must resolve" would break legitimate cross-vocabulary references.
+    /** A range repointed at a deleted class of the vocabulary is refused by the concept validator, not written. */
+    @Test
+    void materialize_rangeTargetDeletedFromOwnGraph_isAValidationFailure_andWritesNoDanglingTriple() {
+        ConceptMetadataEntity a = create(classModel("Gone A"));
+        ConceptMetadataEntity b = create(classModel("Gone B"));
+        ConceptMetadataEntity gone = create(classModel("Gone C"));
+        ConceptMetadataEntity rel = create(relModel("gone vztah", a.getConceptIri(), b.getConceptIri()));
+        String goneIri = gone.getConceptIri();
+        conceptService.deleteConcept(gone.getId());
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setDomain(a.getConceptIri());
+        overlay.setRange(goneIri);
+        stageNode(rel.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).isEmpty();
+        assertThat(result.failed()).singleElement().satisfies(f -> {
+            assertThat(f.error()).isEqualTo(DiagramFailureCode.VALIDATION);
+            assertThat(f.message()).contains("range='" + goneIri + "'");
+        });
+        assertThat(objectsOf(rel.getConceptIri(), RDFS.range)).containsExactly(b.getConceptIri());
+        assertThat(stagedEdit(rel.getConceptIri())).isNotNull();
+    }
+
     @Test
     void materialize_domainTargetForeignAndUnresolvable_isStillApplied() {
         ConceptMetadataEntity owner = create(classModel("Foreign Owner"));

@@ -31,6 +31,8 @@ import org.apache.jena.vocabulary.DCTerms;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.NullSource;
+import java.util.Set;
+
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -597,5 +599,79 @@ class ConceptInputValidatorTest {
                 .isEqualTo("Třída nemůže být současně veřejná");
         assertThat(new InvalidInput("exactMatch", "x", "neplatné IRI").toString())
                 .isEqualTo("exactMatch='x' (neplatné IRI)");
+    }
+
+    @org.junit.jupiter.api.Nested
+    class KnownReferences {
+
+        private static final String VOCABULARY = "https://slovník.gov.cz/test";
+        private static final String OWN = VOCABULARY + "/pojem/a";
+        private static final String OTHER_OWN = VOCABULARY + "/pojem/b";
+        private static final String FOREIGN = "https://slovník.gov.cz/jiný/pojem/a";
+
+        private final java.util.List<java.util.Collection<String>> asked = new java.util.ArrayList<>();
+
+        private ConceptInputValidator.VocabularyConcepts holding(String... existing) {
+            return iris -> {
+                asked.add(iris);
+                return java.util.Arrays.stream(existing).filter(iris::contains).collect(java.util.stream.Collectors.toSet());
+            };
+        }
+
+        private ConceptInputView vztah(String domain, String range, String... exactMatch) {
+            com.dia.ismdtoolbackend.models.concept.RelationshipConceptModel m =
+                    new com.dia.ismdtoolbackend.models.concept.RelationshipConceptModel();
+            m.setConceptType("vztah");
+            m.setDomain(domain);
+            m.setRange(range);
+            m.setExactMatch(java.util.List.of(exactMatch));
+            return ConceptInputView.of(m);
+        }
+
+        @Test
+        void anUnknownOwnReference_isNamedWithItsField() {
+            assertThat(ConceptInputValidator.unknownReferences(java.util.List.of(vztah(OWN, OTHER_OWN)), Set.of(),
+                    VOCABULARY, holding(OWN)))
+                    .containsExactly(new ConceptInputValidator.InvalidInput("range", OTHER_OWN,
+                            ConceptInputValidator.REASON_UNKNOWN_CONCEPT));
+        }
+
+        @Test
+        void exactMatchIsAReferenceToo() {
+            assertThat(ConceptInputValidator.unknownReferences(java.util.List.of(vztah(null, null, OWN)), Set.of(),
+                    VOCABULARY, holding()))
+                    .extracting(ConceptInputValidator.InvalidInput::field).containsExactly("exactMatch");
+        }
+
+        @Test
+        void foreignReferences_areNotLookedUp() {
+            assertThat(ConceptInputValidator.unknownReferences(java.util.List.of(vztah(FOREIGN, FOREIGN)), Set.of(),
+                    VOCABULARY, holding())).isEmpty();
+            assertThat(asked).as("nothing own to ask about").isEmpty();
+        }
+
+        @Test
+        void referencesTheStoredConceptHolds_areNotJudged() {
+            assertThat(ConceptInputValidator.unknownReferences(java.util.List.of(vztah(OWN, OTHER_OWN)),
+                    Set.of(OWN, OTHER_OWN), VOCABULARY, holding())).isEmpty();
+            assertThat(asked).isEmpty();
+        }
+
+        @Test
+        void theWholeRequestIsAskedAboutOnce() {
+            ConceptInputValidator.unknownReferences(java.util.List.of(vztah(OWN, OTHER_OWN), vztah(OTHER_OWN, OWN)),
+                    Set.of(), VOCABULARY, holding(OWN, OTHER_OWN));
+
+            assertThat(asked).singleElement().satisfies(iris -> assertThat(iris).containsExactlyInAnyOrder(OWN, OTHER_OWN));
+        }
+
+        @Test
+        void requireKnownReferences_refusesWithTheConceptValidationError() {
+            assertThatThrownBy(() -> ConceptInputValidator.requireKnownReferences(java.util.List.of(vztah(OWN, OWN)),
+                    Set.of(), VOCABULARY, holding()))
+                    .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                    .hasMessageStartingWith("Neplatné odkazy na pojmy: ")
+                    .hasMessageContaining("domain='" + OWN + "'");
+        }
     }
 }
