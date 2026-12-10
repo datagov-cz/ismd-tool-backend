@@ -197,7 +197,7 @@ public final class ConceptInputValidator {
 
     private static void reject(String intro, List<InvalidInput> problems) {
         if (!problems.isEmpty()) {
-            throw new ConceptValidationException(intro + ": " + join(problems));
+            throw new ConceptValidationException(intro, join(problems));
         }
     }
 
