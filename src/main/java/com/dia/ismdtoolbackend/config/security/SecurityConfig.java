@@ -26,21 +26,21 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    /** Served by the search chain: anonymous allowed, a token is validated when sent. */
-    public static final String[] SEARCH_PATHS = {"/api/search/**"};
+    /**
+     * Served by the optional-auth chain: anonymous allowed, a token is validated when sent. The handler decides
+     * what an anonymous caller may see: NKD only, never ISMD-local data.
+     */
+    public static final String[] OPTIONAL_AUTH_PATHS = {"/api/search/**", "/api/ontology/concepts"};
 
-    /** Served by the public chain without authentication. Everything else needs a valid token. */
+    /**
+     * Served by the public chain without authentication. Everything else needs a valid token. Every ISMD
+     * vocabulary is a draft or a working copy, so ISMD-local reads are never public: the published version lives
+     * in NKD.
+     */
     public static final String[] PUBLIC_PATHS = {
             "/actuator/health",
             "/actuator/health/*",
             "/actuator/info",
-            "/api/ontology/*/download",
-            "/api/ontology/*/detail",
-            "/api/ontology/*/validation-report",
-            "/api/ontology/concepts",
-            "/api/ontology/concepts/resolve",
-            "/api/ontology/list",
-            "/api/concept/*/detail",
             "/api/nkd/ontology/list",
             "/api/nkd/ontology/detail",
             "/api/nkd/ontology/all",
@@ -103,7 +103,7 @@ public class SecurityConfig {
     }
 
     /**
-     * Search security filter chain for /api/search/** endpoints.
+     * Optional-auth security filter chain for {@link #OPTIONAL_AUTH_PATHS} (search and vocabulary concepts by IRI).
      * Allows anonymous access but processes JWT if present (to populate SecurityUser).
      * <p>
      * Order(0) ensures this chain is evaluated before all others.
@@ -119,7 +119,7 @@ public class SecurityConfig {
 
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
-                .securityMatcher(SEARCH_PATHS)
+                .securityMatcher(OPTIONAL_AUTH_PATHS)
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().permitAll()
                 )
@@ -136,7 +136,7 @@ public class SecurityConfig {
                             // return 401 instead of silently degrading to anonymous
                             String authHeader = request.getHeader("Authorization");
                             if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                                log.warn("Invalid JWT token on search endpoint: {}", authException.getMessage());
+                                log.warn("Invalid JWT token on optional-auth endpoint: {}", authException.getMessage());
                                 response.setStatus(401);
                                 response.setContentType("application/json;charset=UTF-8");
                                 response.getWriter().write(
@@ -208,6 +208,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Explicitly configured authenticated endpoints
                         .requestMatchers(HttpMethod.GET, "/api/user/me").authenticated()
+                        // ISMD-local reads: drafts and working copies, never public.
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/list").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/detail").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/download").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/validation-report").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/ontology/concepts/resolve").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/concept/*/detail").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/upload").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/create").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/check-iri").authenticated()
