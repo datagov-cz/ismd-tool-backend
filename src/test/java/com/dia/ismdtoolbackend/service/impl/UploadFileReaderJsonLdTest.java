@@ -19,7 +19,7 @@ import static com.dia.ismdtoolbackend.testsupport.rdf.RdfAssert.assertIsomorphic
 @DisplayName("UploadFileReader - JSON-LD re-upload of an export")
 class UploadFileReaderJsonLdTest {
 
-    private final UploadFileReader reader = new UploadFileReader("10MB", 10);
+    private final UploadFileReader reader = new UploadFileReader("10MB", 10, null);
 
     @Test
     @DisplayName("an exported vocabulary reads back with its timestamps")

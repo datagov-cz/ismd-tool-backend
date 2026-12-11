@@ -32,6 +32,12 @@ public class ValidationServiceConfig {
      */
     private Duration readTimeout = Duration.ofSeconds(15);
 
+    /**
+     * Read timeout for converting an uploaded XLSX/XML file to OFN. Conversion runs no SHACL or NKD check; the
+     * conversion and the parse of its output share the upload's parse deadline.
+     */
+    private Duration conversionReadTimeout = Duration.ofSeconds(30);
+
     private Breaker breaker = new Breaker();
 
     @Data

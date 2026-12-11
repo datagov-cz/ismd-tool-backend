@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.ofn.OfnConfiguration;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.IsmdToolBackendApplication;
 import com.dia.ismdtoolbackend.client.ValidationClient;
+import com.dia.ismdtoolbackend.client.validation.ValidationConversionClient;
 import com.dia.ismdtoolbackend.config.AsyncConfig;
 import com.dia.ismdtoolbackend.controller.dto.OntologyUploadResultDto;
 import com.dia.ismdtoolbackend.controller.dto.RejectedConceptDto;
@@ -108,6 +109,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
     @MockitoBean private com.dia.ismdtoolbackend.outbox.OutboxEntryRepository outboxRepository;
     @MockitoBean private JenaTDB2Repository jenaTDB2Repository;
     @MockitoBean private ValidationClient validationClient;
+    @MockitoBean private ValidationConversionClient conversionClient;
     @MockitoBean private PublishedResourceUtil publishedResourceUtil;
     /** A spy on the real mapper, so a test can make one {@code toDto} call fail. */
     @MockitoSpyBean private OntologyMetadataMapper ontologyMetadataMapper;
