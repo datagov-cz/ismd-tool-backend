@@ -3,6 +3,7 @@ package com.dia.ismdtoolbackend.config;
 import com.dia.ismdtoolbackend.controller.dto.ApiResponseDto;
 import com.dia.ismdtoolbackend.controller.dto.DownloadBlockedByValidationDto;
 import com.dia.ismdtoolbackend.controller.dto.MissingInSchemeDecisionDto;
+import com.dia.ismdtoolbackend.controller.dto.UploadConversionFailureDto;
 import com.dia.ismdtoolbackend.controller.dto.ValidationErrorSummaryDto;
 import com.dia.ismdtoolbackend.enums.ErrorCode;
 import com.dia.ismdtoolbackend.exception.*;
@@ -316,6 +317,15 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponseDto<Void>> handleOntologyUploadFileTooLarge(OntologyUploadFileTooLargeException e) {
         log.warn("Ontology upload rejected, file too large: {}", e.getMessage());
         return error(ErrorCode.UPLOAD_FILE_TOO_LARGE, e.getMessage());
+    }
+
+    @ExceptionHandler(UploadConversionFailedException.class)
+    public ResponseEntity<ApiResponseDto<UploadConversionFailureDto>> handleUploadConversionFailed(
+            UploadConversionFailedException e) {
+        log.warn("Ontology upload rejected, the validator could not convert the file ({}): {}",
+                e.getValidatorErrorCode(), e.getMessage());
+        return error(ErrorCode.UPLOAD_CONVERSION_FAILED, e.getMessage(),
+                new UploadConversionFailureDto(e.getValidatorErrorCode()));
     }
 
     @ExceptionHandler(OntologyUploadParseException.class)

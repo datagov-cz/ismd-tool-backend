@@ -59,6 +59,7 @@ public enum ErrorCode {
     UPLOAD_IRI_TRAILING_SLASH_COLLISION(HttpStatus.BAD_REQUEST,
             "Nahraný soubor obsahuje IRI, která se liší pouze koncovým lomítkem."),
     UPLOAD_IN_PROGRESS(HttpStatus.CONFLICT, "Tento slovník se právě nahrává."),
+    UPLOAD_CONVERSION_FAILED(HttpStatus.BAD_REQUEST, "Soubor se nepodařilo převést na slovník dle OFN Slovníky."),
     UPLOAD_OFN_NONCONFORMANT(HttpStatus.BAD_REQUEST, "Nahraný slovník nesplňuje standard OFN Slovníky."),
     UPLOAD_CONCEPT_TYPE_CONFLICT(HttpStatus.BAD_REQUEST,
             "Nahraný slovník obsahuje pojmy typované zároveň jako vlastnost i vztah."),

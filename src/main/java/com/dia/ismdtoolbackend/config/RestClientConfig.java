@@ -37,6 +37,19 @@ public class RestClientConfig {
                 .build();
     }
 
+    /** The validator's converter, with its own longer read timeout. */
+    @Bean
+    public RestClient validationConversionRestClient(ValidationServiceConfig config) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(config.getConnectTimeout())
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(config.getConversionReadTimeout());
+        return RestClient.builder()
+                .requestFactory(requestFactory)
+                .build();
+    }
+
     @Bean
     public RestClient aiRestClient(AiServiceConfig config, JsonMapper jsonMapper) {
         HttpClient httpClient = HttpClient.newBuilder()

@@ -1,0 +1,1621 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd" identifier="id-63dbdc3529984029bb5d99c13bf1aa97">
+  <name xml:lang="en">Příkladový slovník z metodiky popisu dat</name>
+  <documentation xml:lang="en">Slovník dle metodiky popisu dat Digitální a informační agentury.&#xD;
+Popis samotného slovníku pište do "Properties", položka "popis slovníku"&#xD;
+Verze šablony v1.1</documentation>
+  <properties>
+    <property propertyDefinitionRef="propid-18">
+      <value xml:lang="en">Ukázkový slovník zákona o silničním provozu z metodiky. Jedná se o příklad popisu; není garantován soulad tohoto slovníku s aktuálními zákony a jinými zdroji z této oblasti.</value>
+    </property>
+  </properties>
+  <elements>
+    <element identifier="id-3e68285870b44e3babb13cd1546c0e0d" xsi:type="BusinessObject">
+      <name xml:lang="en">Rodné číslo držitele řidičského průkazu</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">Směrnice EU</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en">https://ofn.gov.cz/slovn%C3%ADky/draft2/cs/#360-2023</value>
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Datum</value>
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-ca1c75b790b249ada857f0e77fdeda48" xsi:type="BusinessObject">
+      <name xml:lang="en">Rodné číslo držitele řidičského průkazu subclass</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en">Směrnice EU;https://ofn.gov.cz/slovn%C3%ADky/draft2/cs/#360-2023</value>
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-158795d81f46425d9f03c5d6ca33a550" xsi:type="BusinessObject">
+      <name xml:lang="en">Je věk na ŘP nad 18? P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:boolean</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Veřejně přístupné</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Provozní</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Identifikační</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-7fe398784ab94bf7bff98102ce5ea7a8" xsi:type="BusinessObject">
+      <name xml:lang="en">Věk na ŘP P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:integer</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_103/odst_1</value>
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Poskytované na žádost</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Evidenční</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-fa542d598a8146ab9a4fa4ab226489d4" xsi:type="BusinessObject">
+      <name xml:lang="en">Čas P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:time</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Nesdílené</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-985923b4cc3844d1933cb3474b6f17ba" xsi:type="BusinessObject">
+      <name xml:lang="en">Datum P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:date</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Základních registrů</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-16172f97915e417eb2e20569e5234958" xsi:type="BusinessObject">
+      <name xml:lang="en">Desetinné číslo P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:double</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Zpřístupňované pro výkon agendy</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Statistické</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-34cfbeef3b45420eb885c2b87ba417ed" xsi:type="BusinessObject">
+      <name xml:lang="en">Datum a čas P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:dateTimeStamp</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-f6f23524c54a46e4990f16f73b49deee" xsi:type="BusinessObject">
+      <name xml:lang="en">Text P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">rdfs:Literal</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Jiných agend</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-28e1214c6a2e485c94e59657dee91459" xsi:type="BusinessObject">
+      <name xml:lang="en">URL P</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">xsd:anyURI</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Vlastní</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-315f05b17d4040578814ac6d1a23d310" xsi:type="BusinessObject">
+      <name xml:lang="en">Je věk na ŘP nad 18? I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#boolean</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Veřejně přístupné</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Provozní</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Identifikační</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-9da43beb60bf413b9c926e8080e8ca14" xsi:type="BusinessObject">
+      <name xml:lang="en">Věk na ŘP I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#integer</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Poskytované na žádost</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Evidenční</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-36e6d99455bd4e2a86bf19e5042e8c57" xsi:type="BusinessObject">
+      <name xml:lang="en">Čas I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#time</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Nesdílené</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-96400091cebe4059bd9d5e433bb7c5eb" xsi:type="BusinessObject">
+      <name xml:lang="en">Datum I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#date</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Základních registrů</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-b03d6d72a9c742ecb7e911fbc53dd93e" xsi:type="BusinessObject">
+      <name xml:lang="en">Desetinné číslo I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#double</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Zpřístupňované pro výkon agendy</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Statistické</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-1d47c2f34c4c486d894b75b99dcfb342" xsi:type="BusinessObject">
+      <name xml:lang="en">Datum a čas I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#dateTimeStamp</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-c5ae578a159e4a9b95b8c161e6bca25a" xsi:type="BusinessObject">
+      <name xml:lang="en">Text I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2000/01/rdf-schema#Literal</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Jiných agend</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-368b578a8716489b9d3368d79b4aacb8" xsi:type="BusinessObject">
+      <name xml:lang="en">URL I</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">http://www.w3.org/2001/XMLSchema#anyURI</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Vlastní</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-21e4f56dc87c400ca8e66232b5488629" xsi:type="BusinessObject">
+      <name xml:lang="en">Název obecního úřadu obce s rozšířenou působností (copy)</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en">Řidičský průkaz obsahuje název úřadu, který řidičský průkaz vydal (což je vždy obecní úřad obce s rozšířenou působností).</value>
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-10-01/dokument/norma/cast_1/hlava_3/dil_2/par_105/odst_1/pism_i</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">test - má být literal</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/název-obecního-úřadu-obce-s-rozšířenou-působností-copy</value>
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en">Ano</value>
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en">Ano</value>
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-6b7bc805b0364db095142a9ae6e7a283" xsi:type="BusinessObject">
+      <name xml:lang="en">Je věk na ŘP nad 18? S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Ano či ne</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Veřejně přístupné</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Provozní</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Identifikační</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-a0f02c4fe8dc40b8a21ee08b2d50a851" xsi:type="BusinessObject">
+      <name xml:lang="en">Věk na ŘP S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Celé číslo</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_103/odst_1</value>
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Poskytované na žádost</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Evidenční</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-4c5f65a918a5472c88be55a95ec85eee" xsi:type="BusinessObject">
+      <name xml:lang="en">Čas S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Čas</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Nesdílené</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-0bd09aac66aa42c0b30d23478ab50d9e" xsi:type="BusinessObject">
+      <name xml:lang="en">Datum S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Datum</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Základních registrů</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-e4b9f19ab41245aea9b5f27e52a1d4a5" xsi:type="BusinessObject">
+      <name xml:lang="en">Desetinné číslo S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Desetinné číslo</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en">Zpřístupňované pro výkon agendy</value>
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en">Statistické</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-c221481c32c240aba7a93e0e05d70052" xsi:type="BusinessObject">
+      <name xml:lang="en">Datum a čas S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Datum a čas</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-0ea0f0693c9a4f2fb9136949b2087fc7" xsi:type="BusinessObject">
+      <name xml:lang="en">Test S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Text</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Jiných agend</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-3b675b10aad24df9bc500ffc7ca67afa" xsi:type="BusinessObject">
+      <name xml:lang="en">URL S</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">URI, IRI, URL</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en">Vlastní</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-fcce6e0b9a0440c1a6ef6d91cf39a32f" xsi:type="BusinessObject">
+      <name xml:lang="en">Jméno držitele řidičského průkazu</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en">Řidičský průkaz obsahuje mj. jméno a příjmení držitele.</value>
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_105/odst_1/pism_a</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en">jméno řidiče</value>
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Řetězec</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/jméno-držitele-řidičského-průkazu</value>
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en">Ano</value>
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en">Ne</value>
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_105/odst_1/pism_c</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-87e1584431e3406ab2afde761d05aea1" xsi:type="BusinessObject">
+      <name xml:lang="en">Název obecního úřadu obce s rozšířenou působností</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en">Řidičský průkaz obsahuje název úřadu, který řidičský průkaz vydal (což je vždy obecní úřad obce s rozšířenou působností).</value>
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-10-01/dokument/norma/cast_1/hlava_3/dil_2/par_105/odst_1/pism_i</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Text</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/název-obecního-úřadu-obce-s-rozšířenou-působností</value>
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en">Ano</value>
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en">Ano</value>
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-df770b2d876c49b9bd4ad6da58e2b1bc" xsi:type="BusinessObject">
+      <name xml:lang="en">Obecní úřad obce s rozšířenou působností</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ subjektu</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en">Úřad vydávající řidičský průkaz je vždy obecním úřadem obce s rozšířenou působností.</value>
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-10-01/dokument/norma/cast_1/hlava_3/dil_2/par_109/odst_3</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en">https://slovník.gov.cz/legislativní/sbírka/128/2000/pojem/obecní-úřad-obce-s-rozšířenou-působností;https://slovník.gov.cz/legislativní/sbírka/128/2000/pojem/obecní-úřad-obce</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/obecní-úřad-obce-s-rozšířenou-působností</value>
+        </property>
+        <property propertyDefinitionRef="propid-16">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-17">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-658dfc02065742f58d74ff426f77d4a5" xsi:type="BusinessObject">
+      <name xml:lang="en">Příjmení držitele řidičského průkazu</name>
+      <properties>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en">Řidičský průkaz obsahuje mj. jméno a příjmení držitele.</value>
+        </property>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ vlastnosti</value>
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_105/odst_1/pism_a</value>
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en">příjmení řidiče</value>
+        </property>
+        <property propertyDefinitionRef="propid-8">
+          <value xml:lang="en">Text</value>
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-10">
+          <value xml:lang="en">Ano</value>
+        </property>
+        <property propertyDefinitionRef="propid-11">
+          <value xml:lang="en">Ne</value>
+        </property>
+        <property propertyDefinitionRef="propid-12">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_105/odst_1/pism_c</value>
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/příjmení-držitele-řidičského-průkazu</value>
+        </property>
+        <property propertyDefinitionRef="propid-15">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-13">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-14">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-42338ea788774b2791805bf6907992d2" xsi:type="BusinessObject">
+      <name xml:lang="en">Řidičský průkaz</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ objektu</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en">Řidičský průkaz je veřejná listina, která osvědčuje řidičské oprávnění držitele a jeho rozsah a kterou držitel prokazuje své jméno, příjmení a podobu, jakož i další údaje v ní zapsané podle tohoto zákona.</value>
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_3/dil_2/par_103/odst_1</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en">řidičák;ŘP</value>
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/řidičský-průkaz</value>
+        </property>
+        <property propertyDefinitionRef="propid-16">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-17">
+          <value xml:lang="en" />
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-03ec8e6907104f81a2a2b6bf8d989e4b" xsi:type="BusinessObject">
+      <name xml:lang="en">Účastník provozu na pozemních komunikacích</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">typ subjektu</value>
+        </property>
+        <property propertyDefinitionRef="propid-2">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-3">
+          <value xml:lang="en">každý, kdo se přímým způsobem účastní provozu na pozemních komunikacích</value>
+        </property>
+        <property propertyDefinitionRef="propid-4">
+          <value xml:lang="en">https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-07-01/dokument/norma/cast_1/hlava_1/par_2/pism_a</value>
+        </property>
+        <property propertyDefinitionRef="propid-5">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-6">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-7">
+          <value xml:lang="en" />
+        </property>
+        <property propertyDefinitionRef="propid-9">
+          <value xml:lang="en">https://slovník.gov.cz/příkladový-slovník-z-metodiky-popisu-dat/pojem/účastník-provozu-na-pozemních-komunikacích</value>
+        </property>
+        <property propertyDefinitionRef="propid-16">
+          <value xml:lang="en">998</value>
+        </property>
+        <property propertyDefinitionRef="propid-17">
+          <value xml:lang="en">998</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="id-1a64dced9df5425885186fe89890d5b6" xsi:type="BusinessObject">
+      <name xml:lang="en">Řidič</name>
+      <properties>
+        <property propertyDefinitionRef="prop

@@ -142,11 +142,18 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
         conceptService.editConcept(id, edit);
     }
 
+    /** The async rename check appends while the test reads; doAppend holds the appender's lock. */
+    private List<ILoggingEvent> loggedEvents() {
+        synchronized (logs) {
+            return List.copyOf(logs.list);
+        }
+    }
+
     private List<String> awaitWarnings(Predicate<List<String>> done) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 10_000;
         List<String> warnings = List.of();
         while (System.currentTimeMillis() < deadline) {
-            warnings = logs.list.stream().filter(e -> e.getLevel() == Level.WARN)
+            warnings = loggedEvents().stream().filter(e -> e.getLevel() == Level.WARN)
                     .map(ILoggingEvent::getFormattedMessage).toList();
             if (done.test(warnings)) {
                 return warnings;
@@ -229,7 +236,7 @@ class RenameReferenceWarningIntegrationTest extends OutboxFlowTestBase {
         conceptService.editConcept(autoId, edit);
 
         Thread.sleep(300);
-        assertThat(logs.list).isEmpty();
+        assertThat(loggedEvents()).isEmpty();
         assertThat(renameEvents.findByOldIriInOrderByRenamedAtAscIdAsc(List.of(iriOf(autoId)))).isEmpty();
     }
 

@@ -81,7 +81,7 @@ public class OntologyController {
 
     @Operation(
             summary = "Nahrání slovníku ze souboru",
-            description = "Umožňuje nahrát a importovat slovník z RDF souboru (Turtle, JSON-LD). Soubor je validován a uložen do RDF úložiště. Vyžaduje autentizaci."
+            description = "Umožňuje nahrát a importovat slovník ze souboru Turtle, JSON-LD, Excel (.xlsx), Archi (.xml) nebo Enterprise Architect (.xml, .xmi). Excel, Archi a EA soubor nejprve převede validační služba na slovník dle OFN Slovníky. Slovník je uložen do RDF úložiště a poté validován. Vyžaduje autentizaci."
     )
     @PostMapping(path="/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponseDto<OntologyUploadResultDto>> uploadFromFile(
