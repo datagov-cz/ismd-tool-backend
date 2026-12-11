@@ -153,7 +153,8 @@ validator `UploadConversionController`, `ConversionInput`, `DuplicateConceptName
   - `UploadFileReaderConversionTest` covers routing by extension and the shared deadline.
 - **Validator:** `./mvnw verify` passes, with 744 tests and the coverage gate met.
   - `UploadConversionControllerTest` converts a golden file on the new path, without calling validation,
-    while `/convert` refuses the same file with `VALIDATION_REPORT_HAS_ERRORS`.
+    while `/convert` refuses the same file with `VALIDATION_REPORT_HAS_ERRORS`. Validation is stubbed to
+    report an error there, so the test does not depend on which rules are switched on (#265 turned one off).
   - `ConversionRefusalTest` and `DuplicateConceptNamesTest` cover each refusal and message.
 - **Live, 2026-12-11.** All 18 example files were sent through the tool to a running validator, with
   `enable-ontology-violation-download=false` as deployed.
