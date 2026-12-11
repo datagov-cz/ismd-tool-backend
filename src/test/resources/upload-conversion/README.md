@@ -33,10 +33,11 @@ The tests that replay them are `ValidationConversionClientTest` and `OntologyUpl
 | unhappy/not-a-vocabulary.xml | 415 `UNSUPPORTED_FORMAT` | 400 `UPLOAD_CONVERSION_FAILED` |
 | unhappy/empty.xlsx | (not sent) | 400 `UPLOAD_FILE_EMPTY` before any call |
 | unhappy/vocabulary.csv | (not sent) | 400 `UPLOAD_RDF_FORMAT_UNSUPPORTED` before any call |
-| unhappy/excel-unknown-datatype.xlsx | **200**, datatype silently → `rdfs:Literal` | stored; only the report can tell |
+| unhappy/excel-unknown-datatype.xlsx | **200**, datatype silently → `rdfs:Literal` | stored, not reported |
 | unhappy/excel-invalid-identifier.xlsx | **200**, identifier silently replaced by a generated IRI | stored |
 | unhappy/excel-property-and-relationship-same-name.xlsx | 400 `VOCABULARY_DUPLICATE_CONCEPT_NAMES` (lists the names) | 400 `UPLOAD_CONVERSION_FAILED` |
 
-The two 200s in `unhappy/` are the validator **loosening** input instead of refusing it. Neither breaks a tool
-upload rule, so they are stored, and the post-upload report is what the user sees. No example was found where
-the converter's output is then rejected by the tool; the pipeline would still catch one.
+The two 200s in `unhappy/` are content normalisation by the converter: an unknown datatype becomes
+`rdfs:Literal` and an invalid identifier a generated IRI. Neither breaks a tool upload rule, so they are stored,
+and the post-upload report does not flag them, by design: it checks the vocabulary as stored. No example was
+found where the converter's output is then rejected by the tool; the pipeline would still catch one.
