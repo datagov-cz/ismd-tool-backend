@@ -9,7 +9,6 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.StmtIterator;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
-import org.apache.jena.vocabulary.SKOS;
 import org.apache.jena.vocabulary.XSD;
 import org.springframework.stereotype.Component;
 
@@ -51,13 +50,11 @@ public class NkdLinkDetector {
 
         SnapshotLinkType hierarchyType = hierarchyLinkType(conceptType);
         if (hierarchyType != null) {
-            Property hierarchyPred = hierarchyType == SnapshotLinkType.BROADER_CLASS
-                    ? RDFS.subClassOf : RDFS.subPropertyOf;
-            collectExternalObjects(concept, hierarchyPred, graphScheme, hierarchyType, out);
+            collectExternalObjects(concept, graphScheme, hierarchyType, out);
         }
-        collectExternalObjects(concept, SKOS.exactMatch, graphScheme, SnapshotLinkType.EXACT_MATCH, out);
+        collectExternalObjects(concept, graphScheme, SnapshotLinkType.EXACT_MATCH, out);
         if (conceptType == ConceptType.VZTAH) {
-            collectExternalObjects(concept, RDFS.range, graphScheme, SnapshotLinkType.RANGE_TARGET, out);
+            collectExternalObjects(concept, graphScheme, SnapshotLinkType.RANGE_TARGET, out);
         }
         return out;
     }
@@ -92,9 +89,9 @@ public class NkdLinkDetector {
         return iri.startsWith(XSD.getURI()) || iri.startsWith(RDF.getURI()) || iri.startsWith(RDFS.getURI());
     }
 
-    private void collectExternalObjects(Resource concept, Property predicate, String graphScheme,
-                                        SnapshotLinkType linkType, List<LinkTarget> out) {
-        StmtIterator it = concept.getModel().listStatements(concept, predicate, (RDFNode) null);
+    private void collectExternalObjects(Resource concept, String graphScheme, SnapshotLinkType linkType,
+                                        List<LinkTarget> out) {
+        StmtIterator it = concept.getModel().listStatements(concept, linkType.predicate(), (RDFNode) null);
         try {
             while (it.hasNext()) {
                 RDFNode object = it.next().getObject();

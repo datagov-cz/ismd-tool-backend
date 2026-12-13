@@ -102,16 +102,15 @@ class NkdSnapshotWarmerTest {
                 argThat(l -> l != null && Set.copyOf(l).equals(Set.of(NKD_A, NKD_B, NKD_UNPUBLISHED)))))
                 .thenReturn(List.of(NKD_A, NKD_B));
         // Owner A's isolated unit throws (simulating its REQUIRES_NEW tx rolling back); B must still run.
-        when(ownerWarmer.warmOwner(eq(GRAPH), eq(a), anyList(), any())).thenThrow(new RuntimeException("boom"));
-        when(ownerWarmer.warmOwner(eq(GRAPH), eq(b), anyList(), any())).thenReturn(true);
+        org.mockito.Mockito.doThrow(new RuntimeException("boom")).when(ownerWarmer).warmOwner(eq(a), anyList(), any());
 
         warmer.warmGraph(GRAPH);
 
         // Both owners attempted with only their published targets; A's failure did not abort the batch.
         ArgumentCaptor<List<Target>> aTargets = ArgumentCaptor.captor();
         ArgumentCaptor<List<Target>> bTargets = ArgumentCaptor.captor();
-        verify(ownerWarmer).warmOwner(eq(GRAPH), eq(a), aTargets.capture(), any());
-        verify(ownerWarmer).warmOwner(eq(GRAPH), eq(b), bTargets.capture(), any());
+        verify(ownerWarmer).warmOwner(eq(a), aTargets.capture(), any());
+        verify(ownerWarmer).warmOwner(eq(b), bTargets.capture(), any());
         assertThat(aTargets.getValue()).containsExactly(new Target(NKD_A, subClassOf));
         assertThat(bTargets.getValue()).containsExactly(new Target(NKD_B, subClassOf));
     }
@@ -139,11 +138,11 @@ class NkdSnapshotWarmerTest {
         when(nkdSparqlClient.fetchPublishedConceptWithScheme(any()))
                 .thenReturn(java.util.Optional.of(new NkdSparqlClient.PublishedConcept(detail, "s")));
         ArgumentCaptor<NkdLookup> lookups = ArgumentCaptor.captor();
-        when(ownerWarmer.warmOwner(eq(GRAPH), any(), anyList(), lookups.capture())).thenAnswer(inv -> {
+        org.mockito.Mockito.doAnswer(inv -> {
             org.mockito.Mockito.verify(nkdSparqlClient).fetchPublishedConceptWithScheme(NKD_A);
             org.mockito.Mockito.verify(nkdSparqlClient).fetchPublishedConceptWithScheme(NKD_B);
-            return false;
-        });
+            return null;
+        }).when(ownerWarmer).warmOwner(any(), anyList(), lookups.capture());
 
         warmer.warmGraph(GRAPH);
 
@@ -165,7 +164,7 @@ class NkdSnapshotWarmerTest {
 
         warmer.warmGraph(GRAPH);
 
-        verify(ownerWarmer, never()).warmOwner(any(), any(), anyList(), any());
+        verify(ownerWarmer, never()).warmOwner(any(), anyList(), any());
     }
 
     @Test
@@ -232,7 +231,7 @@ class NkdSnapshotWarmerTest {
         warmer.warmGraph(GRAPH);
 
         verify(nkdSparqlClient, never()).getPublishedResourcesList(anyList());
-        verify(ownerWarmer, never()).warmOwner(any(), any(), anyList(), any());
+        verify(ownerWarmer, never()).warmOwner(any(), anyList(), any());
     }
 
     @Test
@@ -256,7 +255,7 @@ class NkdSnapshotWarmerTest {
 
         // a's only target is the working copy → no candidates at all → NKD never asked, nothing warmed.
         verify(nkdSparqlClient, never()).getPublishedResourcesList(anyList());
-        verify(ownerWarmer, never()).warmOwner(any(), any(), anyList(), any());
+        verify(ownerWarmer, never()).warmOwner(any(), anyList(), any());
     }
 
     @Test
@@ -272,6 +271,6 @@ class NkdSnapshotWarmerTest {
         warmer.warmGraph(GRAPH);
 
         verify(nkdSparqlClient, never()).getPublishedResourcesList(anyList());
-        verify(ownerWarmer, never()).warmOwner(any(), any(), anyList(), any());
+        verify(ownerWarmer, never()).warmOwner(any(), anyList(), any());
     }
 }

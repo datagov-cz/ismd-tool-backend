@@ -7,6 +7,7 @@ import com.dia.ismdtoolbackend.exception.RdfDataMissingException;
 import com.dia.ismdtoolbackend.exception.ConceptNotFoundException;
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
+import com.dia.ismdtoolbackend.entity.NkdConceptSnapshotEntity;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
@@ -20,7 +21,6 @@ import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor.EditResult;
@@ -192,21 +192,23 @@ class ConceptEditOperationTest {
             verify(outboxWriter, never()).enqueueUpsert(anyString(), eq(newIri), anySet(), anySet());
         }
 
+        /** A dropped snapshot loses its row only; the edit queues exactly the editor's delta. */
         @Test
-        void addsTheNkdSnapshotDeltaToTheEnqueuedChangeSet() {
+        void aSnapshotWhoseTargetBecameOwnedKeepsTheOwnersLink() {
             graph.add(conceptResource, RDFS.subClassOf, graph.createResource(NKD_SUPERCLASS));
-            Statement copyTriple = graph.createStatement(
-                    graph.createResource(NKD_SUPERCLASS), RDFS.label, graph.createLiteral("NKD copy"));
-            doAnswer(inv -> {
-                OwnerChangeSet changeSet = inv.getArgument(3);
-                changeSet.toAdd.add(copyTriple);
-                return null;
-            }).when(nkdSnapshotService).createOrRefreshSnapshot(any(), eq(NKD_SUPERCLASS), anyString(), any(), any());
+            ConceptMetadataEntity workingCopy = new ConceptMetadataEntity();
+            workingCopy.setConceptIri(NKD_SUPERCLASS);
+            workingCopy.setGraphName(GRAPH_NAME);
+            when(conceptMetadataRepository.findByGraphNameAndConceptIriIn(eq(GRAPH_NAME), anyList()))
+                    .thenReturn(List.of(workingCopy));
+            NkdConceptSnapshotEntity stale = new NkdConceptSnapshotEntity();
+            stale.setNkdIri(NKD_SUPERCLASS);
+            when(nkdSnapshotService.findForConcept(CONCEPT_ID)).thenReturn(List.of(stale));
 
             editCommitting(unchanged());
 
-            verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), anySet(), addedCaptor.capture());
-            assertThat(addedCaptor.getValue()).contains(copyTriple);
+            verify(nkdSnapshotService).removeSnapshot(stale);
+            verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), eq(Set.of()), eq(Set.of()));
         }
 
         @Test
@@ -440,29 +442,22 @@ class ConceptEditOperationTest {
     @Nested
     class OfnSafetyNet {
 
-        /** The editor has applied its own delta to the fetched model; the gate sees the NKD delta too. */
+        /** The gate sees the concept with the editor's delta applied, before anything is queued. */
         @Test
         void checksTheConceptAsItWillBeStoredBeforeQueueing() {
-            graph.add(conceptResource, RDFS.subClassOf, graph.createResource(NKD_SUPERCLASS));
-            Statement copyTriple = graph.createStatement(
-                    graph.createResource(NKD_SUPERCLASS), RDFS.label, graph.createLiteral("NKD copy"));
-            doAnswer(inv -> {
-                OwnerChangeSet changeSet = inv.getArgument(3);
-                changeSet.toAdd.add(copyTriple);
-                return null;
-            }).when(nkdSnapshotService).createOrRefreshSnapshot(any(), eq(NKD_SUPERCLASS), anyString(), any(), any());
-            AtomicBoolean gateSawTheNkdDelta = new AtomicBoolean();
+            Statement added = prefLabel("New");
+            AtomicBoolean gateSawTheDelta = new AtomicBoolean();
             doAnswer(inv -> {
                 Model checked = inv.getArgument(0);
-                gateSawTheNkdDelta.set(checked.contains(copyTriple));
+                gateSawTheDelta.set(checked.contains(added));
                 verifyNoInteractions(outboxWriter);
                 return null;
             }).when(ofnWriteGate).requireWritableConcepts(any(Model.class), eq(GRAPH_NAME), eq(List.of(CONCEPT_IRI)));
 
-            editCommitting(unchanged());
+            editCommitting(new EditResult(CONCEPT_IRI, false, Set.of(), Set.of(added)));
 
-            assertThat(gateSawTheNkdDelta).isTrue();
-            assertThat(graph.contains(copyTriple)).as("the fetched model is left as the editor made it").isFalse();
+            assertThat(gateSawTheDelta).isTrue();
+            assertThat(graph.contains(added)).as("the fetched model is left as the editor made it").isFalse();
             verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), anySet(), anySet());
         }
 
