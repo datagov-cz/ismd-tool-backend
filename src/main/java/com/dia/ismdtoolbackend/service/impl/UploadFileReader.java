@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.client.validation.ConvertibleFormat;
+import com.dia.ismdtoolbackend.client.validation.ValidationConversionClient;
 import com.dia.ismdtoolbackend.exception.ConversionException;
 import com.dia.ismdtoolbackend.exception.EmptyFileException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadException;
@@ -7,6 +9,7 @@ import com.dia.ismdtoolbackend.exception.OntologyUploadFileTooLargeException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadParseException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadParseTimeoutException;
 import com.dia.ismdtoolbackend.exception.UnsupportedRdfFormatException;
+import com.dia.ismdtoolbackend.exception.ValidationServiceUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntModel;
 import org.apache.jena.ontology.OntModelSpec;
@@ -22,10 +25,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -34,13 +40,17 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** Reads an uploaded RDF file into a model, within the size and parse-time limits. */
+/**
+ * Reads an uploaded file into a model, within the size and parse-time limits. Turtle and JSON-LD are parsed as
+ * they are; XLSX, Archi XML and EA XMI are first converted to Turtle by the validator.
+ */
 @Component
 @Slf4j
 class UploadFileReader {
 
     private final String maxFileSizeConfig;
     private final int rdfParsingTimeoutSeconds;
+    private final ValidationConversionClient conversionClient;
 
     /** Bounded: a full pool rejects the upload (503) instead of starting more parsers. */
     private final ExecutorService parseExecutor = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
@@ -51,9 +61,20 @@ class UploadFileReader {
             });
 
     UploadFileReader(@Value("${spring.servlet.multipart.max-file-size:10MB}") String maxFileSizeConfig,
-                     @Value("${rdf.parsing.timeout:60}") int rdfParsingTimeoutSeconds) {
+                     @Value("${rdf.parsing.timeout:60}") int rdfParsingTimeoutSeconds,
+                     ValidationConversionClient conversionClient) {
         this.maxFileSizeConfig = maxFileSizeConfig;
         this.rdfParsingTimeoutSeconds = rdfParsingTimeoutSeconds;
+        this.conversionClient = conversionClient;
+    }
+
+    /** The format the validator converts, decided by the file's extension only. */
+    static Optional<ConvertibleFormat> convertibleFormat(MultipartFile file) {
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || fileName.lastIndexOf('.') < 0) {
+            return Optional.empty();
+        }
+        return ConvertibleFormat.fromExtension(fileName.substring(fileName.lastIndexOf('.') + 1));
     }
 
     Lang determineRDFFormat(MultipartFile file) {
@@ -95,24 +116,49 @@ class UploadFileReader {
             );
         }
 
-        Lang rdfLang = determineRDFFormat(file);
-        if (rdfLang == null) {
-            throw new UnsupportedRdfFormatException("Nepodporovaný RDF jazyk");
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(rdfParsingTimeoutSeconds);
+        Optional<ConvertibleFormat> convertible = convertibleFormat(file);
+        if (convertible.isPresent()) {
+            byte[] turtle = conversionClient.convertToTurtle(file.getBytes(), convertible.get())
+                    .getBytes(StandardCharsets.UTF_8);
+            try {
+                return getOntologyModel(() -> new ByteArrayInputStream(turtle), Lang.TURTLE, deadlineNanos);
+            } catch (OntologyUploadParseException e) {
+                throw new ValidationServiceUnavailableException("Validační služba",
+                        "Validator converted an uploaded " + convertible.get() + " file to unreadable Turtle", e);
+            }
         }
 
-        return getOntologyModel(file, rdfLang);
+        Lang rdfLang = determineRDFFormat(file);
+        if (rdfLang == null) {
+            throw new UnsupportedRdfFormatException(
+                    "Nepodporovaný formát souboru. Nahrajte Turtle (.ttl), JSON-LD (.jsonld), Excel (.xlsx), "
+                            + "Archi (.xml) nebo Enterprise Architect (.xml, .xmi).");
+        }
+
+        return getOntologyModel(file::getInputStream, rdfLang, deadlineNanos);
+    }
+
+    /** Opens the bytes to parse. */
+    @FunctionalInterface
+    private interface Source {
+        InputStream open() throws IOException;
     }
 
     /**
      * Parses on a worker from a small shared pool, streaming the file. The request answers when the
      * deadline passes, and the parse stops then too: the input stream and the triple sink both throw past
-     * the deadline, so no parser keeps running, and its half-built model is dropped.
+     * the deadline, so no parser keeps running, and its half-built model is dropped. The deadline is set when
+     * reading starts, so a conversion and the parse of its output share it.
      */
-    private OntModel getOntologyModel(MultipartFile file, Lang rdfLang) throws IOException {
-        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(rdfParsingTimeoutSeconds);
-        Future<OntModel> future = parseExecutor.submit(() -> parse(file, rdfLang, deadlineNanos));
+    private OntModel getOntologyModel(Source source, Lang rdfLang, long deadlineNanos) throws IOException {
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0) {
+            throw parseTimeout();
+        }
+        Future<OntModel> future = parseExecutor.submit(() -> parse(source, rdfLang, deadlineNanos));
         try {
-            return future.get(rdfParsingTimeoutSeconds, TimeUnit.SECONDS);
+            return future.get(remainingNanos, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);
             throw parseTimeout();
@@ -129,7 +175,7 @@ class UploadFileReader {
         }
     }
 
-    private static OntModel parse(MultipartFile file, Lang rdfLang, long deadlineNanos) throws IOException {
+    private static OntModel parse(Source source, Lang rdfLang, long deadlineNanos) throws IOException {
         OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
         StreamRDF sink = new StreamRDFWrapper(StreamRDFLib.graph(model.getGraph())) {
             @Override
@@ -138,7 +184,7 @@ class UploadFileReader {
                 super.triple(triple);
             }
         };
-        try (InputStream in = new ParseDeadline.Stream(file.getInputStream(), deadlineNanos)) {
+        try (InputStream in = new ParseDeadline.Stream(source.open(), deadlineNanos)) {
             RDFParser.source(in).lang(rdfLang).parse(sink);
         }
         return model;

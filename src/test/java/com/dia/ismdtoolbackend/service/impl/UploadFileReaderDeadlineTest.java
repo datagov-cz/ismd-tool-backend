@@ -18,7 +18,7 @@ import static org.mockito.Mockito.when;
 /** The parse deadline both answers the request and stops the parser. */
 class UploadFileReaderDeadlineTest {
 
-    private final UploadFileReader reader = new UploadFileReader("10MB", 1);
+    private final UploadFileReader reader = new UploadFileReader("10MB", 1, null);
 
     /** An endless Turtle document that trickles in: the parser keeps reading until something stops it. */
     private static final class EndlessTurtle extends InputStream {

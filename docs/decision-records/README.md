@@ -25,3 +25,4 @@ fix, and verification — so the reasoning survives past the git log and any mem
 |---|-------|--------|------|
 | [0001](./0001-ontology-rename-stale-inscheme.md) | Ontology rename leaves concept `skos:inScheme` on old scheme | applied | 2026-07-13 |
 | [0002](./0002-retire-nkd-copy-tdb2-materialization.md) | Retire TDB2 materialization of NKD local copies (PG becomes sole home) | applied | 2026-07-14 |
+| [0003](./0003-upload-via-validator-conversion.md) | Upload Excel, Archi and EA files through the validator's converter (client request ismd-org#152) | accepted | 2026-12-11 |

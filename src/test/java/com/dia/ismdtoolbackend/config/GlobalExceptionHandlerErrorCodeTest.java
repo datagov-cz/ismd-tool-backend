@@ -2,9 +2,11 @@ package com.dia.ismdtoolbackend.config;
 
 import org.apache.jena.ontology.OntologyException;
 import com.dia.ismdtoolbackend.controller.dto.ApiResponseDto;
+import com.dia.ismdtoolbackend.controller.dto.UploadConversionFailureDto;
 import com.dia.ismdtoolbackend.enums.ErrorCode;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
+import com.dia.ismdtoolbackend.exception.UploadConversionFailedException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -161,6 +163,17 @@ class GlobalExceptionHandlerErrorCodeTest {
         assertThat(response.getBody().getErrorCode()).isEqualTo(ErrorCode.ONTOLOGY_PROCESSING_FAILED);
         assertThat(response.getBody().getMessage())
                 .isEqualTo(ErrorCode.ONTOLOGY_PROCESSING_FAILED.getDefaultMessage());
+    }
+
+    @Test
+    void uploadConversionFailed_answers400WithTheValidatorReasonAndCode() {
+        ResponseEntity<ApiResponseDto<UploadConversionFailureDto>> response = handler.handleUploadConversionFailed(
+                new UploadConversionFailedException("Soubor se nepodařilo převést: Chybí list.", "EXCEL_READ_FAILED"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().getErrorCode()).isEqualTo(ErrorCode.UPLOAD_CONVERSION_FAILED);
+        assertThat(response.getBody().getMessage()).isEqualTo("Soubor se nepodařilo převést: Chybí list.");
+        assertThat(response.getBody().getData()).isEqualTo(new UploadConversionFailureDto("EXCEL_READ_FAILED"));
     }
 
     @ParameterizedTest
