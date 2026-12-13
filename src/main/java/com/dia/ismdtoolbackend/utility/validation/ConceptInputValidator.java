@@ -372,8 +372,8 @@ public final class ConceptInputValidator {
     }
 
     /**
-     * Legacy e-Sbírka hosts (.cz) are canonicalized to .gov.cz before the check, matching the
-     * read/parse path — so a legacy IRI is accepted here and stored canonically downstream.
+     * The value is canonicalized before the check ({@link EsbirkaEliParser#canonicalizeHost}): any host,
+     * or none, is accepted for an {@code /eli/cz/…} reference, which is stored canonically downstream.
      */
     private static void validateEliList(String field, List<String> values, List<InvalidInput> problems) {
         if (values == null) return;

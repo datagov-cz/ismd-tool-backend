@@ -10,9 +10,8 @@ import java.util.List;
 public final class EsbirkaEliParser {
 
     private static final String CANONICAL_DOMAIN = "https://opendata.eselpoint.gov.cz/esel-esb";
-    private static final String CANONICAL_HOST_PREFIX = "://opendata.eselpoint.gov.cz/esel-esb/";
-    private static final String LEGACY_HOST_PREFIX = "://opendata.eselpoint.cz/esel-esb/";
-    private static final String BARE_LEGACY_HOST_PREFIX = "://eselpoint.cz/";
+    private static final String ELI_CZ = "/eli/cz/";
+    private static final String RELATIVE_ELI_CZ = "eli/cz/";
 
     private static final String ELI_MARKER = "/eli/";
     private static final String DOKUMENT_SEGMENT = "dokument";
@@ -86,25 +85,21 @@ public final class EsbirkaEliParser {
     }
 
     /**
-     * Rewrites a legacy e-Sbírka host ({@code opendata.eselpoint.cz}, bare {@code eselpoint.cz}) to the
-     * canonical {@code opendata.eselpoint.gov.cz} form, leaving already-canonical or unrelated IRIs
-     * untouched. Write paths call this before validating/storing so a legacy IRI is accepted and persisted
-     * canonically — matching what {@link #parse} does on the read side.
+     * The canonical e-Sbírka IRI of an ELI reference, whatever its host: everything before the first
+     * {@code /eli/cz/} is replaced by {@code https://opendata.eselpoint.gov.cz/esel-esb}, and a relative
+     * {@code /eli/cz/…} or {@code eli/cz/…} gets that domain. The same rule as the validator's spreadsheet
+     * conversion. A value without {@code eli/cz/} is returned as supplied.
      */
     public static String canonicalizeHost(String url) {
         return normalizeHost(url);
     }
 
     static String normalizeHost(String url) {
-        int legacy = url.indexOf(LEGACY_HOST_PREFIX);
-        if (legacy >= 0) {
-            return url.substring(0, legacy) + CANONICAL_HOST_PREFIX + url.substring(legacy + LEGACY_HOST_PREFIX.length());
+        if (url.startsWith(RELATIVE_ELI_CZ)) {
+            return CANONICAL_DOMAIN + "/" + url;
         }
-        int bareLegacy = url.indexOf(BARE_LEGACY_HOST_PREFIX);
-        if (bareLegacy >= 0 && url.indexOf(ELI_MARKER, bareLegacy) > 0) {
-            return url.substring(0, bareLegacy) + CANONICAL_HOST_PREFIX + url.substring(bareLegacy + BARE_LEGACY_HOST_PREFIX.length());
-        }
-        return url;
+        int eli = url.indexOf(ELI_CZ);
+        return eli < 0 ? url : CANONICAL_DOMAIN + url.substring(eli);
     }
 
     private static ParsedEli invalid(String url) {
