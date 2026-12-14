@@ -15,10 +15,8 @@ import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.NkdConceptSnapshotRepository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
-import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.RDFS;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +38,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -97,33 +96,23 @@ class NkdSnapshotEndpointServiceImplTest {
         return new FlushedDelta(removed.getValue(), added.getValue());
     }
 
-    private static Statement copyLabelStatement() {
-        Model m = ModelFactory.createDefaultModel();
-        return m.createStatement(m.createResource(NKD_IRI), RDFS.label, "copy");
-    }
-
+    /** Update refreshes the PostgreSQL copy only: no RDF is queued and the owner row is not touched. */
     @Test
-    void update_refreshesAndReturnsDto_withOwnerKeyedFlush() {
-        Statement copyLabel = copyLabelStatement();
+    void update_refreshesAndReturnsDto_writesNoRdf() {
+        LocalDateTime before = LocalDateTime.now().minusDays(1);
+        owner.setUpdatedAt(before);
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
         when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI),
-                eq(SnapshotLinkType.BROADER_CLASS.value()), any(), any()))
-                .thenAnswer(inv -> {
-                    OwnerChangeSet cs = inv.getArgument(3);
-                    cs.toAdd.add(copyLabel);
-                    return snapshot;
-                });
+                eq(SnapshotLinkType.BROADER_CLASS.value()), any())).thenReturn(snapshot);
         when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any()))
                 .thenReturn(PublishedConceptDeviationModel.builder().status(DeviationStatus.HAS_DEVIATIONS).build());
 
         LinkSnapshotDto dto = service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
 
         assertThat(dto.getStatus()).isEqualTo(DeviationStatus.HAS_DEVIATIONS);
-        // C1: flush is one upsert keyed on the OWNER IRI, never the nkdIri, carrying the change set.
-        FlushedDelta delta = capturedFlush();
-        assertThat(delta.removed()).isEmpty();
-        assertThat(delta.added()).containsExactly(copyLabel);
-        verify(outboxRelayTrigger).nudgeAfterCommit();
+        verifyNoInteractions(outboxWriter, jenaTDB2Repository);
+        verify(conceptMetadataRepository, never()).save(any());
+        assertThat(owner.getUpdatedAt()).isEqualTo(before);
     }
 
     /** NKD is read before the transaction opens; the deviation's labels are resolved after it commits. */
@@ -131,10 +120,10 @@ class NkdSnapshotEndpointServiceImplTest {
     void update_readsNkdBeforeTheTransaction_andEnrichesAfterCommit() {
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
         when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI)).thenAnswer(inv -> {
-            org.mockito.Mockito.verifyNoInteractions(txManager);
+            verifyNoInteractions(txManager);
             return Optional.empty();
         });
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
+        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any()))
                 .thenReturn(snapshot);
         PublishedConceptDeviationModel deviation =
                 PublishedConceptDeviationModel.builder().status(DeviationStatus.HAS_DEVIATIONS).build();
@@ -150,114 +139,61 @@ class NkdSnapshotEndpointServiceImplTest {
         order.verify(deviationEnricher).enrich(deviation);
     }
 
+    /** A concept NKD no longer has is reported; the owner's link and the copy stay for the user to remove. */
     @Test
-    void update_nkdGone_cascadesUpstreamDeletion_removesLink() {
+    void update_nkdGone_reportsOnly_keepsTheLink() {
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
-        // Service returns null = NKD confirmed gone; it folded copy-removal into the change set.
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
-                .thenReturn(null);
-        // Owner graph contains the link triple owner -> nkdIri, which the cascade must remove,
-        // next to owner statements and another subject's link that must stay.
-        Model g = ModelFactory.createDefaultModel();
-        Resource ownerRes = g.getResource(OWNER_IRI);
-        Statement link = g.createStatement(ownerRes, RDFS.subClassOf, g.getResource(NKD_IRI));
-        g.add(link);
-        g.add(ownerRes, RDFS.label, "Budova");
-        g.add(ownerRes, RDFS.subClassOf, g.getResource(NKD_IRI + "-jiny"));
-        g.add(g.getResource(GRAPH + "/pojem/jiny"), RDFS.subClassOf, g.getResource(NKD_IRI));
-        when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(g);
+        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any()))
+                .thenReturn(snapshot);
+        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any())).thenReturn(PublishedConceptDeviationModel
+                .builder().status(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD).build());
 
         LinkSnapshotDto dto = service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
 
         assertThat(dto.getStatus()).isEqualTo(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
-        // Deviation is NOT evaluated for a gone concept (no live compare).
-        verify(nkdSnapshotService, never()).evaluateDeviation(any(), any());
-        // Only the owner→nkdIri link is removed, in the owner-keyed flush.
+        assertThat(dto.getAvailableActions()).containsExactly(com.dia.ismdtoolbackend.enums.SnapshotAction.REMOVE);
+        verifyNoInteractions(outboxWriter, jenaTDB2Repository);
+        verify(nkdSnapshotService, never()).removeSnapshotAndLink(any(), any());
+    }
+
+    /**
+     * Remove queues exactly the link the service returns, keyed on the owner, and moves the owner's
+     * {@code updatedAt}: the stale-base fingerprint a staged diagram overlay is validated against.
+     */
+    @Test
+    void remove_queuesTheTrackedLinkOnTheOwner_andStampsIt() {
+        LocalDateTime before = LocalDateTime.now().minusDays(1);
+        owner.setUpdatedAt(before);
+        when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
+        Model g = ModelFactory.createDefaultModel();
+        Statement link = g.createStatement(g.getResource(OWNER_IRI), RDFS.subClassOf, g.getResource(NKD_IRI));
+        g.add(link);
+        when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(g);
+        when(nkdSnapshotService.removeSnapshotAndLink(eq(snapshot), eq(Set.of(link)))).thenReturn(Set.of(link));
+
+        service.removeSnapshot(CONCEPT_ID, SNAPSHOT_ID);
+
         FlushedDelta delta = capturedFlush();
         assertThat(delta.removed()).containsExactly(link);
         assertThat(delta.added()).isEmpty();
-    }
-
-    @Test
-    void remove_unlinksViaOwnerAggregate() {
-        when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
-        Model g = ModelFactory.createDefaultModel();
-        g.add(g.getResource(OWNER_IRI), org.apache.jena.vocabulary.RDFS.subClassOf, g.getResource(NKD_IRI));
-        when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(g);
-        // removeSnapshotAndLink contributes to the passed change set so the flush actually fires.
-
-        service.removeSnapshot(CONCEPT_ID, SNAPSHOT_ID);
-
-        verify(nkdSnapshotService).removeSnapshotAndLink(eq(snapshot), any(), any());
+        verify(outboxRelayTrigger).nudgeAfterCommit();
+        verify(conceptMetadataRepository).save(owner);
+        assertThat(owner.getUpdatedAt()).isAfter(before);
         verify(deleteAuditWriter).localCopy(SNAPSHOT_ID, NKD_IRI, GRAPH, OWNER_IRI);
     }
 
-    // ---- M4: the owner's stale-base fingerprint must move with its RDF ---------------------------
-    // `concepts.updated_at` is what a staged diagram overlay is validated against (STALE_BASE). These
-    // paths mutate owner RDF, so leaving the column frozen makes the guard silently miss the change —
-    // and every SnapshotLinkType maps onto a stageable overlay field, so the collision is reachable.
-
+    /** No link left in the graph: the row goes, nothing is queued and the owner is not touched. */
     @Test
-    void update_stampsOwnerUpdatedAt_whenRdfActuallyChanged() {
-        LocalDateTime before = LocalDateTime.now().minusDays(1);
-        owner.setUpdatedAt(before);
+    void remove_noLinkLeft_queuesNothing() {
         when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
-        Statement copyLabel = copyLabelStatement();
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
-                .thenAnswer(inv -> {
-                    OwnerChangeSet cs = inv.getArgument(3);
-                    cs.toAdd.add(copyLabel);
-                    return snapshot;
-                });
-        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any()))
-                .thenReturn(PublishedConceptDeviationModel.builder().status(DeviationStatus.HAS_DEVIATIONS).build());
-
-        service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
-
-        // The RDF delta was enqueued AND the fingerprint moved with it — the two must not diverge.
-        assertThat(capturedFlush().added()).containsExactly(copyLabel);
-        verify(conceptMetadataRepository).save(owner);
-        assertThat(owner.getUpdatedAt()).isAfter(before);
-    }
-
-    @Test
-    void remove_stampsOwnerUpdatedAt() {
-        LocalDateTime before = LocalDateTime.now().minusDays(1);
-        owner.setUpdatedAt(before);
-        when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
-        Model g = ModelFactory.createDefaultModel();
-        g.add(g.getResource(OWNER_IRI), org.apache.jena.vocabulary.RDFS.subClassOf, g.getResource(NKD_IRI));
-        when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(g);
-        // The service contributes the unlink triple to the change set, so the flush actually fires.
-        org.mockito.Mockito.doAnswer(inv -> {
-            OwnerChangeSet cs = inv.getArgument(2);
-            cs.toRemove.add(g.listStatements().next());
-            return null;
-        }).when(nkdSnapshotService).removeSnapshotAndLink(eq(snapshot), any(), any());
+        when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(ModelFactory.createDefaultModel());
+        when(nkdSnapshotService.removeSnapshotAndLink(eq(snapshot), any())).thenReturn(Set.of());
 
         service.removeSnapshot(CONCEPT_ID, SNAPSHOT_ID);
 
-        verify(conceptMetadataRepository).save(owner);
-        assertThat(owner.getUpdatedAt()).isAfter(before);
-    }
-
-    /** No RDF delta → no stamp. The fingerprint tracks real changes, not every call. */
-    @Test
-    void update_noDelta_leavesOwnerUpdatedAtAlone() {
-        LocalDateTime before = LocalDateTime.now().minusDays(1);
-        owner.setUpdatedAt(before);
-        when(snapshotRepository.findById(SNAPSHOT_ID)).thenReturn(Optional.of(snapshot));
-        // Refresh yields no change-set entries at all.
-        when(nkdSnapshotService.createOrRefreshSnapshot(eq(owner), eq(NKD_IRI), anyString(), any(), any()))
-                .thenReturn(snapshot);
-        when(nkdSnapshotService.evaluateDeviation(eq(snapshot), any()))
-                .thenReturn(PublishedConceptDeviationModel.builder().status(DeviationStatus.NO_DEVIATION).build());
-
-        service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID);
-
-        verify(outboxWriter, never()).enqueueUpsert(anyString(), anyString(), any(), any());
+        verifyNoInteractions(outboxWriter, outboxRelayTrigger);
         verify(conceptMetadataRepository, never()).save(any());
-        assertThat(owner.getUpdatedAt()).isEqualTo(before);
+        verify(deleteAuditWriter).localCopy(SNAPSHOT_ID, NKD_IRI, GRAPH, OWNER_IRI);
     }
 
     @Test
@@ -279,6 +215,6 @@ class NkdSnapshotEndpointServiceImplTest {
         assertThatThrownBy(() -> service.updateSnapshot(CONCEPT_ID, SNAPSHOT_ID))
                 .isInstanceOf(OntologyValidationException.class)
                 .hasMessageContaining("nepatří");
-        verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
+        verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
     }
 }

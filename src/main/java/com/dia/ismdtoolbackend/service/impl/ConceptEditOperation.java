@@ -14,7 +14,6 @@ import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
@@ -34,7 +33,6 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.vocabulary.SKOS;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -153,23 +151,18 @@ class ConceptEditOperation {
         StoredLengthRule.requireConceptFits(editResult.newConceptIRI,
                 czechName.orElseGet(() -> ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel())));
 
-        // Reconcile NKD links and union the resulting link delta with the editor's, so a dropped link's
-        // edge removal rides the same owner-keyed aggregate as the edit. The snapshot service reads
-        // owner.getConceptIri(), so the metadata IRI is set to its post-edit value first. reconcileNkdLinks
-        // returns its own mutable set (EditResult's are immutable copies), which we merge — re-using
-        // EditResult's sets would throw. (Snapshot copies live only in PG; nothing copy-related is in the delta.)
+        // Reconcile the NKD snapshot rows; it changes no triple. The snapshot service reads
+        // owner.getConceptIri(), so the metadata IRI is set to its post-edit value first.
         if (editResult.iriChanged) {
             metadata.setConceptIri(editResult.newConceptIRI);
         }
-        OwnerChangeSet snapshotDelta = nkdLinkReconciler.reconcileNkdLinks(metadata, model, nkd);
-        Set<Statement> toRemove = new HashSet<>(editResult.statementsToRemove);
-        toRemove.addAll(snapshotDelta.toRemove);
-        Set<Statement> toAdd = new HashSet<>(editResult.statementsToAdd);
-        toAdd.addAll(snapshotDelta.toAdd);
+        nkdLinkReconciler.reconcileNkdLinks(metadata, model, nkd);
+        Set<Statement> toRemove = editResult.statementsToRemove;
+        Set<Statement> toAdd = editResult.statementsToAdd;
 
         requireWritable(model, graphName, editResult.newConceptIRI, toRemove, toAdd);
 
-        // Enqueue the merged change set (editor delta ∪ NKD copy delta), NOT a whole-graph PUT,
+        // Enqueue the editor's delta, NOT a whole-graph PUT,
         // committed atomically with the metadata update below.
         outboxWriter.enqueueUpsert(graphName, aggregateIri, toRemove, toAdd);
         updateMetadataFromEditResult(metadata, conceptEditModel, editResult, severWorkingCopyOnRename);

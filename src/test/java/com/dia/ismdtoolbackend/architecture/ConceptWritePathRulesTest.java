@@ -148,8 +148,7 @@ class ConceptWritePathRulesTest {
         assertThat(callersOf(OutboxWriter.class, "enqueueUpsert")).containsExactlyInAnyOrder(
                 "ConceptCreateOperation.createOne",         // through ConceptCreator
                 "ConceptEditOperation.editConcept",         // through ConceptEditor
-                "NkdSnapshotEndpointServiceImpl.flush",     // NKD link delta, no concept input
-                "NkdSnapshotOwnerWarmer.warmOwner");        // NKD link delta, no concept input
+                "NkdSnapshotEndpointServiceImpl.removeSnapshot"); // removes the owner's link to an NKD concept, no input
         assertThat(callersOf(OutboxWriter.class, "enqueueCreateGraph")).containsExactlyInAnyOrder(
                 "OntologyCreateOperation.createOntology",       // vocabulary only
                 "OntologyCreateOperation.createWithConcepts");  // concepts through ConceptCreator

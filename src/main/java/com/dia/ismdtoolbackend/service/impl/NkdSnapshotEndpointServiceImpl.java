@@ -5,8 +5,6 @@ import com.dia.ismdtoolbackend.controller.dto.LinkSnapshotDto;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.NkdConceptSnapshotEntity;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
-import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
-import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel.DeviationStatus;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
@@ -15,7 +13,6 @@ import com.dia.ismdtoolbackend.repository.NkdConceptSnapshotRepository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotEndpointService;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
 import com.dia.ismdtoolbackend.service.snapshot.LinkSnapshotAssembler;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import lombok.RequiredArgsConstructor;
@@ -34,8 +31,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * See {@link NkdSnapshotEndpointService}. Owns the owner-keyed outbox flush for the UPDATE/REMOVE
- * endpoints, mirroring {@code NkdSnapshotOwnerWarmer}'s flush pattern.
+ * See {@link NkdSnapshotEndpointService}. Update writes PostgreSQL only; remove also queues the removal of the
+ * owner's link to the NKD concept, keyed on the owner like its edits.
  */
 @Service
 @Slf4j
@@ -69,31 +66,10 @@ public class NkdSnapshotEndpointServiceImpl implements NkdSnapshotEndpointServic
     private LinkSnapshotDto refresh(Long conceptId, Long snapshotId, NkdLookup nkd) {
         NkdConceptSnapshotEntity snapshot = loadOwnedSnapshot(conceptId, snapshotId);
         ConceptMetadataEntity owner = snapshot.getOwningConcept();
-        String graphName = owner.getGraphName();
-        String nkdIri = snapshot.getNkdIri();
-
-        OwnerChangeSet cs = new OwnerChangeSet();
-
-        // Re-snapshot from the prefetched copy. Returns null when NKD has no such concept
-        // (confirmed gone) — the service already folded the copy-removal into cs; we also drop the owner's
-        // dangling link triple here (we hold the owner-graph view, the service doesn't).
-        NkdConceptSnapshotEntity refreshed =
-                nkdSnapshotService.createOrRefreshSnapshot(owner, nkdIri, snapshot.getLinkPredicate(), cs, nkd);
-
-        if (refreshed == null) {
-            // Upstream-deletion cascade: also remove the owner→nkdIri link edges.
-            addOwnerLinkTriplesToRemove(graphName, owner.getConceptIri(), nkdIri, cs);
-            flush(graphName, owner, cs);
-            log.info("UPDATE on snapshot {} found NKD concept {} gone — link + copy removed", snapshotId, nkdIri);
-            return LinkSnapshotAssembler.fromFreshDeviation(snapshot,
-                    PublishedConceptDeviationModel.builder()
-                            .status(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD).build());
-        }
-
-        // The full per-field diff, unlike the warm path, against the same prefetched copy.
-        PublishedConceptDeviationModel deviation = nkdSnapshotService.evaluateDeviation(refreshed, nkd);
-        flush(graphName, owner, cs);
-        return LinkSnapshotAssembler.fromFreshDeviation(refreshed, deviation);
+        // The row exists, so a refresh always returns it; NKD having no such concept is reported, not acted on.
+        NkdConceptSnapshotEntity refreshed = nkdSnapshotService.createOrRefreshSnapshot(
+                owner, snapshot.getNkdIri(), snapshot.getLinkPredicate(), nkd);
+        return LinkSnapshotAssembler.fromFreshDeviation(refreshed, nkdSnapshotService.evaluateDeviation(refreshed, nkd));
     }
 
     @Override
@@ -103,10 +79,13 @@ public class NkdSnapshotEndpointServiceImpl implements NkdSnapshotEndpointServic
         ConceptMetadataEntity owner = snapshot.getOwningConcept();
         String graphName = owner.getGraphName();
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        Set<Statement> ownerOutgoing = ownerOutgoingStatements(graphName, owner.getConceptIri());
-        nkdSnapshotService.removeSnapshotAndLink(snapshot, ownerOutgoing, cs);
-        flush(graphName, owner, cs);
+        Set<Statement> link = nkdSnapshotService.removeSnapshotAndLink(
+                snapshot, ownerOutgoingStatements(graphName, owner.getConceptIri()));
+        if (!link.isEmpty()) {
+            touchOwner(owner);
+            outboxWriter.enqueueUpsert(graphName, owner.getConceptIri(), link, Set.of());
+            outboxRelayTrigger.nudgeAfterCommit();
+        }
         deleteAuditWriter.localCopy(snapshotId, snapshot.getNkdIri(), graphName, owner.getConceptIri());
         log.info("REMOVE on snapshot {} (owner {}, nkd {}) done", snapshotId, owner.getConceptIri(),
                 snapshot.getNkdIri());
@@ -122,16 +101,6 @@ public class NkdSnapshotEndpointServiceImpl implements NkdSnapshotEndpointServic
                     "Lokální kopie " + snapshotId + " nepatří k pojmu " + conceptId + ".");
         }
         return snapshot;
-    }
-
-    /** Flush the owner change set as one owner-keyed outbox upsert. */
-    private void flush(String graphName, ConceptMetadataEntity owner, OwnerChangeSet cs) {
-        if (cs.toRemove.isEmpty() && cs.toAdd.isEmpty()) {
-            return;
-        }
-        touchOwner(owner);
-        outboxWriter.enqueueUpsert(graphName, owner.getConceptIri(), cs.toRemove, cs.toAdd);
-        outboxRelayTrigger.nudgeAfterCommit();
     }
 
     /** Stamp the owner's {@code updatedAt} so the concept row reflects the RDF change just made. */
@@ -154,15 +123,5 @@ public class NkdSnapshotEndpointServiceImpl implements NkdSnapshotEndpointServic
             it.close();
         }
         return out;
-    }
-
-    /** Adds the owner→nkdIri link edges (all predicates) to the remove set — used by the upstream cascade. */
-    private void addOwnerLinkTriplesToRemove(String graphName, String ownerIri, String nkdIri, OwnerChangeSet cs) {
-        for (Statement stmt : ownerOutgoingStatements(graphName, ownerIri)) {
-            RDFNode object = stmt.getObject();
-            if (object.isURIResource() && object.asResource().getURI().equals(nkdIri)) {
-                cs.toRemove.add(stmt);
-            }
-        }
     }
 }

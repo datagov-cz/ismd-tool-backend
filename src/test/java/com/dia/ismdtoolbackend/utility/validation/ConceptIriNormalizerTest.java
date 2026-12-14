@@ -44,11 +44,26 @@ class ConceptIriNormalizerTest {
     }
 
     @Test
+    void eli_takesTheEliPartOnTheCanonicalDomainWithoutTrailingSlash() {
+        String eliPart = "/eli/cz/sb/2005/348/2026-01-01/dokument/norma/cast_1/par_2/odst_1";
+        assertThat(ConceptIriNormalizer.eli("https://e-sbirka.gov.cz" + eliPart)).isEqualTo(ELI);
+        assertThat(ConceptIriNormalizer.eli(" " + eliPart + "/ ")).isEqualTo(ELI);
+        assertThat(ConceptIriNormalizer.eli(eliPart.substring(1))).isEqualTo(ELI);
+    }
+
+    @Test
+    void eli_leavesNonEliValuesForTheValidator() {
+        assertThat(ConceptIriNormalizer.eli(null)).isNull();
+        assertThat(ConceptIriNormalizer.eli("https://example.org/zakon/")).isEqualTo("https://example.org/zakon");
+        assertThat(ConceptIriNormalizer.eli("Zákon 111/2009")).isEqualTo("Zákon 111/2009");
+    }
+
+    @Test
     void create_class() {
         ClassConceptModel m = new ClassConceptModel();
         m.setIdentifier(CONCEPT + "/");
         m.setDefiningLegalSource(List.of(ELI + "/"));
-        m.setRelatedLegalSource(Arrays.asList(ELI + "/", null, ELI));
+        m.setRelatedLegalSource(Arrays.asList("https://e-sbirka.gov.cz/eli/cz/sb/2005/348/2026-01-01/dokument/norma/cast_1/par_2/odst_1/", null, ELI));
         m.setExactMatch(List.of(CONCEPT + "/"));
         m.setPrivacyProvisions(List.of(ELI + "/"));
         m.setBroaderConcept(List.of(CONCEPT + "/"));

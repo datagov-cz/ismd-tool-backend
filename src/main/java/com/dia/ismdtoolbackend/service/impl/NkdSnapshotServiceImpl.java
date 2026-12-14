@@ -12,7 +12,6 @@ import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel.DeviationStatus;
 import com.dia.ismdtoolbackend.repository.NkdConceptSnapshotRepository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.utility.published.NkdSnapshotMaterializer;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
@@ -25,13 +24,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * See {@link NkdSnapshotService}. All triple-producing methods contribute to a caller-owned
- * {@link OwnerChangeSet}; the caller performs the single owner-keyed outbox flush.
+ * See {@link NkdSnapshotService}.
  */
 @Service
 @Slf4j
@@ -45,8 +44,7 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
     @Override
     @Transactional
     public NkdConceptSnapshotEntity createOrRefreshSnapshot(ConceptMetadataEntity owner, String nkdIri,
-                                                            String linkType, OwnerChangeSet ownerChangeSet,
-                                                            NkdLookup nkd) {
+                                                            String linkType, NkdLookup nkd) {
         if (!SnapshotLinkType.isAllowed(linkType)) {
             throw new OntologyValidationException("Odkaz na publikovaný pojem NKD je povolen jen pro "
                     + java.util.Arrays.toString(SnapshotLinkType.values()) + ", ne pro '" + linkType + "'.");
@@ -69,9 +67,14 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
         }
         Optional<NkdSparqlClient.PublishedConcept> publishedOpt = fetched.get().published();
         if (publishedOpt.isEmpty()) {
-            existingOpt.ifPresent(this::removeSnapshotRow);
-            log.info("NKD has no concept {} — no snapshot created (existing removed if any)", nkdIri);
-            return null;
+            // Reported, not removed: the copy and the owner's link stay until the user removes them.
+            existingOpt.ifPresent(existing -> {
+                existing.setLastDeviationStatus(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
+                existing.setLastCheckedAt(Instant.now());
+                snapshotRepository.save(existing);
+            });
+            log.info("NKD has no concept {} — no snapshot created, an existing one is kept", nkdIri);
+            return existingOpt.orElse(null);
         }
 
         Optional<Model> rawOpt = fetched.get().raw();
@@ -107,7 +110,7 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
     @Override
     @Transactional
     public void refreshOrSeedForWarming(ConceptMetadataEntity owner, String nkdIri, String linkType,
-                                        OwnerChangeSet ownerChangeSet, NkdLookup nkd) {
+                                        NkdLookup nkd) {
         Optional<NkdConceptSnapshotEntity> existingOpt =
                 snapshotRepository.findByOwningConceptIdAndNkdIri(owner.getId(), nkdIri);
         if (existingOpt.isPresent()) {
@@ -117,7 +120,7 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
             return;
         }
         // First time this link is seen: no frozen copy exists yet, so materialize it.
-        createOrRefreshSnapshot(owner, nkdIri, linkType, ownerChangeSet, nkd);
+        createOrRefreshSnapshot(owner, nkdIri, linkType, nkd);
     }
 
     @Override
@@ -156,24 +159,30 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
 
     @Override
     @Transactional
-    public void removeSnapshotAndLink(NkdConceptSnapshotEntity snapshot, Set<Statement> ownerOutgoingStatements,
-                                      OwnerChangeSet ownerChangeSet) {
-        // Remove ALL owner->nkdIri link triples regardless of predicate (broaderClass writes both
-        // rdfs:subClassOf AND the namespaced hierarchy prop) — "unlink" = drop every edge to the target.
+    public Set<Statement> removeSnapshotAndLink(NkdConceptSnapshotEntity snapshot,
+                                                Set<Statement> ownerOutgoingStatements) {
         String nkdIri = snapshot.getNkdIri();
-        if (ownerOutgoingStatements != null) {
+        Set<Statement> link = new HashSet<>();
+        Optional<SnapshotLinkType> linkType = SnapshotLinkType.fromValue(snapshot.getLinkPredicate());
+        if (linkType.isEmpty()) {
+            log.warn("Snapshot {} has unknown link type '{}'; its row is removed, the owner's triples are kept",
+                    snapshot.getId(), snapshot.getLinkPredicate());
+        } else if (ownerOutgoingStatements != null) {
             for (Statement stmt : ownerOutgoingStatements) {
                 RDFNode object = stmt.getObject();
-                if (object.isURIResource() && object.asResource().getURI().equals(nkdIri)) {
-                    ownerChangeSet.toRemove.add(stmt);
+                if (stmt.getPredicate().equals(linkType.get().predicate())
+                        && object.isURIResource() && object.asResource().getURI().equals(nkdIri)) {
+                    link.add(stmt);
                 }
             }
         }
-        removeSnapshotRow(snapshot);
+        removeSnapshot(snapshot);
+        return link;
     }
 
-    /** Deletes the PG snapshot row. The copy lives only in PG, so there is no TDB2 triple to remove. */
-    private void removeSnapshotRow(NkdConceptSnapshotEntity snapshot) {
+    @Override
+    @Transactional
+    public void removeSnapshot(NkdConceptSnapshotEntity snapshot) {
         snapshotRepository.delete(snapshot);
         log.debug("Removed snapshot row for NKD copy {} (owner {})",
                 snapshot.getNkdIri(), snapshot.getOwningConcept().getConceptIri());

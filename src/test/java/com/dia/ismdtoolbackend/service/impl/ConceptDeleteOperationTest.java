@@ -3,7 +3,10 @@ package com.dia.ismdtoolbackend.service.impl;
 import com.dia.ismdtoolbackend.audit.DeleteAuditWriter;
 import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.exception.ConceptNotFoundException;
+import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
+import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
@@ -11,11 +14,13 @@ import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.dia.ismdtoolbackend.service.impl.ConceptServiceTestData.CONCEPT_ID;
 import static com.dia.ismdtoolbackend.service.impl.ConceptServiceTestData.CONCEPT_IRI;
@@ -23,8 +28,10 @@ import static com.dia.ismdtoolbackend.service.impl.ConceptServiceTestData.GRAPH_
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,6 +45,8 @@ class ConceptDeleteOperationTest {
     private OutboxWriter outboxWriter;
     private OutboxRelayTrigger outboxRelayTrigger;
     private DeleteAuditWriter deleteAuditWriter;
+    private OutboxEntryRepository outboxRepository;
+    private GraphWriteLock graphWriteLock;
     private ConceptDeleteOperation operation;
 
     private ConceptMetadataEntity concept;
@@ -50,6 +59,8 @@ class ConceptDeleteOperationTest {
         outboxWriter = fixture.outboxWriter();
         outboxRelayTrigger = fixture.outboxRelayTrigger();
         deleteAuditWriter = fixture.deleteAuditWriter();
+        outboxRepository = fixture.outboxRepository();
+        graphWriteLock = fixture.graphWriteLock();
         operation = fixture.buildDeleteOperation();
 
         concept = ConceptServiceTestData.concept();
@@ -125,5 +136,44 @@ class ConceptDeleteOperationTest {
                 .hasMessage("Metadata pojmu s id " + CONCEPT_ID + " nebyla nalezena.");
         verify(jenaTDB2Repository, never()).deleteConceptsFromGraph(anyList(), anyString());
         verify(conceptMetadataRepository, never()).deleteAll(any());
+    }
+
+    /** What goes with the concept is read from the graph, so the graph is held first. */
+    @Test
+    void claimsTheGraphBeforeReadingWhatGoesWithIt() {
+        givenConceptWithoutRelated();
+
+        operation.deleteConcept(CONCEPT_ID);
+
+        InOrder order = inOrder(graphWriteLock, outboxRepository, jenaTDB2Repository);
+        order.verify(graphWriteLock).claimUntilCompletion(GRAPH_NAME);
+        order.verify(outboxRepository).existsEarlierUnappliedForGraph(GRAPH_NAME, Long.MAX_VALUE);
+        order.verify(jenaTDB2Repository).findRelatedConceptUris(CONCEPT_IRI, GRAPH_NAME);
+    }
+
+    /** A queued write not yet in the graph could be a property pointing here, which the read would miss. */
+    @Test
+    void refusesWhileAWriteOfTheGraphIsUnapplied() {
+        when(conceptMetadataRepository.findWithLockById(CONCEPT_ID)).thenReturn(Optional.of(concept));
+        when(outboxRepository.existsEarlierUnappliedForGraph(GRAPH_NAME, Long.MAX_VALUE)).thenReturn(true);
+
+        assertThatThrownBy(() -> operation.deleteConcept(CONCEPT_ID))
+                .isInstanceOf(OntologyCreationConflictException.class);
+        verify(jenaTDB2Repository, never()).findRelatedConceptUris(anyString(), anyString());
+        verify(outboxWriter, never()).enqueueDeleteConcepts(anyString(), anyString(), anyList());
+        verify(conceptMetadataRepository, never()).deleteAll(any());
+    }
+
+    /** A diagram commit edits a class, then deletes the VZTAH, in one transaction: its own row is no reason to wait. */
+    @Test
+    void doesNotWaitForRowsOfItsOwnTransaction() {
+        givenConceptWithoutRelated();
+        when(outboxWriter.enqueuedInTransaction()).thenReturn(Set.of(7L));
+
+        operation.deleteConcept(CONCEPT_ID);
+
+        verify(outboxRepository).existsUnappliedForGraphExcept(GRAPH_NAME, Set.of(7L));
+        verify(outboxRepository, never()).existsEarlierUnappliedForGraph(anyString(), anyLong());
+        verify(outboxWriter).enqueueDeleteConcepts(GRAPH_NAME, CONCEPT_IRI, List.of(CONCEPT_IRI));
     }
 }

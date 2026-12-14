@@ -7,16 +7,11 @@ import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
 import com.dia.ismdtoolbackend.service.snapshot.NkdLinkDetector;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.entity.NkdConceptSnapshotEntity;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.RDFNode;
-import org.apache.jena.rdf.model.Resource;
-import org.apache.jena.rdf.model.Statement;
-import org.apache.jena.rdf.model.StmtIterator;
 import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import com.dia.ismdtoolbackend.service.snapshot.SkippedNkdChecks;
 import java.util.Collection;
@@ -43,12 +38,9 @@ class NkdLinkReconciler {
 
     /**
      * Reconciles this concept's links to published NKD concepts against its local-copy snapshots and
-     * returns the materialized-copy delta as a fresh mutable {@link OwnerChangeSet} for the caller to
-     * merge into the owner aggregate's flush. Operates on the post-edit {@code model} and owner IRI,
-     * inside the edit transaction.
-     *
-     * <p>Returns its own change set rather than mutating {@code EditResult}'s, whose sets are immutable
-     * copies. Best-effort: a transient NKD outage never rolls back the edit (the service skips); only a
+     * writes PostgreSQL snapshot rows only: the edit is the user's word on the owner's triples, so a snapshot
+     * whose target the concept no longer links to as an NKD concept loses its row and nothing else. Operates on
+     * the post-edit {@code model} and owner IRI, inside the edit transaction. Best-effort: a transient NKD outage never rolls back the edit (the service skips); only a
      * confirmed-published domain/range link throws (HTTP 400).
      *
      * <p>{@link NkdLinkDetector} calls a target "external" when its IRI is not prefixed by the owner
@@ -59,8 +51,8 @@ class NkdLinkReconciler {
      * vocabulary that NKD publishes is an NKD concept like any other. The detector stays IO-free; the
      * ownership lookup belongs here.
      */
-    OwnerChangeSet reconcileNkdLinks(ConceptMetadataEntity owner, Model model) {
-        return reconcileNkdLinks(owner, model, live());
+    void reconcileNkdLinks(ConceptMetadataEntity owner, Model model) {
+        reconcileNkdLinks(owner, model, live());
     }
 
     /** NKD asked as the reconcile goes, for callers that cannot fetch ahead. */
@@ -69,10 +61,9 @@ class NkdLinkReconciler {
     }
 
     /** As above, reading NKD only through {@code nkd}. */
-    OwnerChangeSet reconcileNkdLinks(ConceptMetadataEntity owner, Model model, NkdLookup nkd) {
+    void reconcileNkdLinks(ConceptMetadataEntity owner, Model model, NkdLookup nkd) {
         String ownerIri = owner.getConceptIri();
         String graphScheme = owner.getGraphName();
-        OwnerChangeSet ownerChangeSet = new OwnerChangeSet();
 
         List<String> domainRangeTargets =
                 nkdLinkDetector.forbiddenDomainRangeTargets(
@@ -93,20 +84,16 @@ class NkdLinkReconciler {
         allowed.forEach(t -> currentTargetIris.add(t.targetIri()));
 
         List<NkdConceptSnapshotEntity> existing = nkdSnapshotService.findForConcept(owner.getId());
-        if (!existing.isEmpty()) {
-            Set<Statement> ownerOutgoing = outgoingStatements(model, ownerIri);
-            for (NkdConceptSnapshotEntity snapshot : existing) {
-                if (!currentTargetIris.contains(snapshot.getNkdIri())) {
-                    nkdSnapshotService.removeSnapshotAndLink(snapshot, ownerOutgoing, ownerChangeSet);
-                }
+        for (NkdConceptSnapshotEntity snapshot : existing) {
+            if (!currentTargetIris.contains(snapshot.getNkdIri())) {
+                nkdSnapshotService.removeSnapshot(snapshot);
             }
         }
 
         for (NkdLinkDetector.LinkTarget target : allowed) {
             nkdSnapshotService.createOrRefreshSnapshot(
-                    owner, target.targetIri(), target.linkType().value(), ownerChangeSet, nkd);
+                    owner, target.targetIri(), target.linkType().value(), nkd);
         }
-        return ownerChangeSet;
     }
 
     /**
@@ -178,11 +165,10 @@ class NkdLinkReconciler {
                 .toList();
         Set<String> published = nkd.check(foreign.stream().map(NkdLinkDetector.LinkTarget::targetIri).toList())
                 .published();
-        OwnerChangeSet unused = new OwnerChangeSet();
         foreign.stream()
                 .filter(t -> published.contains(t.targetIri()))
                 .forEach(t -> nkdSnapshotService.createOrRefreshSnapshot(
-                        owner, t.targetIri(), t.linkType().value(), unused, nkd));
+                        owner, t.targetIri(), t.linkType().value(), nkd));
     }
 
     /** Throws when NKD publishes any of {@code foreignTargets}; NKD not answering skips the check with a warning. */
@@ -201,21 +187,6 @@ class NkdLinkReconciler {
             throw new OntologyValidationException(
                     "Definiční obor / obor hodnot nesmí odkazovat na publikovaný pojem v NKD: " + answer.get());
         }
-    }
-
-    /** The owner concept's current outgoing statements in {@code model} (for unlink triple removal). */
-    Set<Statement> outgoingStatements(Model model, String ownerIri) {
-        Set<Statement> out = new HashSet<>();
-        Resource ownerRes = model.getResource(ownerIri);
-        StmtIterator it = model.listStatements(ownerRes, null, (RDFNode) null);
-        try {
-            while (it.hasNext()) {
-                out.add(it.next());
-            }
-        } finally {
-            it.close();
-        }
-        return out;
     }
 
     /**

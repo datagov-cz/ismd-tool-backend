@@ -6,6 +6,7 @@ import com.dia.ismdtoolbackend.config.NkdConfig;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapperImpl;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
@@ -59,6 +60,7 @@ public final class ConceptServiceFixture {
     private ReferencedConceptsEnricher referencedConceptsEnricher = mock(ReferencedConceptsEnricher.class);
     private OutboxWriter outboxWriter = mock(OutboxWriter.class);
     private OutboxEntryRepository outboxRepository = mock(OutboxEntryRepository.class);
+    private GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
     private OutboxRelayTrigger outboxRelayTrigger = mock(OutboxRelayTrigger.class);
     DeleteAuditWriter deleteAuditWriter = mock(DeleteAuditWriter.class);
     private NkdSnapshotService nkdSnapshotService = mock(NkdSnapshotService.class);
@@ -107,7 +109,7 @@ public final class ConceptServiceFixture {
     ConceptDeleteOperation buildDeleteOperation() {
         return new ConceptDeleteOperation(conceptMetadataRepository, jenaTDB2Repository, metadataTouchService,
                 nkdSnapshotService, outboxWriter, outboxRelayTrigger, accessGuard(), initialGraphGuard(),
-                deleteAuditWriter);
+                deleteAuditWriter, graphWriteLock);
     }
 
     ConceptDetailReader buildDetailReader() {

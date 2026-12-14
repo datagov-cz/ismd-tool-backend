@@ -181,7 +181,7 @@ public class NkdSnapshotWarmer {
                 .forEach(needRaw::add));
         NkdLookup nkd = NkdLookup.prefetchConcepts(nkdSparqlClient, published, needRaw::contains);
 
-        // 4. Per owner: snapshot its published targets + flush, in its OWN transaction (isolated).
+        // 4. Per owner: snapshot its published targets, in its OWN transaction (isolated).
         int warmedOwners = 0;
         for (Map.Entry<Long, List<LinkTarget>> entry : candidatesByOwner.entrySet()) {
             List<Target> targets = entry.getValue().stream()
@@ -193,13 +193,12 @@ public class NkdSnapshotWarmer {
             }
             ConceptMetadataEntity owner = ownerById.get(entry.getKey());
             try {
-                if (ownerWarmer.warmOwner(graphName, owner, targets, nkd)) {
-                    warmedOwners++;
-                }
+                ownerWarmer.warmOwner(owner, targets, nkd);
+                warmedOwners++;
             } catch (Exception e) {
                 log.debug("Skipped warming owner {} in {}: {}", owner.getConceptIri(), graphName, e.getMessage());
             }
         }
-        log.info("Warmed NKD snapshots for graph {} ({} owner(s) materialized)", graphName, warmedOwners);
+        log.info("Warmed NKD snapshots for graph {} ({} owner(s))", graphName, warmedOwners);
     }
 }
