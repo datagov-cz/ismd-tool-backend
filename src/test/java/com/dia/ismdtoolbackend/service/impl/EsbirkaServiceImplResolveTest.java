@@ -202,8 +202,8 @@ class EsbirkaServiceImplResolveTest {
     }
 
     @Test
-    void resolveLegalSource_invalidUrl_foreignHost_returnsInvalidIri() {
-        ResolvedLegalSourceDto dto = service.resolveLegalSource("https://example.com/eli/cz/sb/2000/361");
+    void resolveLegalSource_foreignHostWithoutEliPart_returnsInvalidIri() {
+        ResolvedLegalSourceDto dto = service.resolveLegalSource("https://example.com/zakon/2000/361");
         assertThat(dto.getEnrichmentStatus()).isEqualTo(EnrichmentStatus.INVALID_IRI);
     }
 
