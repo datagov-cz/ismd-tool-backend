@@ -5,7 +5,6 @@ import com.dia.ismdtoolbackend.models.concept.ConceptPropertiesModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptRelationshipsModel;
 import com.dia.ismdtoolbackend.utility.exporter.json.ConceptData;
 import com.dia.ismdtoolbackend.utility.exporter.json.ModelStructure;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDFS;
 
@@ -53,7 +52,7 @@ class DetailModelMapper {
     @SuppressWarnings("unchecked")
     OntologyDetailModel.ConceptDetailModel mapToConceptDetailModel(Map<String, Object> conceptMap,
                                                                   DetailMemberIndex memberIndex,
-                                                                  OntModel ontModel,
+                                                                  Model ontModel,
                                                                   Function<String, String> refResolver) {
         String conceptIri = (String) conceptMap.get("iri");
 

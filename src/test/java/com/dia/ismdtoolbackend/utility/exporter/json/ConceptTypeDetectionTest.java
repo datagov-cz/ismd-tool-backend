@@ -1,7 +1,7 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
 import com.dia.ismdtoolbackend.exception.ModelProcessingException;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.OWL2;
 import org.apache.jena.vocabulary.RDF;
@@ -44,7 +44,7 @@ class ConceptTypeDetectionTest {
     @MethodSource("ofnTypeProvider")
     @DisplayName("OFN types are correctly detected and mapped")
     void ofnType_mapsToJsonLdType(String ofnType, String expectedJsonLd, String description) {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addConceptWithType(model, "test-concept", "Test", ofnType);
         ModelStructure structure = createModelStructure(model);
 
@@ -69,7 +69,7 @@ class ConceptTypeDetectionTest {
     @MethodSource("vsgovTypeProvider")
     @DisplayName("Typ subjektu/objektu práva in the OFN vsgov: namespace is detected")
     void vsgovType_mapsToJsonLdType(String typeIri, String expectedJsonLd) {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "test-vsgov", "Test");
         concept.addProperty(RDF.type, OWL2.Class);
         concept.addProperty(RDF.type, model.createResource(typeIri));
@@ -85,7 +85,7 @@ class ConceptTypeDetectionTest {
     @Test
     @DisplayName("A concept typed only with the OFN vsgov: type is a concept")
     void vsgovOnlyConceptIsDetected() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = model.createResource("https://example.org/pojem/osoba");
         concept.addProperty(RDF.type, model.createResource(com.dia.ismdtoolbackend.ofn.OfnIris.TYP_SUBJEKTU_PRAVA));
 
@@ -104,7 +104,7 @@ class ConceptTypeDetectionTest {
     @MethodSource("legalTypeProvider")
     @DisplayName("Legal types from OFN_NAMESPACE_LEGAL are detected")
     void legalType_mapsToJsonLdType(String legalType, String expectedJsonLd) {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addConceptWithLegalType(model, "test-legal", "Test Legal", legalType);
         ModelStructure structure = createModelStructure(model);
 
@@ -118,7 +118,7 @@ class ConceptTypeDetectionTest {
     @Test
     @DisplayName("owl:Class without OFN třída still gets Třída type")
     void owlClassOnly_getsTridaType() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "owl-class", "OWL Class");
         concept.addProperty(RDF.type, OWL2.Class);
         ModelStructure structure = createModelStructure(model);
@@ -133,7 +133,7 @@ class ConceptTypeDetectionTest {
     @Test
     @DisplayName("owl:ObjectProperty without OFN vztah still gets Vztah type")
     void owlObjectPropertyOnly_getsVztahType() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "owl-op", "OWL OP");
         concept.addProperty(RDF.type, OWL2.ObjectProperty);
         ModelStructure structure = createModelStructure(model);
@@ -148,7 +148,7 @@ class ConceptTypeDetectionTest {
     @Test
     @DisplayName("owl:DatatypeProperty without OFN vlastnost still gets Vlastnost type")
     void owlDatatypePropertyOnly_getsVlastnostType() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "owl-dp", "OWL DP");
         concept.addProperty(RDF.type, OWL2.DatatypeProperty);
         ModelStructure structure = createModelStructure(model);
@@ -163,7 +163,7 @@ class ConceptTypeDetectionTest {
     @Test
     @DisplayName("Multiple types on same concept are all detected")
     void multipleTypes_allDetected() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "multi", "Multi");
         concept.addProperty(RDF.type, OWL2.Class);
         concept.addProperty(RDF.type, model.createResource(OFN_NAMESPACE + TSP));
@@ -187,7 +187,7 @@ class ConceptTypeDetectionTest {
     @MethodSource("mixedPropertyRelationshipSignals")
     @DisplayName("A concept typed as both a property and a relationship is rejected")
     void mixedPropertyAndRelationshipSignals_throw(String firstType, String secondType) {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "mixed", "Mixed");
         concept.addProperty(RDF.type, model.createResource(firstType));
         concept.addProperty(RDF.type, model.createResource(secondType));

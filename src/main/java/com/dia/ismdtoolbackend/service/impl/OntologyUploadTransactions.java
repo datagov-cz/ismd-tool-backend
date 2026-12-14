@@ -9,7 +9,7 @@ import com.dia.ismdtoolbackend.repository.ValidationReportRepository;
 import com.dia.ismdtoolbackend.client.validation.ValidationReport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,7 +29,7 @@ class OntologyUploadTransactions {
     private final UploadMetadataWriter metadataWriter;
 
     /** Writes the vocabulary's metadata row and the rows of its concepts. */
-    public OntologySummaryDto saveMetadata(OntModel model, String graphName, String userId,
+    public OntologySummaryDto saveMetadata(Model model, String graphName, String userId,
                                            List<String> publishedConceptIris) {
         OntologyMetadataEntity metadata = metadataWriter.createOntologyMetadataEntity(graphName, userId);
         boolean ontologyPublished = metadataWriter.extractAndSaveConceptMetadata(

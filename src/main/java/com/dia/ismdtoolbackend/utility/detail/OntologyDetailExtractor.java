@@ -11,8 +11,6 @@ import com.dia.ismdtoolbackend.utility.exporter.json.ModelStructure;
 import com.dia.ismdtoolbackend.utility.exporter.turtle.TurtleFilterUtil;
 import com.dia.ismdtoolbackend.utility.exporter.turtle.TurtleFormatterUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.springframework.stereotype.Component;
@@ -109,42 +107,32 @@ public class OntologyDetailExtractor {
     }
 
     public OntologyDetailModel extractOntologyDetail(Model processedModel, Function<String, String> refResolver) {
-        OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM, processedModel);
-
         ModelAnalyzer modelAnalyzer = new ModelAnalyzer();
         ConceptJsonMapper conceptJsonMapper = new ConceptJsonMapper();
 
         ModelStructure structure = modelAnalyzer.analyzeModel(processedModel);
-        ConceptData conceptData = conceptJsonMapper.processAllConcepts(ontModel, structure);
+        ConceptData conceptData = conceptJsonMapper.processAllConcepts(processedModel, structure);
 
         return mapper.mapToOntologyDetailModel(structure, conceptData, refResolver);
     }
 
     public OntologyDetailModel.ConceptDetailModel extractConceptDetail(Model processedModel, String conceptIri) {
-        OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM, processedModel);
-        return extractConceptDetail(ontModel, processedModel, conceptIri, slugResolvers.batchSlugResolver(ontModel, conceptIri));
-    }
-
-    public OntologyDetailModel.ConceptDetailModel extractConceptDetail(Model processedModel, String conceptIri,
-                                                                      Function<String, String> refResolver) {
-        OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM, processedModel);
-        return extractConceptDetail(ontModel, processedModel, conceptIri, refResolver);
+        return extractConceptDetail(processedModel, conceptIri, slugResolvers.batchSlugResolver(processedModel, conceptIri));
     }
 
     /**
-     * Extracts several concepts from ONE shared {@code OntModel} + {@code ModelStructure}.
+     * Extracts several concepts from ONE shared {@code ModelStructure}.
      *
      * <p>IRIs absent from the model map to {@code null}.
      */
     public Map<String, OntologyDetailModel.ConceptDetailModel> extractConceptDetails(Model processedModel,
                                                                                      Collection<String> conceptIris) {
-        OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM, processedModel);
         ModelAnalyzer modelAnalyzer = new ModelAnalyzer();
         ConceptJsonMapper conceptJsonMapper = new ConceptJsonMapper();
         ModelStructure structure = modelAnalyzer.analyzeModel(processedModel);
 
         // One slug query for every concept's members, not one per concept.
-        Function<String, String> refResolver = slugResolvers.batchSlugResolver(ontModel, conceptIris);
+        Function<String, String> refResolver = slugResolvers.batchSlugResolver(processedModel, conceptIris);
 
         Map<String, OntologyDetailModel.ConceptDetailModel> out = new LinkedHashMap<>();
         for (String conceptIri : conceptIris) {
@@ -152,22 +140,21 @@ public class OntologyDetailExtractor {
                 out.put(conceptIri, null);
                 continue;
             }
-            Map<String, Object> conceptMap = conceptJsonMapper.processConceptByIri(ontModel, structure, conceptIri);
-            out.put(conceptIri, mapper.mapToConceptDetailModel(conceptMap, null, ontModel, refResolver));
+            Map<String, Object> conceptMap = conceptJsonMapper.processConceptByIri(processedModel, structure, conceptIri);
+            out.put(conceptIri, mapper.mapToConceptDetailModel(conceptMap, null, processedModel, refResolver));
         }
         return out;
     }
 
-    private OntologyDetailModel.ConceptDetailModel extractConceptDetail(OntModel ontModel, Model processedModel,
-                                                                       String conceptIri,
-                                                                       Function<String, String> refResolver) {
+    public OntologyDetailModel.ConceptDetailModel extractConceptDetail(Model processedModel, String conceptIri,
+                                                                        Function<String, String> refResolver) {
         ModelAnalyzer modelAnalyzer = new ModelAnalyzer();
         ConceptJsonMapper conceptJsonMapper = new ConceptJsonMapper();
 
         ModelStructure structure = modelAnalyzer.analyzeModel(processedModel);
-        Map<String, Object> conceptMap = conceptJsonMapper.processConceptByIri(ontModel, structure, conceptIri);
+        Map<String, Object> conceptMap = conceptJsonMapper.processConceptByIri(processedModel, structure, conceptIri);
 
-        return mapper.mapToConceptDetailModel(conceptMap, null, ontModel, refResolver);
+        return mapper.mapToConceptDetailModel(conceptMap, null, processedModel, refResolver);
     }
 
     static List<ResolvedLegalSourceDto> buildResolvedSources(List<String> urls) {

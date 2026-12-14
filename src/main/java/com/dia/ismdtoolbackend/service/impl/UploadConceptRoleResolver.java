@@ -4,7 +4,6 @@ import com.dia.ismdtoolbackend.controller.dto.RejectedConceptDto;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ResIterator;
@@ -36,7 +35,7 @@ class UploadConceptRoleResolver {
      * {@code skos:inScheme} — with their resolved type. A concept whose role cannot be resolved
      * is added to {@code rejected} instead.
      */
-    Map<String, ConceptType> resolveOwnedConcepts(OntModel model, String graphName,
+    Map<String, ConceptType> resolveOwnedConcepts(Model model, String graphName,
                                                           List<RejectedConceptDto> rejected) {
         Map<String, ConceptType> owned = new LinkedHashMap<>();
         ResIterator concepts = model.listResourcesWithProperty(RDF.type, model.createResource(POJEM_GENERIC));
@@ -58,7 +57,7 @@ class UploadConceptRoleResolver {
     }
 
     /** Strips {@code skos:inScheme} from every rejected concept and logs what was left out. */
-    void excludeRejectedConcepts(OntModel model, String graphName, List<RejectedConceptDto> rejected) {
+    void excludeRejectedConcepts(Model model, String graphName, List<RejectedConceptDto> rejected) {
         if (rejected.isEmpty()) {
             return;
         }

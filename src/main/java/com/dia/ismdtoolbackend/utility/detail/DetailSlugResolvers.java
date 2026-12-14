@@ -2,7 +2,6 @@ package com.dia.ismdtoolbackend.utility.detail;
 
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ResIterator;
 import org.apache.jena.rdf.model.Resource;
@@ -57,8 +56,8 @@ class DetailSlugResolvers {
         return iri -> subjectIris.contains(iri) ? slugByIri.get(iri) : fallback.apply(iri);
     }
 
-    /** Single-concept variant of {@link #batchSlugResolver(OntModel, Collection)}. */
-    Function<String, String> batchSlugResolver(OntModel ontModel, String conceptIri) {
+    /** Single-concept variant of {@link #batchSlugResolver(Model, Collection)}. */
+    Function<String, String> batchSlugResolver(Model ontModel, String conceptIri) {
         return batchSlugResolver(ontModel, List.of(conceptIri));
     }
 
@@ -68,7 +67,7 @@ class DetailSlugResolvers {
      * {@code findByConceptIriIn}, and serves each {@code apply} from the resulting map — so the bulk
      * path pays one query for all concepts rather than one each.
      */
-    Function<String, String> batchSlugResolver(OntModel ontModel, Collection<String> conceptIris) {
+    Function<String, String> batchSlugResolver(Model ontModel, Collection<String> conceptIris) {
         Set<String> memberIris = new LinkedHashSet<>();
         for (String conceptIri : conceptIris) {
             Resource conceptResource = ontModel.getResource(conceptIri);

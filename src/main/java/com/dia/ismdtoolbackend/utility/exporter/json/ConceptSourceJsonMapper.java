@@ -1,7 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 
@@ -14,7 +13,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 final class ConceptSourceJsonMapper {
 
     void addSourceProperties(Resource concept, Map<String, Object> conceptObj,
-                                     OntModel ontModel, String effectiveNamespace) {
+                                     Model ontModel, String effectiveNamespace) {
         addSourceProperty(concept, conceptObj, ontModel,
                 DEFINUJICI_USTANOVENI, DEFINUJICI_USTANOVENI_PRAVNIHO_PREDPISU);
         addSourceProperty(concept, conceptObj, ontModel,
@@ -25,7 +24,7 @@ final class ConceptSourceJsonMapper {
                 SOUVISEJICI_NELEGISLATIVNI_ZDROJ, SOUVISEJICI_NELEGISLATIVNI_ZDROJ);
     }
 
-    void addSourceProperty(Resource concept, Map<String, Object> conceptObj, OntModel ontModel, String propertyName, String jsonFieldName) {
+    void addSourceProperty(Resource concept, Map<String, Object> conceptObj, Model ontModel, String propertyName, String jsonFieldName) {
         String fullPropertyUri = OFN_NAMESPACE + propertyName;
         Property ofnProperty = ontModel.getProperty(fullPropertyUri);
 
@@ -36,7 +35,7 @@ final class ConceptSourceJsonMapper {
     }
 
     void addNonLegislativeSourceProperty(Resource concept, Map<String, Object> conceptObj,
-                                                 OntModel ontModel, String namespace,
+                                                 Model ontModel, String namespace,
                                                  String propertyName, String jsonFieldName) {
         Property sourceProperty = findSourceProperty(concept, ontModel, namespace, propertyName);
 
@@ -72,7 +71,7 @@ final class ConceptSourceJsonMapper {
         }
     }
 
-    Property findSourceProperty(Resource concept, OntModel ontModel, String namespace, String propertyName) {
+    Property findSourceProperty(Resource concept, Model ontModel, String namespace, String propertyName) {
         Property effectiveProperty = ontModel.getProperty(namespace + propertyName);
 
         if (concept.hasProperty(effectiveProperty)) {
@@ -81,7 +80,7 @@ final class ConceptSourceJsonMapper {
         return null;
     }
 
-    List<Map<String, Object>> extractDigitalDocuments(StmtIterator propIter, OntModel ontModel) {
+    List<Map<String, Object>> extractDigitalDocuments(StmtIterator propIter, Model ontModel) {
         List<Map<String, Object>> documents = new ArrayList<>();
 
         while (propIter.hasNext()) {
@@ -101,7 +100,7 @@ final class ConceptSourceJsonMapper {
         return documents;
     }
 
-    Map<String, Object> createDigitalDocumentObject(Resource digitalDoc, OntModel ontModel) {
+    Map<String, Object> createDigitalDocumentObject(Resource digitalDoc, Model ontModel) {
         Map<String, Object> docObj = new LinkedHashMap<>();
 
         if (digitalDoc.getURI() != null) {

@@ -8,7 +8,6 @@ import com.dia.ismdtoolbackend.utility.DataTypeConverter;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.datatypes.xsd.XSDDatatype;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 
@@ -21,7 +20,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 @Slf4j
 final class ConceptSourceWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
 
     ConceptSourceWriter(ConceptBuildContext context) {
         this.ontModel = context.ontModel();

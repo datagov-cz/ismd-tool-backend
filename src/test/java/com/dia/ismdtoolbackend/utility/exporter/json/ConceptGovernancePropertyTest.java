@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +27,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("způsoby-sdílení-údaje produces array")
     void zpusobySdileniUdaje_producesArray() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Údaj");
         addGovernanceProperties(concept, model, "publikace jako otevřená data", null, null);
         ModelStructure structure = createModelStructure(model);
@@ -43,7 +43,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("Semicolon-separated sharing methods are split into array")
     void semicolonSplitting() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Údaj");
         Property prop = model.createProperty(OFN_NAMESPACE + ZPUSOB_SDILENI);
         concept.addProperty(prop, "publikace jako otevřená data; sdílení v PPDF");
@@ -61,7 +61,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("způsob-získání-údaje produces single value")
     void zpusobZiskani() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Údaj");
         addGovernanceProperties(concept, model, null, "automaticky", null);
         ModelStructure structure = createModelStructure(model);
@@ -75,7 +75,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("typ-obsahu-údaje produces single value")
     void typObsahu() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Údaj");
         addGovernanceProperties(concept, model, null, null, "identifikační");
         ModelStructure structure = createModelStructure(model);
@@ -89,7 +89,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("No governance properties → fields absent")
     void noGovernanceProperties_fieldsAbsent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         ModelStructure structure = createModelStructure(model);
 
@@ -103,7 +103,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("Sharing method value is trimmed")
     void sharingMethodTrimmed() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Údaj");
         Property prop = model.createProperty(OFN_NAMESPACE + ZPUSOB_SDILENI);
         concept.addProperty(prop, "  otevřená data  ");
@@ -119,7 +119,7 @@ class ConceptGovernancePropertyTest {
     @Test
     @DisplayName("Governance property with resource value uses URI")
     void governancePropertyResourceValue() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Údaj");
         Property prop = model.createProperty(OFN_NAMESPACE + ZPUSOB_SDILENI);
         concept.addProperty(prop, model.createResource("https://example.org/sdileni/otevrena-data"));

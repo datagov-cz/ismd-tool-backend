@@ -7,8 +7,6 @@ import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 import org.springframework.stereotype.Component;
@@ -27,7 +25,7 @@ public class ConceptCreator {
     /** @throws ConceptValidationException when the payload breaks a create rule; nothing is built then */
     public Resource createSingleConcept(ConceptCreateModel createModel) {
         ConceptInputValidator.requireValid(createModel);
-        OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+        Model ontModel = ModelFactory.createDefaultModel();
         try {
             URIGenerator uriGenerator = new URIGenerator();
             uriGenerator.setEffectiveNamespace(determineEffectiveNamespace(createModel.getOntologyGraphName()));

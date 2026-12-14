@@ -11,8 +11,7 @@ import com.dia.ismdtoolbackend.exception.OntologyUploadParseTimeoutException;
 import com.dia.ismdtoolbackend.exception.UnsupportedRdfFormatException;
 import com.dia.ismdtoolbackend.exception.ValidationServiceUnavailableException;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.riot.Lang;
 import org.apache.jena.graph.Triple;
@@ -104,7 +103,7 @@ class UploadFileReader {
     }
 
     /** Rejects an empty, oversized or unsupported file, then parses it. */
-    OntModel read(MultipartFile file) throws IOException {
+    Model read(MultipartFile file) throws IOException {
         if (file.isEmpty()) {
             throw new EmptyFileException("Nahraný soubor je prázdný.");
         }
@@ -151,12 +150,12 @@ class UploadFileReader {
      * the deadline, so no parser keeps running, and its half-built model is dropped. The deadline is set when
      * reading starts, so a conversion and the parse of its output share it.
      */
-    private OntModel getOntologyModel(Source source, Lang rdfLang, long deadlineNanos) throws IOException {
+    private Model getOntologyModel(Source source, Lang rdfLang, long deadlineNanos) throws IOException {
         long remainingNanos = deadlineNanos - System.nanoTime();
         if (remainingNanos <= 0) {
             throw parseTimeout();
         }
-        Future<OntModel> future = parseExecutor.submit(() -> parse(source, rdfLang, deadlineNanos));
+        Future<Model> future = parseExecutor.submit(() -> parse(source, rdfLang, deadlineNanos));
         try {
             return future.get(remainingNanos, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
@@ -175,8 +174,8 @@ class UploadFileReader {
         }
     }
 
-    private static OntModel parse(Source source, Lang rdfLang, long deadlineNanos) throws IOException {
-        OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+    private static Model parse(Source source, Lang rdfLang, long deadlineNanos) throws IOException {
+        Model model = ModelFactory.createDefaultModel();
         StreamRDF sink = new StreamRDFWrapper(StreamRDFLib.graph(model.getGraph())) {
             @Override
             public void triple(Triple triple) {
@@ -240,14 +239,14 @@ class UploadFileReader {
         }
     }
 
-    String convertOntModelToTtl(OntModel model) throws RuntimeException {
+    String convertModelToTtl(Model model) throws RuntimeException {
         try {
             StringWriter writer = new StringWriter();
             model.write(writer, "TTL");
             return writer.toString();
         } catch (Exception e) {
-            log.error("Failed to convert OntModel to TTL", e);
-            throw new ConversionException("Failed to convert OntModel to TTL: " + e.getMessage(), e);
+            log.error("Failed to convert Model to TTL", e);
+            throw new ConversionException("Failed to convert Model to TTL: " + e.getMessage(), e);
         }
     }
 }

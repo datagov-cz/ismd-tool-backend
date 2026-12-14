@@ -13,7 +13,7 @@ import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.ResIterator;
 import org.apache.jena.rdf.model.Resource;
@@ -76,7 +76,7 @@ class UploadMetadataWriter {
         return summary;
     }
 
-    boolean extractAndSaveConceptMetadata(OntModel model, String graphName, String userId, Long ontologyMetadataId, List<String> publishedConceptIris) {
+    boolean extractAndSaveConceptMetadata(Model model, String graphName, String userId, Long ontologyMetadataId, List<String> publishedConceptIris) {
         log.info("Extracting concept metadata from ontology: {}", graphName);
 
         OntologyMetadataEntity ontologyMetadata = ontologyMetadataRepository.findById(ontologyMetadataId)

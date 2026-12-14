@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.SKOS;
@@ -29,7 +29,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("Single Czech prefLabel maps to název.cs")
     void singleCzechPrefLabel() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         ModelStructure structure = createModelStructure(model);
 
@@ -44,7 +44,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("Multiple language prefLabels produce multi-language název object")
     void multiLanguagePrefLabel() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "osoba", "Osoba");
         concept.addProperty(RDF.type, OWL2.Class);
         addMultilingualLabel(concept, SKOS.prefLabel, Map.of("en", "Person"), model);
@@ -62,7 +62,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("Label without language tag defaults to cs")
     void noLangTag_defaultsToCs() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "nolangtag", "placeholder");
         concept.addProperty(RDF.type, OWL2.Class);
         // Remove the cs-tagged label and add one without a tag
@@ -81,7 +81,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("Duplicate language prefLabels produce array")
     void duplicateLang_producesArray() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addSkosConcept(model, "dupcs", "Prvni");
         concept.addProperty(RDF.type, OWL2.Class);
         concept.addProperty(SKOS.prefLabel, model.createLiteral("Druhy", "cs"));
@@ -102,7 +102,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("Czech diacritics preserved in prefLabel")
     void czechDiacriticsPreserved() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         String diacritics = "Příjmení žadatele o řízení";
         Resource concept = addOwlClass(model, "diacritics", diacritics);
         ModelStructure structure = createModelStructure(model);
@@ -117,7 +117,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("skos:definition maps to definice with language")
     void definitionProperty() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "defined", "Definovaný");
         addDefinition(concept, model, "Toto je definice", "cs");
         addDefinition(concept, model, "This is a definition", "en");
@@ -135,7 +135,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("dct:description maps to popis with language")
     void descriptionProperty() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "described", "Popsaný");
         addDescription(concept, model, "Detailní popis", "cs");
         ModelStructure structure = createModelStructure(model);
@@ -151,7 +151,7 @@ class ConceptMultilingualPropertyTest {
     @Test
     @DisplayName("Missing prefLabel produces no název field")
     void missingPrefLabel_noNazev() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = model.createResource(TEST_POJEM_NS + "nolabel");
         concept.addProperty(RDF.type, model.createResource(SKOS_NS + "Concept"));
         concept.addProperty(RDF.type, model.createResource(OFN_NAMESPACE + POJEM));

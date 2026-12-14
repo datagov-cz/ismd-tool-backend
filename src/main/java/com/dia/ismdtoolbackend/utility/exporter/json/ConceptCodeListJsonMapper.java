@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 
@@ -14,7 +13,7 @@ final class ConceptCodeListJsonMapper {
     private static final String L111_2009_NAMESPACE = "https://slovník.gov.cz/legislativní/sbírka/111/2009/pojem/";
 
     void addCodeListDatasetProperty(Resource concept, Map<String, Object> conceptObj,
-                                              OntModel ontModel) {
+                                              Model ontModel) {
         Property instanceDefinedByCodeList = ontModel.getProperty(
                 OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
 

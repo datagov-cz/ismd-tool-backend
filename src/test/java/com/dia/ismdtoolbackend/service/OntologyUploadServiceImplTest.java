@@ -27,7 +27,7 @@ import com.dia.ismdtoolbackend.repository.ValidationReportRepository;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceImpl;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceFixture;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.riot.Lang;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -219,7 +219,7 @@ class OntologyUploadServiceImplTest {
         when(ontologyMetadataRepository.findById(1L)).thenReturn(Optional.of(savedEntity));
 
 
-        doNothing().when(jenaTDB2Repository).putOntologyModel(eq(ontologyIRI), any(OntModel.class));
+        doNothing().when(jenaTDB2Repository).putOntologyModel(eq(ontologyIRI), any(Model.class));
 
         OntologyUploadResultDto result = ontologyUploadService.uploadFromFile(multipartFile, userId, NormalizeMode.NORMALIZE_ALL, null);
 
@@ -227,7 +227,7 @@ class OntologyUploadServiceImplTest {
         assertThat(result.ontology().getGraphName()).isEqualTo(ontologyIRI);
         assertThat(result.ontology().getId()).isEqualTo(1L);
 
-        verify(jenaTDB2Repository).putOntologyModel(eq(ontologyIRI), any(OntModel.class));
+        verify(jenaTDB2Repository).putOntologyModel(eq(ontologyIRI), any(Model.class));
     }
 
     private static final String GUARDED_ONTOLOGY = "https://example.org/guarded";
@@ -283,7 +283,7 @@ class OntologyUploadServiceImplTest {
                 multipartFile, "user123", NormalizeMode.NORMALIZE_ALL, null))
                 .isInstanceOf(com.dia.ismdtoolbackend.exception.OntologyValidationException.class)
                 .hasMessageContaining("???");
-        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(Model.class));
         verify(ontologyMetadataRepository, never()).save(any());
     }
 
@@ -298,7 +298,7 @@ class OntologyUploadServiceImplTest {
                 multipartFile, "user123", NormalizeMode.NORMALIZE_ALL, null))
                 .isInstanceOf(com.dia.ismdtoolbackend.exception.OntologyCreationConflictException.class)
                 .hasMessageContaining(GUARDED_ONTOLOGY);
-        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(Model.class));
         verify(ontologyMetadataRepository, never()).save(any());
     }
 
@@ -317,7 +317,7 @@ class OntologyUploadServiceImplTest {
                     }
                 });
 
-        verify(jenaTDB2Repository).putOntologyModel(eq(GUARDED_ONTOLOGY), any(OntModel.class));
+        verify(jenaTDB2Repository).putOntologyModel(eq(GUARDED_ONTOLOGY), any(Model.class));
         assertThat(warnings).singleElement().satisfies(e -> assertThat(e.getFormattedMessage())
                 .contains(GUARDED_ONTOLOGY).contains("no vocabulary row"));
     }
@@ -394,7 +394,7 @@ class OntologyUploadServiceImplTest {
 
         // Nothing persisted — fail-fast before any TDB2/metadata write.
         // (verifyNoInteractions rather than never().putOntologyModel(..) — the latter
-        // makes Mockito toString() the OntModel, which is already closed by the finally.)
+        // makes Mockito toString() the Model, which is already closed by the finally.)
         verifyNoInteractions(jenaTDB2Repository);
         verify(ontologyMetadataRepository, never()).save(any());
     }
@@ -455,7 +455,7 @@ class OntologyUploadServiceImplTest {
         when(ontologyMetadataRepository.findById(1L)).thenReturn(Optional.of(savedEntity));
         when(conceptMetadataRepository.findByConceptIri(anyString())).thenReturn(Optional.empty());
         when(conceptMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
-        doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         ontologyUploadService.uploadFromFile(multipartFile, userId, NormalizeMode.NORMALIZE_ALL, null);
 
@@ -561,7 +561,7 @@ class OntologyUploadServiceImplTest {
         // Both concepts excluded → no inScheme → no ownership rows, so no concept row is written.
         verify(conceptMetadataRepository, never()).saveAll(anyList());
         // TDB2 still persisted (triples kept as context).
-        verify(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(OntModel.class));
+        verify(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(Model.class));
     }
 
     @Test
@@ -622,7 +622,7 @@ class OntologyUploadServiceImplTest {
         boolean[] c2Present = {false};
         boolean[] edgeFromC1ToC2 = {false};
         doAnswer(invocation -> {
-            OntModel model = invocation.getArgument(1);
+            Model model = invocation.getArgument(1);
             c1Present[0] = model.containsResource(model.createResource(DECISION_C1))
                     && model.listStatements(model.createResource(DECISION_C1), null, (org.apache.jena.rdf.model.RDFNode) null).hasNext();
             c2Present[0] = model.listStatements(model.createResource(DECISION_C2), null, (org.apache.jena.rdf.model.RDFNode) null).hasNext();
@@ -631,7 +631,7 @@ class OntologyUploadServiceImplTest {
                     model.createProperty("http://www.w3.org/2000/01/rdf-schema#subClassOf"),
                     model.createResource(DECISION_C2));
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(Model.class));
 
         ontologyUploadService.uploadFromFile(multipartFile, userId, NormalizeMode.EXCLUDE_ALL, null);
 
@@ -734,11 +734,11 @@ class OntologyUploadServiceImplTest {
         stubPersistenceForDecisionFlow(userId, false);
         boolean[] stored = {true};
         doAnswer(invocation -> {
-            OntModel model = invocation.getArgument(1);
+            Model model = invocation.getArgument(1);
             stored[0] = model.listStatements(model.createResource(DECISION_C1), null,
                     (org.apache.jena.rdf.model.RDFNode) null).hasNext();
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(Model.class));
 
         OntologyUploadResultDto result =
                 ontologyUploadService.uploadFromFile(multipartFile, userId, NormalizeMode.NORMALIZE_ALL, null);
@@ -768,11 +768,11 @@ class OntologyUploadServiceImplTest {
         stubPersistenceForDecisionFlow(userId, true);
         boolean[] stored = {false};
         doAnswer(invocation -> {
-            OntModel model = invocation.getArgument(1);
+            Model model = invocation.getArgument(1);
             stored[0] = model.listStatements(model.createResource(DECISION_C1), null,
                     (org.apache.jena.rdf.model.RDFNode) null).hasNext();
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(eq(DECISION_ONTOLOGY), any(Model.class));
 
         OntologyUploadResultDto result =
                 ontologyUploadService.uploadFromFile(multipartFile, userId, NormalizeMode.NORMALIZE_ALL, null);
@@ -808,14 +808,14 @@ class OntologyUploadServiceImplTest {
                 .actual();
 
         assertThat(ex.getConceptIris()).isEqualTo(List.of(DECISION_C1));
-        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(Model.class));
         verify(ontologyMetadataRepository, never()).save(any());
         verify(conceptMetadataRepository, never()).saveAll(any());
     }
 
     @Test
     void resolveRole_reasonsNameTheActualDefect() {
-        OntModel model = org.apache.jena.rdf.model.ModelFactory.createOntologyModel();
+        Model model = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
 
         org.apache.jena.rdf.model.Resource bare = model.createResource(DECISION_C1);
         bare.addProperty(org.apache.jena.vocabulary.RDF.type, model.createResource(DECISION_POJEM));
@@ -869,7 +869,7 @@ class OntologyUploadServiceImplTest {
      */
     @Test
     void resolveConceptType_noRecognizableType_returnsNullSoCallerDrops() {
-        OntModel model = org.apache.jena.rdf.model.ModelFactory.createOntologyModel();
+        Model model = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
         org.apache.jena.rdf.model.Resource bare = model.createResource(DECISION_C1);
         bare.addProperty(org.apache.jena.vocabulary.RDF.type, model.createResource(DECISION_POJEM));
 
@@ -887,7 +887,7 @@ class OntologyUploadServiceImplTest {
      */
     @Test
     void resolveConceptType_skosConceptAlone_isNotATrida() {
-        OntModel model = org.apache.jena.rdf.model.ModelFactory.createOntologyModel();
+        Model model = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
         org.apache.jena.rdf.model.Resource base = model.createResource(DECISION_C1);
         base.addProperty(org.apache.jena.vocabulary.RDF.type, model.createResource(DECISION_POJEM));
         base.addProperty(org.apache.jena.vocabulary.RDF.type, org.apache.jena.vocabulary.SKOS.Concept);
@@ -902,7 +902,7 @@ class OntologyUploadServiceImplTest {
 
     @Test
     void resolveConceptType_owlClass_isTrida() {
-        OntModel model = org.apache.jena.rdf.model.ModelFactory.createOntologyModel();
+        Model model = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
         org.apache.jena.rdf.model.Resource cls = model.createResource(DECISION_C2);
         cls.addProperty(org.apache.jena.vocabulary.RDF.type, model.createResource(DECISION_POJEM));
         cls.addProperty(org.apache.jena.vocabulary.RDF.type, org.apache.jena.vocabulary.SKOS.Concept);
@@ -1044,7 +1044,7 @@ class OntologyUploadServiceImplTest {
 
         // Simulate TDB2 failure
         doThrow(new RuntimeException("TDB2 connection failed"))
-            .when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+            .when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         // Expect exception to be thrown
         assertThatThrownBy(() ->
@@ -1076,7 +1076,7 @@ class OntologyUploadServiceImplTest {
         when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).thenReturn(savedEntity);
 
 
-        doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         // Simulate failure when finding metadata for concept extraction
         when(ontologyMetadataRepository.findById(1L)).thenReturn(Optional.empty());

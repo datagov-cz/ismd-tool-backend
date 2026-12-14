@@ -26,7 +26,6 @@ import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceFixture;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceImpl;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.RDFNode;
@@ -118,10 +117,10 @@ class OntologyUploadValidationParityTest {
         lenient().doAnswer(invocation -> {
             storedGraphName = invocation.getArgument(0);
             StringWriter out = new StringWriter();
-            invocation.<OntModel>getArgument(1).write(out, "N-TRIPLE");
+            invocation.<Model>getArgument(1).write(out, "N-TRIPLE");
             storedTurtle = out.toString();
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
         when(file.getOriginalFilename()).thenReturn("slovnik.ttl");
         when(file.isEmpty()).thenReturn(false);
     }
@@ -229,7 +228,7 @@ class OntologyUploadValidationParityTest {
                 + concept(GOOD + "/", "owl:Class", "")))
                 .isInstanceOf(OntologyUploadIriCollisionException.class);
 
-        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(Model.class));
         verify(conceptMetadataRepository, never()).saveAll(anyList());
     }
 

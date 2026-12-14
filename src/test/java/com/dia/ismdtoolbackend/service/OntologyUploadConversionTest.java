@@ -10,7 +10,6 @@ import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceFixture;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceImpl;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.riot.Lang;
@@ -74,10 +73,10 @@ class OntologyUploadConversionTest {
         lenient().when(validationClient.requestValidationLenient(anyString(), anyString())).thenReturn(Optional.empty());
         lenient().doAnswer(invocation -> {
             StringWriter out = new StringWriter();
-            invocation.<OntModel>getArgument(1).write(out, "N-TRIPLE");
+            invocation.<Model>getArgument(1).write(out, "N-TRIPLE");
             stored = turtle(out.toString(), Lang.NTRIPLES);
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
     }
 
     @ParameterizedTest(name = "{0}")
