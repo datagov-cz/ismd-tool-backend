@@ -117,8 +117,9 @@ public final class LinkSnapshotAssembler {
     private static List<SnapshotAction> actionsFor(DeviationStatus status) {
         return switch (status) {
             case HAS_DEVIATIONS -> List.of(SnapshotAction.UPDATE, SnapshotAction.REMOVE);
-            case NO_DEVIATION -> List.of(SnapshotAction.REMOVE);
-            // PENDING / ENDPOINT_UNAVAILABLE / QUERY_ERROR / CONCEPT_NOT_FOUND_IN_NKD → no action.
+            // Gone from NKD: reported only, so removing the copy and its link is the user's call.
+            case NO_DEVIATION, CONCEPT_NOT_FOUND_IN_NKD -> List.of(SnapshotAction.REMOVE);
+            // PENDING / ENDPOINT_UNAVAILABLE / QUERY_ERROR → no action.
             default -> List.of();
         };
     }
