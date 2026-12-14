@@ -7,6 +7,7 @@ import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ class ConceptDeleteOperation {
     private final ConceptAccessGuard accessGuard;
     private final InitialGraphGuard initialGraphGuard;
     private final DeleteAuditWriter deleteAuditWriter;
+    private final GraphWriteLock graphWriteLock;
 
     void deleteConcept(Long conceptId) {
         accessGuard.assertCanModify(conceptId);
@@ -43,7 +45,10 @@ class ConceptDeleteOperation {
         }
 
         String graphName = conceptMetadataOpt.get().getGraphName();
-        initialGraphGuard.requireInitialGraphApplied(graphName);
+        // What else goes is read from the graph: no other write of it may run, or wait to be applied, meanwhile,
+        // or a property or relationship pointing here would be missed. Rows of this transaction do not count.
+        graphWriteLock.claimUntilCompletion(graphName);
+        initialGraphGuard.requireNoUnappliedWritesBut(graphName, outboxWriter.enqueuedInTransaction());
         String conceptUri = conceptMetadataOpt.get().getConceptIri();
 
         // Neither the graph nor the concept's triples are required to exist: the queued delete is a
