@@ -52,9 +52,6 @@ public class ConceptMetadataEntity {
     @Column(name = "is_published")
     private Boolean isPublished;
 
-    @Column(name = "in_tezaurus")
-    private Boolean inTezaurus;
-
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ontology_metadata_id", nullable = false)
     private OntologyMetadataEntity ontologyMetadata;

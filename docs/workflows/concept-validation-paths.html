@@ -42,6 +42,14 @@ figcaption{color:var(--mut);font-size:14px;margin-top:8px;max-width:75ch}
 </tbody></table></div>
 <h2>Vocabulary writes</h2>
 <p>A vocabulary has its own rule set, <code>OntologyInputValidator</code>: see <code>vocabulary-validation-paths.html</code>.</p>
+<h2>Input kept only in PostgreSQL</h2>
+<p>Privacy provisions, public data, číselník and legal sources are RDF and follow the rules above. Comments and a diagram's name and layout never reach RDF and have their own checks, with no shared validator. A concept edit staged on a diagram reaches RDF only on Převzít, through <code>ConceptInputValidator</code>. The <code>concepts.in_tezaurus</code> column is deprecated: the application no longer reads or writes it.</p>
+<div class="t"><table><thead><tr><th>Input</th><th>Who may send it</th><th>Rules</th><th>Refused with</th></tr></thead><tbody>
+<tr><td>Comment, <code>POST /api/comment/post</code></td><td>Any logged-in user</td><td>Text not blank, at most 255 characters; exactly one of vocabulary or concept IRI, which must be an ISMD vocabulary or concept (an NKD concept has no row); checked in <code>CommentServiceImpl</code></td><td>400 <code>COMMENT_INVALID</code>; 404 <code>ONTOLOGY_NOT_FOUND</code> or <code>CONCEPT_NOT_FOUND</code> for an IRI with no row</td></tr>
+<tr><td>Comment delete</td><td>Its author or an admin</td><td>The comment exists; the delete is recorded in <code>delete_audit</code></td><td>403; 404 <code>COMMENT_NOT_FOUND</code></td></tr>
+<tr><td>Diagram name, on create and rename</td><td>The vocabulary's owner or an admin</td><td>At most 255 characters; not blank on rename (a blank name on create takes the default); unique in the vocabulary</td><td>400 <code>REQUEST_VALIDATION_FAILED</code>; 409 <code>DIAGRAM_NAME_CONFLICT</code></td></tr>
+<tr><td>Diagram layout, <code>PUT …/layout</code></td><td>The vocabulary's owner or an admin</td><td>Node and edge ids and concept IRIs not blank; saved against the version it was loaded at</td><td>400 <code>REQUEST_VALIDATION_FAILED</code>; 409 <code>DIAGRAM_VERSION_CONFLICT</code></td></tr>
+</tbody></table></div>
 <h2>Who may write RDF</h2>
 <p><code>ConceptWritePathRulesTest</code> fails the build when another class or method appears in one of these lists. It sees calls, not their order or outcome: <code>ConceptValidationParityTest</code> proves that the same invalid value is refused on every path.</p>
 <div class="t"><table><thead><tr><th>Write</th><th>Allowed callers</th><th>Why</th></tr></thead><tbody>

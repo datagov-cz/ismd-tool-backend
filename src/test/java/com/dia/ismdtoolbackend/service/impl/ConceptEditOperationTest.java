@@ -36,8 +36,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -312,18 +310,6 @@ class ConceptEditOperationTest {
 
             verify(conceptMetadataRepository).save(savedCaptor.capture());
             assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Český");
-        }
-
-        @ParameterizedTest
-        @ValueSource(booleans = {true, false})
-        void savesTheEditedInTezaurus(boolean inTezaurus) {
-            concept.setInTezaurus(!inTezaurus);
-            editModel.setInTezaurus(inTezaurus);
-
-            editCommitting(unchanged());
-
-            verify(conceptMetadataRepository).save(savedCaptor.capture());
-            assertThat(savedCaptor.getValue().getInTezaurus()).isEqualTo(inTezaurus);
         }
 
         @Test

@@ -31,7 +31,6 @@ public final class ConceptMetadataFactory {
         entity.setGraphName(ontology.getGraphName());
         entity.setUserId(userId);
         entity.setIsPublished(false);
-        entity.setInTezaurus(model.getInTezaurus());
         entity.setOntologyMetadata(ontology);
         return entity;
     }

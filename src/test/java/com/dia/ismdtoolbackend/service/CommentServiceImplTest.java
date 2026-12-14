@@ -6,6 +6,8 @@ import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.CommentException;
 import com.dia.ismdtoolbackend.exception.CommentNotFoundException;
+import com.dia.ismdtoolbackend.exception.OntologyNotFoundException;
+import com.dia.ismdtoolbackend.exception.ConceptNotFoundException;
 import com.dia.ismdtoolbackend.mapper.CommentMapperImpl;
 import com.dia.ismdtoolbackend.models.CommentCreateModel;
 import com.dia.ismdtoolbackend.models.CommentModel;
@@ -131,11 +133,11 @@ class CommentServiceImplTest {
     }
 
     @Test
-    void postComment_ToOntology_UnresolvableIRI_Rejected() {
+    void postComment_ToOntology_UnresolvableIRI_IsNotFound() {
         testCommentCreateModel.setOntologyIRI(TEST_ONTOLOGY_IRI);
         when(ontologyMetadataRepository.findByGraphName(TEST_ONTOLOGY_IRI)).thenReturn(Optional.empty());
 
-        CommentException exception = assertThatExceptionOfType(CommentException.class)
+        OntologyNotFoundException exception = assertThatExceptionOfType(OntologyNotFoundException.class)
                 .isThrownBy(() -> commentService.postComment(testCommentCreateModel, TEST_USER_ID))
                 .actual();
 
@@ -180,11 +182,11 @@ class CommentServiceImplTest {
     }
 
     @Test
-    void postComment_ToConcept_UnresolvableIRI_Rejected() {
+    void postComment_ToConcept_UnresolvableIRI_IsNotFound() {
         testCommentCreateModel.setConceptIRI(TEST_CONCEPT_IRI);
         when(conceptMetadataRepository.findByConceptIri(TEST_CONCEPT_IRI)).thenReturn(Optional.empty());
 
-        CommentException exception = assertThatExceptionOfType(CommentException.class)
+        ConceptNotFoundException exception = assertThatExceptionOfType(ConceptNotFoundException.class)
                 .isThrownBy(() -> commentService.postComment(testCommentCreateModel, TEST_USER_ID))
                 .actual();
 

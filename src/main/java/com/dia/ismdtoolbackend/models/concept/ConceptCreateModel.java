@@ -42,7 +42,6 @@ public abstract class ConceptCreateModel {
     protected List<DigitalObjectModel> relatedNonLegalSource;
     protected List<String> relatedLegalSource;
     protected List<String> exactMatch;
-    protected Boolean inTezaurus;
 
     public abstract ConceptType getConceptTypeEnum();
 }
