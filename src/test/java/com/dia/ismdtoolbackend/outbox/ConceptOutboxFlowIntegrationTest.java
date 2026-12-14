@@ -6,6 +6,8 @@ import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
+import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
+import com.dia.ismdtoolbackend.models.concept.PropertyConceptModel;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptCreateModel;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
@@ -219,6 +221,55 @@ class ConceptOutboxFlowIntegrationTest extends OutboxFlowTestBase {
 
         service.deleteConcept(ids.get(1));
         assertThat(storedDatasets()).isEmpty();
+    }
+
+    private PropertyConceptModel propertyOf(String name, String domain) {
+        PropertyConceptModel m = new PropertyConceptModel();
+        m.setConceptType("vlastnost");
+        m.setOntologyGraphName(GRAPH);
+        m.setNamespace(GRAPH);
+        m.setDomain(domain);
+        NameModel nm = new NameModel();
+        nm.setName(new HashMap<>(Map.of("cs", name)));
+        m.setNameModel(nm);
+        return m;
+    }
+
+    @Test
+    void deleteConcept_takesThePropertiesWhoseDomainItIs() {
+        service.createConcept(classModel("Alpha"), USER);
+        String alpha = conceptMetadataRepository.findById(idOf("Alpha")).orElseThrow().getConceptIri();
+        service.createConcept(propertyOf("SPZ", alpha), USER);
+
+        service.deleteConcept(idOf("Alpha"));
+
+        assertThat(conceptMetadataRepository.count()).isZero();
+        assertThat(tdb2.dataset().getNamedModel(GRAPH).isEmpty()).isTrue();
+    }
+
+    /**
+     * What goes with a concept is read from the graph, so a property still queued (here: failed) would be
+     * missed and left pointing at nothing. The delete waits for it instead.
+     */
+    @Test
+    void deleteConcept_whileAWriteOfTheGraphIsUnapplied_isRefused_andChangesNothing() {
+        service.createConcept(classModel("Alpha"), USER);
+        String alpha = conceptMetadataRepository.findById(idOf("Alpha")).orElseThrow().getConceptIri();
+        service.createConcept(propertyOf("SPZ", alpha), USER);
+        String spz = conceptMetadataRepository.findById(idOf("SPZ")).orElseThrow().getConceptIri();
+        OutboxEntry stuck = outboxRepository.findAll().stream()
+                .filter(row -> spz.equals(row.getAggregateIri())).findFirst().orElseThrow();
+        stuck.setStatus(OutboxStatus.FAILED);
+        outboxRepository.save(stuck);
+        Model graph = tdb2.dataset().getNamedModel(GRAPH);
+        graph.removeAll(graph.getResource(spz), null, (RDFNode) null);
+        long queued = outboxRepository.count();
+
+        assertThatThrownBy(() -> service.deleteConcept(idOf("Alpha")))
+                .isInstanceOf(OntologyCreationConflictException.class);
+
+        assertThat(conceptMetadataRepository.count()).as("Alpha and SPZ both stay").isEqualTo(2);
+        assertThat(outboxRepository.count()).as("no delete is queued").isEqualTo(queued);
     }
 
     @Test

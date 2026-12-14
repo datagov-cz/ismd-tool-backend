@@ -8,10 +8,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.rdf.model.Model;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.Assert;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -102,9 +104,32 @@ public class OutboxWriter {
     private OutboxEntry persist(OutboxEntry entry) {
         requireTransaction();
         OutboxEntry saved = repository.save(entry);
+        ownRows().ids.add(saved.getId());
         log.debug("Outbox enqueued: op={} aggregate={} graph={} seq={}",
                 saved.getOperation(), saved.getAggregateIri(), saved.getGraphName(), saved.getSeq());
         return saved;
+    }
+
+    /** The ids of the rows this transaction has enqueued. */
+    public Set<Long> enqueuedInTransaction() {
+        requireTransaction();
+        return Set.copyOf(ownRows().ids);
+    }
+
+    /** Kept as a synchronization, so a transaction suspended by another keeps its own. */
+    private OwnRows ownRows() {
+        for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+            if (synchronization instanceof OwnRows rows) {
+                return rows;
+            }
+        }
+        OwnRows rows = new OwnRows();
+        TransactionSynchronizationManager.registerSynchronization(rows);
+        return rows;
+    }
+
+    private static final class OwnRows implements TransactionSynchronization {
+        private final Set<Long> ids = new HashSet<>();
     }
 
     private static void requireTransaction() {
