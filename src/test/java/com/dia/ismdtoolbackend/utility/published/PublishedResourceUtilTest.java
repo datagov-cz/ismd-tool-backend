@@ -10,7 +10,6 @@ import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel.DeviationStatus;
 import com.dia.ismdtoolbackend.service.WorkingCopyDeviationService;
 import com.dia.ismdtoolbackend.service.impl.OntologyDeviationComparator;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.vocabulary.OWL2;
@@ -208,7 +207,7 @@ class PublishedResourceUtilTest {
 
         @Test
         void asksNkdAboutTheOntologyItsConceptsAndExtraIrisOnce() {
-            OntModel model = ModelFactory.createOntologyModel();
+            Model model = ModelFactory.createDefaultModel();
             model.createResource(GRAPH).addProperty(RDF.type, OWL2.Ontology);
             model.createResource(CONCEPT_A).addProperty(RDF.type, model.createResource(POJEM));
             model.createResource(CONCEPT_B).addProperty(RDF.type, model.createResource(POJEM));
@@ -227,7 +226,7 @@ class PublishedResourceUtilTest {
 
         @Test
         void nkdNotAnsweringReportsNothingPublished() {
-            OntModel model = ModelFactory.createOntologyModel();
+            Model model = ModelFactory.createDefaultModel();
             model.createResource(GRAPH).addProperty(RDF.type, OWL2.Ontology);
             when(nkd.findPublishedAmong(anyList())).thenReturn(java.util.Optional.empty());
             ch.qos.logback.classic.Logger logger =
@@ -250,7 +249,7 @@ class PublishedResourceUtilTest {
         @org.junit.jupiter.params.ParameterizedTest
         @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
         void reportsTheRelyingConceptsOnlyWhenNkdDidNotAnswer(boolean nkdAnswers) {
-            OntModel model = ModelFactory.createOntologyModel();
+            Model model = ModelFactory.createDefaultModel();
             model.createResource(GRAPH).addProperty(RDF.type, OWL2.Ontology);
             when(nkd.findPublishedAmong(anyList())).thenReturn(nkdAnswers
                     ? java.util.Optional.of(java.util.Set.of()) : java.util.Optional.empty());
@@ -269,13 +268,13 @@ class PublishedResourceUtilTest {
 
         @Test
         void emptyModelDoesNotQueryNkd() {
-            assertThat(util.checkPublishedResourcesInNKD(ModelFactory.createOntologyModel())).isEmpty();
+            assertThat(util.checkPublishedResourcesInNKD(ModelFactory.createDefaultModel())).isEmpty();
             verifyNoInteractions(nkd);
         }
 
         @Test
         void anonymousOntologyIsNotSent() {
-            OntModel model = ModelFactory.createOntologyModel();
+            Model model = ModelFactory.createDefaultModel();
             model.createResource().addProperty(RDF.type, OWL2.Ontology);
             when(nkd.findPublishedAmong(List.of(OTHER_GRAPH))).thenReturn(java.util.Optional.of(java.util.Set.of()));
 

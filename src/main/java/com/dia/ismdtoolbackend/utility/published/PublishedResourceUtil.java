@@ -12,7 +12,6 @@ import com.dia.ismdtoolbackend.service.impl.OntologyDeviationComparator;
 import com.dia.ismdtoolbackend.service.WorkingCopyDeviationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ResIterator;
 import org.apache.jena.rdf.model.Resource;
@@ -140,7 +139,7 @@ public class PublishedResourceUtil {
                 .build();
     }
 
-    public List<String> checkPublishedResourcesInNKD(OntModel model) {
+    public List<String> checkPublishedResourcesInNKD(Model model) {
         return checkPublishedResourcesInNKD(model, List.of(), List.of());
     }
 
@@ -148,7 +147,7 @@ public class PublishedResourceUtil {
      * Checks the model's vocabulary and concepts plus {@code additionalIris} in one NKD query. When NKD does
      * not answer, {@code conceptsRelyingOnCheck} are reported as skipped.
      */
-    public List<String> checkPublishedResourcesInNKD(OntModel model, Collection<String> additionalIris,
+    public List<String> checkPublishedResourcesInNKD(Model model, Collection<String> additionalIris,
                                                      Collection<String> conceptsRelyingOnCheck) {
         List<String> resourceIris = new ArrayList<>();
 

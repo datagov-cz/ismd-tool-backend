@@ -1,7 +1,6 @@
 package com.dia.ismdtoolbackend.utility.creator;
 
 import com.dia.ismdtoolbackend.utility.sparql.SparqlSolutions;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 
@@ -10,7 +9,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 /** Writes the code list that defines a concept's instances, with its NKOD dataset. */
 final class ConceptCodeListWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
 
     ConceptCodeListWriter(ConceptBuildContext context) {
         this.ontModel = context.ontModel();

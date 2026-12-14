@@ -5,8 +5,7 @@ import com.dia.ismdtoolbackend.ofn.OfnDates;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.DataTypeConverter;
 import com.dia.ismdtoolbackend.utility.validation.ValidVocabulary;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
@@ -24,14 +23,14 @@ import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_L
 public final class OntologyModelFactory {
     private OntologyModelFactory() {}
 
-    public static OntModel create(ValidVocabulary vocabulary) {
+    public static Model create(ValidVocabulary vocabulary) {
         return create(vocabulary, Clock.systemUTC());
     }
 
-    static OntModel create(ValidVocabulary vocabulary, Clock clock) {
+    static Model create(ValidVocabulary vocabulary, Clock clock) {
         String ontologyIRI = vocabulary.iri();
         OntologyCreateModel ontologyCreateModel = vocabulary.model();
-        OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+        Model model = ModelFactory.createDefaultModel();
         model.setNsPrefix("cz", "https://slovník.gov.cz/");
         model.setNsPrefix("rdf", RDF.getURI());
         model.setNsPrefix("rdfs", RDFS.getURI());
@@ -40,8 +39,7 @@ public final class OntologyModelFactory {
         model.setNsPrefix("čas", OfnIris.CAS);
         model.setNsPrefix("slovníky", OfnIris.SLOVNIKY);
 
-        model.createOntology(ontologyIRI);
-        Resource ontologyResource = model.getResource(ontologyIRI);
+        Resource ontologyResource = model.createResource(ontologyIRI);
 
         if (ontologyCreateModel.getNameModel() != null && ontologyCreateModel.getNameModel().getName() != null) {
             addLangValues(ontologyResource, SKOS.prefLabel, ontologyCreateModel.getNameModel().getName());

@@ -21,7 +21,7 @@ import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import com.dia.ismdtoolbackend.utility.upload.UploadIriNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.riot.Lang;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
@@ -30,7 +30,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.jena.rdf.model.Model;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -69,7 +68,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
     public OntologyUploadResultDto uploadFromFile(MultipartFile file, String userId,
                                                   NormalizeMode normalizeMode,
                                                   List<String> conceptsToNormalize) throws IOException, OntologyUploadException {
-        OntModel finalModel = fileReader.read(file);
+        Model finalModel = fileReader.read(file);
         VocabularyLock.Claim claim = null;
         try {
             // The upload is stored as uploaded. Each step below is one class; nothing else repairs data.
@@ -129,7 +128,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
                     .toList();
 
             // Serialized before anything is stored, so a failure here leaves no data behind.
-            String ontologyContent = fileReader.convertOntModelToTtl(finalModel);
+            String ontologyContent = fileReader.convertModelToTtl(finalModel);
 
             // 6. Save RDF data to TDB2 first — if this fails, no metadata exists, clean exit
             try {

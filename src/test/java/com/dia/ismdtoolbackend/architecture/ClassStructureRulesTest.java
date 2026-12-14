@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.architecture;
 
-import org.apache.jena.ontology.OntologyException;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -135,15 +134,17 @@ class ClassStructureRulesTest {
         assertThat(selfInjecting).isEqualTo(SELF_INJECTING_BEANS);
     }
 
+    /** Jena's ontology API is deprecated for removal and its OWL_MEM models follow owl:imports over HTTP. */
     @Test
-    void noClassConstructsJenasOntologyException() {
-        Set<String> constructing = MAIN_CLASSES.stream()
-                .flatMap(javaClass -> javaClass.getConstructorCallsFromSelf().stream())
-                .filter(call -> call.getTargetOwner().isEquivalentTo(OntologyException.class))
-                .map(call -> call.getOriginOwner().getName())
+    void noClassUsesJenasOntologyApi() {
+        Set<String> using = MAIN_CLASSES.stream()
+                .filter(javaClass -> javaClass.getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> dependency.getTargetClass().getPackageName()
+                                .equals("org.apache.jena.ontology")))
+                .map(JavaClass::getName)
                 .collect(Collectors.toSet());
 
-        assertThat(constructing).isEmpty();
+        assertThat(using).isEmpty();
     }
 
     private static boolean isOwnBean(JavaClass owner, JavaField field) {

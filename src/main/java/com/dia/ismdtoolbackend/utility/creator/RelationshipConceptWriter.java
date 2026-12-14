@@ -4,9 +4,7 @@ import com.dia.ismdtoolbackend.models.concept.*;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
-import org.apache.jena.ontology.OntProperty;
 import org.apache.jena.vocabulary.OWL2;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.SKOS;
@@ -17,7 +15,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 @Slf4j
 final class RelationshipConceptWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
     private final URIGenerator uriGenerator;
     private final ConceptCharacteristicWriters writers;
 
@@ -37,7 +35,7 @@ final class RelationshipConceptWriter {
             relationshipURI = uriGenerator.generateConceptURI(name, relModel.getIdentifier());
         }
 
-        OntProperty relationshipResource = ontModel.createObjectProperty(relationshipURI);
+        Resource relationshipResource = ontModel.createResource(relationshipURI);
 
         relationshipResource.addProperty(RDF.type, SKOS.Concept);
         relationshipResource.addProperty(RDF.type, OWL2.ObjectProperty);

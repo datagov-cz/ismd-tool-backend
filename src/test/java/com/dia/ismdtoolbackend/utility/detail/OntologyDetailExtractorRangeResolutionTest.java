@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li>{@code mapToConceptDetailModel} — parent property concept's own {@code obor-hodnot}.</li>
  *   <li>{@code extractConceptProperties} (ConceptData path) — per-property entries on a class.</li>
- *   <li>{@code extractConceptPropertiesFromModel} (OntModel path) — used when {@code conceptData}
+ *   <li>{@code extractConceptPropertiesFromModel} (Model path) — used when {@code conceptData}
  *       is null (e.g. single-concept detail).</li>
  * </ul>
  *
@@ -182,7 +182,7 @@ class OntologyDetailExtractorRangeResolutionTest {
         assertThat(getClassConcept(detail).getRangeResolved()).isNull();
     }
 
-    // ── OntModel path (extractConceptDetail → extractConceptPropertiesFromModel) ──
+    // ── Model path (extractConceptDetail → extractConceptPropertiesFromModel) ──
 
     @Test
     void ontModelPath_perPropertyEntriesCarryRangeAndRangeResolved() {

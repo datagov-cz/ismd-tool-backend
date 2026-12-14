@@ -1,7 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.SKOS;
 
@@ -24,9 +23,9 @@ public class ConceptJsonMapper {
     private final ConceptPrivacyJsonMapper privacy = new ConceptPrivacyJsonMapper();
     private final ConceptCodeListJsonMapper codeLists = new ConceptCodeListJsonMapper();
 
-    public ConceptData processAllConcepts(OntModel ontModel, ModelStructure structure) {
+    public ConceptData processAllConcepts(Model ontModel, ModelStructure structure) {
         if (ontModel == null) {
-            throw new ModelProcessingException("OntModel cannot be null");
+            throw new ModelProcessingException("Model cannot be null");
         }
         if (structure == null) {
             throw new ModelProcessingException("ModelStructure cannot be null");
@@ -62,9 +61,9 @@ public class ConceptJsonMapper {
         }
     }
 
-    public Map<String, Object> processConceptByIri(OntModel ontModel, ModelStructure structure, String conceptIri) {
+    public Map<String, Object> processConceptByIri(Model ontModel, ModelStructure structure, String conceptIri) {
         if (ontModel == null) {
-            throw new ModelProcessingException("OntModel cannot be null");
+            throw new ModelProcessingException("Model cannot be null");
         }
         if (structure == null) {
             throw new ModelProcessingException("ModelStructure cannot be null");
@@ -94,7 +93,7 @@ public class ConceptJsonMapper {
         }
     }
 
-    private int processSingleConcept(Resource resource, OntModel ontModel, ModelStructure structure, List<Map<String, Object>> concepts) {
+    private int processSingleConcept(Resource resource, Model ontModel, ModelStructure structure, List<Map<String, Object>> concepts) {
         try {
             Map<String, Object> conceptObject = createConceptObject(resource, ontModel, structure);
             concepts.add(conceptObject);
@@ -107,7 +106,7 @@ public class ConceptJsonMapper {
         }
     }
 
-    private Map<String, Object> createConceptObject(Resource concept, OntModel ontModel, ModelStructure structure) {
+    private Map<String, Object> createConceptObject(Resource concept, Model ontModel, ModelStructure structure) {
         Map<String, Object> conceptObj = new LinkedHashMap<>();
 
         conceptObj.put("iri", concept.getURI());

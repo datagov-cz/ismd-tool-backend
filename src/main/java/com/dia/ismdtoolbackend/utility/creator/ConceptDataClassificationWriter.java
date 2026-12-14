@@ -4,7 +4,6 @@ import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.eli.EsbirkaEliParser;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 
@@ -16,7 +15,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 @Slf4j
 final class ConceptDataClassificationWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
 
     ConceptDataClassificationWriter(ConceptBuildContext context) {
         this.ontModel = context.ontModel();

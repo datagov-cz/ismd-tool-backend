@@ -2,8 +2,6 @@ package com.dia.ismdtoolbackend.utility.exporter.json;
 
 import com.dia.ismdtoolbackend.exception.JsonExportException;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.*;
 
 @Slf4j
@@ -27,11 +25,9 @@ public class JsonExporter {
         try {
             log.debug("Starting OFN JSON export");
 
-            OntModel ontModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM, model);
-
             ModelStructure structure = modelAnalyzer.analyzeModel(model);
 
-            ConceptData conceptData = conceptJsonMapper.processAllConcepts(ontModel, structure);
+            ConceptData conceptData = conceptJsonMapper.processAllConcepts(model, structure);
 
             String jsonResult = jsonFormatter.formatAsJson(structure, conceptData);
 

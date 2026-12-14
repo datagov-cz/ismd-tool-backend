@@ -9,7 +9,6 @@ import com.dia.ismdtoolbackend.enums.ErrorCode;
 import com.dia.ismdtoolbackend.exception.*;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntologyException;
 import jakarta.validation.ConstraintViolation;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -280,12 +279,6 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponseDto<Void>> handleCommentException(CommentException e) {
         log.warn("Comment operation failed: {}", e.getMessage());
         return error(ErrorCode.COMMENT_INVALID, e.getMessage());
-    }
-
-    @ExceptionHandler(OntologyException.class)
-    public ResponseEntity<ApiResponseDto<Void>> handleOntologyException(OntologyException e) {
-        log.error("Operation failed: {}", e.getMessage(), e);
-        return error(ErrorCode.ONTOLOGY_PROCESSING_FAILED);
     }
 
     @ExceptionHandler(OntologyInputException.class)

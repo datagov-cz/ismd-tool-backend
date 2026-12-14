@@ -26,7 +26,6 @@ import com.dia.ismdtoolbackend.testsupport.pg.PostgresIntegrationTestBase;
 import com.dia.ismdtoolbackend.testsupport.pg.TransactionTemplateConfig;
 import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.vocabulary.SKOS;
@@ -202,7 +201,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
         doAnswer(invocation -> {
             transactionActive.set(TransactionSynchronizationManager.isActualTransactionActive());
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         uploadService.uploadFromFile(file(), "user", null, null);
 
@@ -255,7 +254,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
             firstIsWritingTheGraph.countDown();
             letTheFirstFinish.await(10, TimeUnit.SECONDS);
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         ExecutorService uploads = Executors.newSingleThreadExecutor();
         try {
@@ -271,7 +270,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
             uploads.shutdownNow();
         }
 
-        verify(jenaTDB2Repository, times(1)).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, times(1)).putOntologyModel(anyString(), any(Model.class));
         verify(jenaTDB2Repository, never()).deleteGraph(anyString());
         // The vocabulary is free again, and now reported as the duplicate it is.
         assertThatThrownBy(() -> uploadService.uploadFromFile(file(), "user", null, null))
@@ -325,7 +324,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
         doAnswer(invocation -> {
             stored.set(ModelFactory.createDefaultModel().add((Model) invocation.getArgument(1)));
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         OntologyUploadResultDto result = uploadService.uploadFromFile(
                 new MockMultipartFile("file", "slovnik.ttl", "text/turtle", turtle.getBytes(StandardCharsets.UTF_8)),
@@ -352,7 +351,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
                 ontologyRepository.saveAndFlush(other);
             });
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
     }
 
     private static MockMultipartFile file() {

@@ -1,8 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.turtle;
 
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.OWL2;
 import org.apache.jena.vocabulary.RDF;
@@ -57,7 +55,7 @@ public class TurtleFormatterUtil {
         log.debug("Starting OFN format transformation");
 
         try {
-            OntModel ofnModel = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+            Model ofnModel = ModelFactory.createDefaultModel();
 
             setupOFNPrefixes(ofnModel);
 
@@ -81,13 +79,13 @@ public class TurtleFormatterUtil {
         }
     }
 
-    private static void setupOFNPrefixes(OntModel model) {
+    private static void setupOFNPrefixes(Model model) {
         for (Map.Entry<String, String> prefix : OFN_PREFIXES.entrySet()) {
             model.setNsPrefix(prefix.getKey(), prefix.getValue());
         }
     }
 
-    private static void transformDescriptionProperties(OntModel model) {
+    private static void transformDescriptionProperties(Model model) {
         Property dctermsDescript = model.getProperty(DCT_NS + "description");
 
         List<Statement> toUpdate = new ArrayList<>();
@@ -102,7 +100,7 @@ public class TurtleFormatterUtil {
         log.debug("Processed {} description properties", toUpdate.size());
     }
 
-    private static void transformConformsToProperties(OntModel model) {
+    private static void transformConformsToProperties(Model model) {
         Property conformsTo = model.getProperty(DCT_NS + "conformsTo");
         Property ofnDefinujiciUstanoveni = model.getProperty(OFN_NAMESPACE + DEFINUJICI_USTANOVENI);
 
@@ -129,7 +127,7 @@ public class TurtleFormatterUtil {
      * in the exported Turtle. Rewrite the internal property to the canonical one
      * on export (mirrors {@link #transformConformsToProperties}).
      */
-    private static void transformPrivacyProvisionProperties(OntModel model) {
+    private static void transformPrivacyProvisionProperties(Model model) {
         Property internal = model.getProperty(OFN_NAMESPACE_LEGAL + USTANOVENI_NEVEREJNOST);
         Property canonical = model.getProperty(OFN_NAMESPACE_LEGAL + USTANOVENI_LONG);
 
@@ -147,7 +145,7 @@ public class TurtleFormatterUtil {
         log.debug("Rewrote {} privacy-provision statements to canonical OFN property", toReplace.size());
     }
 
-    private static void ensureConceptSchemeFormat(OntModel model) {
+    private static void ensureConceptSchemeFormat(Model model) {
         StmtIterator iter = model.listStatements(null, RDF.type, OWL2.Ontology);
         while (iter.hasNext()) {
             Resource ontology = iter.next().getSubject();

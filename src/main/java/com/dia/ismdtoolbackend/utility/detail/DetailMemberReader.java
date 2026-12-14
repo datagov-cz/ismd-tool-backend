@@ -4,7 +4,6 @@ import com.dia.ismdtoolbackend.ofn.OfnIris;
 
 import com.dia.ismdtoolbackend.models.concept.ConceptPropertiesModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptRelationshipsModel;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.SKOS;
 
@@ -43,7 +42,7 @@ class DetailMemberReader {
         return properties;
     }
 
-    List<ConceptPropertiesModel> extractConceptPropertiesFromModel(OntModel ontModel, String conceptIri,
+    List<ConceptPropertiesModel> extractConceptPropertiesFromModel(Model ontModel, String conceptIri,
                                                                   Function<String, String> refResolver) {
         List<ConceptPropertiesModel> properties = new ArrayList<>();
 
@@ -103,7 +102,7 @@ class DetailMemberReader {
         return relationships;
     }
 
-    List<ConceptRelationshipsModel> extractConceptRelationshipsFromModel(OntModel ontModel, String conceptIri,
+    List<ConceptRelationshipsModel> extractConceptRelationshipsFromModel(Model ontModel, String conceptIri,
                                                                         Function<String, String> refResolver) {
         List<ConceptRelationshipsModel> relationships = new ArrayList<>();
 

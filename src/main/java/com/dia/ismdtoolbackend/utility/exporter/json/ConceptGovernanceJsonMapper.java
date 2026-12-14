@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 
 import java.util.*;
@@ -13,14 +12,14 @@ final class ConceptGovernanceJsonMapper {
     private static final String A104_NAMESPACE = "https://slovník.gov.cz/agendový/104/pojem/";
 
     void addGovernanceProperties(Resource concept, Map<String, Object> conceptObj,
-                                         OntModel ontModel) {
+                                         Model ontModel) {
         addGovernancePropertyArray(concept, conceptObj, ontModel);
         addSingleGovernanceProperty(concept, conceptObj, ontModel, ZPUSOB_ZISKANI, ZPUSOB_ZISKANI_ALT);
         addSingleGovernanceProperty(concept, conceptObj, ontModel, TYP_OBSAHU, TYP_OBSAHU_ALT);
     }
 
     void addGovernancePropertyArray(Resource concept, Map<String, Object> conceptObj,
-                                            OntModel ontModel) {
+                                            Model ontModel) {
         Property property = ontModel.getProperty(OFN_NAMESPACE + ZPUSOB_SDILENI);
 
         if (concept.hasProperty(property)) {
@@ -34,7 +33,7 @@ final class ConceptGovernanceJsonMapper {
     }
 
     void addSingleGovernanceProperty(Resource concept, Map<String, Object> conceptObj,
-                                             OntModel ontModel,
+                                             Model ontModel,
                                              String propertyName, String jsonFieldName) {
         Property property = ontModel.getProperty(OFN_NAMESPACE + propertyName);
 
@@ -88,7 +87,7 @@ final class ConceptGovernanceJsonMapper {
     }
 
     void addMetadataProperties(Resource concept, Map<String, Object> conceptObj,
-                                       OntModel ontModel) {
+                                       Model ontModel) {
         addPpdfProperty(concept, conceptObj, ontModel);
 
         addMetadataProperty(concept, conceptObj, ontModel, AIS, UDAJE_AIS);
@@ -97,7 +96,7 @@ final class ConceptGovernanceJsonMapper {
     }
 
     void addPpdfProperty(Resource concept, Map<String, Object> conceptObj,
-                                 OntModel ontModel) {
+                                 Model ontModel) {
         Property ppdfProperty = ontModel.getProperty(A104_NAMESPACE + JE_PPDF_LONG);
 
         Statement stmt = concept.getProperty(ppdfProperty);
@@ -108,7 +107,7 @@ final class ConceptGovernanceJsonMapper {
     }
 
     void addMetadataProperty(Resource concept, Map<String, Object> conceptObj,
-                                     OntModel ontModel,
+                                     Model ontModel,
                                      String primaryProperty, String longProperty) {
         Property a104Property = ontModel.getProperty(A104_NAMESPACE + longProperty);
 
