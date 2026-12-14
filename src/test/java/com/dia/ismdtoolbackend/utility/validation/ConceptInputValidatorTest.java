@@ -175,6 +175,20 @@ class ConceptInputValidatorTest {
         }
 
         @Test
+        void acceptsEliOnAnyHostOrRelative() {
+            String eliPart = "eli/cz/sb/2009/111/2026-01-01/dokument/norma/cast_1/hlava_1/par_1/pism_b";
+            ClassConceptModel m = createModel();
+            m.setDefiningLegalSource(List.of("https://e-sbirka.gov.cz/" + eliPart, "/" + eliPart));
+            m.setRelatedLegalSource(List.of(eliPart));
+            m.setPrivacyProvisions(List.of("https://www.e-sbirka.cz/" + eliPart));
+            m.setIsPublic(false);
+
+            assertThat(ConceptInputValidator.validate(m))
+                    .as("the host is ignored and the ELI part taken, as in the spreadsheet conversion")
+                    .isEmpty();
+        }
+
+        @Test
         void rejectsNonEsbirkaIriAndNamesFieldAndValue() {
             ClassConceptModel m = createModel();
             m.setDefiningLegalSource(List.of(BAD_ELI));

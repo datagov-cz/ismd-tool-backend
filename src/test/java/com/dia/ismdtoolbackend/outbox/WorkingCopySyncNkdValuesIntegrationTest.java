@@ -223,7 +223,7 @@ class WorkingCopySyncNkdValuesIntegrationTest extends PostgresIntegrationTestBas
 
     @Test
     void goingPrivate_withAProvisionThatFailsTheRules_isRefusedAsNkdValues() {
-        publicCopy_privateTwin("https://www.e-sbirka.cz/eli/cz/sb/2000/129/2026-01-01/dokument/norma/hlava_1/dil_1/par_1/odst_3");
+        publicCopy_privateTwin("https://www.e-sbirka.cz/sb/2000/129#par_1-odst_3");
 
         assertThatThrownBy(() -> sync(WorkingCopySyncFields.IS_PUBLIC_KEY, WorkingCopySyncFields.PRIVACY_PROVISIONS_KEY))
                 .isInstanceOf(ConceptValidationException.class)
