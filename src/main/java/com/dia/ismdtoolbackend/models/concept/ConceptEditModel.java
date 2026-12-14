@@ -36,7 +36,6 @@ public abstract class ConceptEditModel {
     protected List<DigitalObjectModel> relatedNonLegalSource;
     protected List<String> relatedLegalSource;
     protected List<String> exactMatch;
-    protected Boolean inTezaurus;
     /** The concept's {@code revision} the form was loaded at; a save against a newer one answers 409 EDIT_CONFLICT. */
     protected Long expectedRevision;
 

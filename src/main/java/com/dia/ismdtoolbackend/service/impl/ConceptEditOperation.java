@@ -274,10 +274,6 @@ class ConceptEditOperation {
         if (conceptEditModel.getNameModel() != null && conceptEditModel.getNameModel().getName() != null) {
             metadata.setConceptName(ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
         }
-
-        if (conceptEditModel.getInTezaurus() != null) {
-            metadata.setInTezaurus(conceptEditModel.getInTezaurus());
-        }
     }
 
     /**
