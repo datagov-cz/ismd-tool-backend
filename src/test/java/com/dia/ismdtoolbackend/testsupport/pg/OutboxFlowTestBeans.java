@@ -91,7 +91,7 @@ public class OutboxFlowTestBeans {
     ConceptServiceImpl conceptServiceImpl(ConceptMetadataRepository conceptRepository,
                                           OntologyMetadataRepository ontologyRepository,
                                           MetadataTouchService touchService, ConceptMetadataMapper mapper,
-                                          InMemoryTdb2 tdb2, OutboxWriter writer,
+                                          InMemoryTdb2 tdb2, OutboxWriter writer, GraphWriteLock graphWriteLock,
                                           OutboxEntryRepository outboxRepository, OutboxRelayTrigger trigger,
                                           org.springframework.transaction.PlatformTransactionManager txManager) {
         // No external NKD links in this test data: the real detector finds none, so the mocked snapshot
@@ -105,6 +105,7 @@ public class OutboxFlowTestBeans {
                 .conceptEditor(new ConceptEditor())
                 .jenaTDB2Repository(tdb2)
                 .outboxWriter(writer)
+                .graphWriteLock(graphWriteLock)
                 .outboxRepository(outboxRepository)
                 .outboxRelayTrigger(trigger)
                 .writeTransaction(new com.dia.ismdtoolbackend.service.impl.ConceptWriteTransaction(txManager))
@@ -115,7 +116,7 @@ public class OutboxFlowTestBeans {
     OntologyServiceImpl ontologyServiceImpl(OntologyMetadataRepository ontologyRepository,
                                             MetadataTouchService touchService,
                                             ConceptMetadataRepository conceptRepository,
-                                            InMemoryTdb2 tdb2, OutboxWriter writer,
+                                            InMemoryTdb2 tdb2, OutboxWriter writer, GraphWriteLock graphWriteLock,
                                             OutboxEntryRepository outboxRepository, OutboxRelayTrigger trigger,
                                             org.springframework.transaction.PlatformTransactionManager txManager) {
         return new OntologyServiceFixture()
@@ -127,6 +128,7 @@ public class OutboxFlowTestBeans {
                 .ontologyMetadataMapper(new OntologyMetadataMapperImpl())
                 .ontologyEditor(new OntologyEditor())
                 .outboxWriter(writer)
+                .graphWriteLock(graphWriteLock)
                 .outboxRepository(outboxRepository)
                 .outboxRelayTrigger(trigger)
                 .build();
