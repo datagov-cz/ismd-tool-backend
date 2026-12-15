@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Single source of truth for a working copy's deviation against its NKD twin, so ontology detail and
@@ -69,18 +70,30 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
                                                                                   List<String> conceptIris,
                                                                                   String ontologyIri) {
         Map<String, ConceptDetailModel> locals = localProjectionReader.canonicalLocalConcepts(processedModel, conceptIris);
-        Map<String, Optional<ConceptDetailModel>> prefetched = prefetchNkdSide(conceptIris, ontologyIri);
+        Prefetch prefetch = prefetchNkdSide(conceptIris, ontologyIri);
 
         Map<String, PublishedConceptDeviationModel> out = new LinkedHashMap<>();
         for (String conceptIri : conceptIris) {
+            ConceptDetailModel local = locals.get(conceptIri);
+            if (local != null && prefetch.unreachable().contains(conceptIri)) {
+                out.put(conceptIri, endpointUnavailable(conceptIri));
+                continue;
+            }
             // enrich=false: reference resolution is deferred so all N deviations resolve in ONE
             // round-trip below, instead of one per concept.
-            out.put(conceptIri, compareAgainstNkd(conceptIri, locals.get(conceptIri),
-                    prefetched.get(conceptIri), false));
+            out.put(conceptIri, compareAgainstNkd(conceptIri, local, prefetch.concepts().get(conceptIri), false));
         }
 
         deviationEnricher.enrichAll(new ArrayList<>(out.values()));
         return out;
+    }
+
+    /**
+     * The NKD side of a bulk check: the concepts fetched, and the concepts not asked about because NKD
+     * is unreachable. A concept in neither is fetched on its own.
+     */
+    private record Prefetch(Map<String, Optional<ConceptDetailModel>> concepts, Set<String> unreachable) {
+        static final Prefetch NONE = new Prefetch(Map.of(), Set.of());
     }
 
     /**
@@ -89,16 +102,17 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
      *
      * <p>When {@code ontologyIri} is known that round-trip is the ontology CONSTRUCT the deviation
      * check already needs, and the concepts are sliced out of it; otherwise the batched concept
-     * query runs.
+     * query runs. When NKD is unreachable no concept is asked about on its own: each request would
+     * fail the same way.
      */
-    private Map<String, Optional<ConceptDetailModel>> prefetchNkdSide(List<String> conceptIris, String ontologyIri) {
+    private Prefetch prefetchNkdSide(List<String> conceptIris, String ontologyIri) {
         Cache cache = cacheManager.getCache(NkdSparqlClient.PUBLISHED_RESOURCE_CACHE);
         List<String> misses = conceptIris.stream()
                 .filter(iri -> cache == null || cache.get("concept:" + iri) == null)
                 .distinct()
                 .toList();
         if (misses.isEmpty()) {
-            return Map.of();
+            return Prefetch.NONE;
         }
         try {
             Map<String, Optional<NkdSparqlClient.PublishedConcept>> fetched = fetchNkdSide(misses, ontologyIri);
@@ -113,11 +127,15 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
                 }
                 out.put(iri, detail);
             });
-            return out;
+            return new Prefetch(out, Set.of());
+        } catch (SparqlEndpointUnavailableException e) {
+            log.error("NKD unavailable while checking working-copy deviation of {} concepts: {}",
+                    misses.size(), e.getMessage());
+            return new Prefetch(Map.of(), Set.copyOf(misses));
         } catch (Exception e) {
             log.warn("Batched NKD prefetch failed for {} concepts; falling back to per-concept fetch: {}",
                     misses.size(), e.getMessage());
-            return Map.of();
+            return Prefetch.NONE;
         }
     }
 
@@ -195,8 +213,7 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
             return deviation;
         } catch (SparqlEndpointUnavailableException e) {
             log.error("NKD unavailable while checking working-copy deviation for {}: {}", conceptIri, e.getMessage());
-            return error(DeviationStatus.ENDPOINT_UNAVAILABLE,
-                    "NKD není momentálně dostupná.", conceptIri);
+            return endpointUnavailable(conceptIri);
         } catch (Exception e) {
             // Not an upstream outage: a bug or bad local data. QUERY_ERROR keeps the comparison untrusted
             // (no snapshot actions offered) without blaming NKD for a fault on our side.
@@ -219,6 +236,10 @@ public class WorkingCopyDeviationServiceImpl implements WorkingCopyDeviationServ
     @Override
     public Map<String, ConceptDetailModel> canonicalLocalConcepts(Model processedModel, List<String> conceptIris) {
         return localProjectionReader.canonicalLocalConcepts(processedModel, conceptIris);
+    }
+
+    private PublishedConceptDeviationModel endpointUnavailable(String conceptIri) {
+        return error(DeviationStatus.ENDPOINT_UNAVAILABLE, "NKD není momentálně dostupná.", conceptIri);
     }
 
     private PublishedConceptDeviationModel error(DeviationStatus status, String message, String conceptIri) {
