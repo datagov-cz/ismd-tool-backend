@@ -191,12 +191,31 @@ case "${MVNW_PASSWORD:+has-password}" in
 has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
+fetch_distribution() {
+  mavenCentral=https://repo.maven.apache.org/maven2/
+  mavenMirror=https://maven-central.storage-download.googleapis.com/maven2/
+  for delay in 0 5 15; do
+    sleep "$delay"
+    "$1" "$distributionUrl" && return 0
+    echo "Maven download failed (exit code $?): $distributionUrl" >&2
+  done
+  case "$distributionUrl" in
+  "$mavenCentral"*) ;;
+  *) return 1 ;;
+  esac
+  mirrorUrl="$mavenMirror${distributionUrl#"$mavenCentral"}"
+  echo "Trying the mirror: $mirrorUrl" >&2
+  "$1" "$mirrorUrl"
+}
+
 if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
   verbose "Found wget ... using wget"
-  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch $distributionUrl"
+  fetch_with_wget() { wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$1" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName"; }
+  fetch_distribution fetch_with_wget || die "wget: Failed to fetch $distributionUrl"
 elif [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
   verbose "Found curl ... using curl"
-  curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch $distributionUrl"
+  fetch_with_curl() { curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$1"; }
+  fetch_distribution fetch_with_curl || die "curl: Failed to fetch $distributionUrl"
 elif set_java_home; then
   verbose "Falling back to use Java to download"
   javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"
