@@ -14,7 +14,7 @@ class EsbirkaHtmlSanitizerTest {
 
     private static final List<String> LAWS = List.of("sb-1997-49", "sb-2005-410", "sb-1993-1", "sb-1992-586",
             "sb-2007-361", "sb-2012-89-2014", "sb-2015-294");
-    private static final List<String> ALLOWED_TAGS = List.of("var", "b", "i", "sup", "sub", "br", "table", "tbody",
+    private static final List<String> ALLOWED_TAGS = List.of("p", "var", "b", "i", "sup", "sub", "br", "table", "tbody",
             "tr", "td", "th", "a", "img", "math", "mi", "mo", "mn", "mrow", "msub", "msup", "mfrac", "mfenced", "mtext");
 
     @Test

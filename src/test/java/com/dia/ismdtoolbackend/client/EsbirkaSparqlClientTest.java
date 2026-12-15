@@ -265,7 +265,31 @@ class EsbirkaSparqlClientTest {
         assertThat(client.findLawByNumberYear("999", 1997)).isEmpty();
     }
 
+    @Test
+    void fetchVersionContent_sanitizesHostileBody() {
+        String basePath = VERSION_IRI + "/dokument/norma";
+        stubSparql(SparqlJson.select(CONTENT_VARS)
+                .row(contentRow(basePath + "/par_1", basePath, "§ 1", "6AC0", HOSTILE_BODY)));
+
+        String body = client.fetchVersionContent(VERSION_IRI).get(0).getBodyHtml();
+
+        assertInert(body);
+        assertThat(body).contains("<p>", "<var>§ 1</var>", "Tělo");
+    }
+
     // --- resolveFragment ----------------------------------------------------
+
+    @Test
+    void resolveFragment_sanitizesHostileBody() {
+        String fragmentIri = VERSION_IRI + "/dokument/norma/par_1";
+        stubSparql(SparqlJson.select("citace", "ucinnostDo", "isLatest", "obsah")
+                .row(literal("citace", "§ 1"), xsdBoolean("isLatest", true), literal("obsah", HOSTILE_BODY)));
+
+        String body = client.resolveFragment(fragmentIri, VERSION_IRI, LAW_IRI).orElseThrow().bodyHtml();
+
+        assertInert(body);
+        assertThat(body).contains("<var>§ 1</var>", "Tělo");
+    }
 
     @Test
     void resolveFragment_happyPath_returnsCitationAndMetadata() {
@@ -408,6 +432,16 @@ class EsbirkaSparqlClientTest {
         return new SparqlJson.Binding[] {
                 uri("fragment", fragmentIri), uri("parent", parentIri),
                 literal("citace", citace), literal("order", order), literal("obsah", obsah)};
+    }
+
+    /** An {@code obsah} as a compromised e-Sbírka could serve it; the FE renders bodies raw. */
+    private static final String HOSTILE_BODY = "<p><var>§ 1</var> Tělo<script>alert(1)</script>"
+            + "<img src=\"x\" onerror=\"alert(2)\"><a href=\"javascript:alert(3)\">odkaz</a></p>";
+
+    private static void assertInert(String body) {
+        for (String bad : List.of("<script", "onerror", "javascript:")) {
+            assertThat(body.toLowerCase()).as(bad + " survived: " + body).doesNotContain(bad);
+        }
     }
 
     private static void stubSparql(String body) {

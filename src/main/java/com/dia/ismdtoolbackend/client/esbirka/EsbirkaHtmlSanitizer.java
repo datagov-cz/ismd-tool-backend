@@ -13,12 +13,12 @@ import java.util.StringJoiner;
 import java.util.regex.Pattern;
 
 /**
- * Allow-list sanitizer for e-Sbírka fragment bodies. The FE renders them as raw HTML, so each body
- * is cleaned once, before it is cached. The allow-list covers the markup e-Sbírka uses (text
+ * Allow-list sanitizer for e-Sbírka fragment bodies, from both the REST and the SPARQL provider.
+ * The FE renders them as raw HTML, so each body is cleaned once, before it is cached. The allow-list covers the markup e-Sbírka uses (text
  * markup, tables, links, images, MathML); anything else is unwrapped, keeping its text — which
  * also drops the {@code <czechvoc-termin>} wrappers the SPARQL bodies never had.
  */
-final class EsbirkaHtmlSanitizer {
+public final class EsbirkaHtmlSanitizer {
 
     /** Resolves relative links for the protocol check only; they stay relative in the output. */
     private static final String BASE_URI = "https://www.e-sbirka.cz/";
@@ -26,7 +26,7 @@ final class EsbirkaHtmlSanitizer {
     private static final Pattern SAFE_STYLE_VALUE = Pattern.compile("[-#%.\\w\\s]+");
 
     private static final Cleaner CLEANER = new Cleaner(new Safelist()
-            .addTags("var", "b", "i", "sup", "sub", "br", "table", "tbody", "tr", "td", "th", "a", "img",
+            .addTags("p", "var", "b", "i", "sup", "sub", "br", "table", "tbody", "tr", "td", "th", "a", "img",
                     "math", "mi", "mo", "mn", "mrow", "msub", "msup", "mfrac", "mfenced", "mtext")
             .addAttributes("td", "class", "colspan", "rowspan", "style")
             .addAttributes("th", "class", "colspan", "rowspan", "style")
@@ -46,7 +46,7 @@ final class EsbirkaHtmlSanitizer {
     }
 
     /** @return the cleaned body, or {@code null} for a {@code null} body */
-    static String sanitize(String html) {
+    public static String sanitize(String html) {
         if (html == null) {
             return null;
         }
