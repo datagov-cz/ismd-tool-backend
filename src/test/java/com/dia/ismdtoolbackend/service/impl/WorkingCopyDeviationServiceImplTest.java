@@ -361,6 +361,53 @@ class WorkingCopyDeviationServiceImplTest {
         }
 
         @Test
+        void nkdUnreachable_marksEveryConceptUnavailable_withoutAskingPerConcept() {
+            when(detailExtractor.extractConceptDetails(callerModel, List.of(IRI, IRI_2)))
+                    .thenReturn(Map.of(IRI, local, IRI_2, local2));
+            when(nkdSparqlClient.fetchPublishedConceptsBatched(List.of(IRI, IRI_2)))
+                    .thenThrow(new SparqlEndpointUnavailableException(NkdSparqlClient.NKD_LABEL, "NKD down"));
+
+            Map<String, PublishedConceptDeviationModel> result =
+                    service.deviationForAll(callerModel, List.of(IRI, IRI_2));
+
+            assertThat(result.values()).extracting(PublishedConceptDeviationModel::getStatus)
+                    .containsOnly(DeviationStatus.ENDPOINT_UNAVAILABLE);
+            assertThat(result.get(IRI_2).getErrorMessage()).isEqualTo("NKD není momentálně dostupná.");
+            verify(nkdSparqlClient, never()).fetchPublishedConcept(any());
+        }
+
+        @Test
+        void nkdUnreachable_cachedConceptStillCompared() {
+            cache(NkdSparqlClient.PUBLISHED_RESOURCE_CACHE).put("concept:" + IRI, Optional.of(published));
+            when(detailExtractor.extractConceptDetails(callerModel, List.of(IRI, IRI_2)))
+                    .thenReturn(Map.of(IRI, local, IRI_2, local2));
+            when(nkdSparqlClient.fetchPublishedConceptsBatched(List.of(IRI_2)))
+                    .thenThrow(new SparqlEndpointUnavailableException(NkdSparqlClient.NKD_LABEL, "NKD down"));
+            // The client's @Cacheable serves the cached concept in production.
+            when(nkdSparqlClient.fetchPublishedConcept(IRI)).thenReturn(Optional.of(published));
+
+            Map<String, PublishedConceptDeviationModel> result =
+                    service.deviationForAll(callerModel, List.of(IRI, IRI_2));
+
+            assertDefinitionDeviation(result.get(IRI), IRI, LOCAL_DEF, NKD_DEF);
+            assertThat(result.get(IRI_2).getStatus()).isEqualTo(DeviationStatus.ENDPOINT_UNAVAILABLE);
+            verify(nkdSparqlClient, never()).fetchPublishedConcept(IRI_2);
+        }
+
+        @Test
+        void nkdUnreachable_localMissingStaysQueryError() {
+            Map<String, ConceptDetailModel> extracted = new HashMap<>();
+            extracted.put(IRI, null);
+            when(detailExtractor.extractConceptDetails(callerModel, List.of(IRI))).thenReturn(extracted);
+            when(nkdSparqlClient.fetchPublishedConceptsBatched(List.of(IRI)))
+                    .thenThrow(new SparqlEndpointUnavailableException(NkdSparqlClient.NKD_LABEL, "NKD down"));
+
+            Map<String, PublishedConceptDeviationModel> result = service.deviationForAll(callerModel, List.of(IRI));
+
+            assertThat(result.get(IRI).getStatus()).isEqualTo(DeviationStatus.QUERY_ERROR);
+        }
+
+        @Test
         void matchesPerIriResult_forTheSameConcept() {
             givenLocalGraph();
             when(detailExtractor.extractConceptDetails(callerModel, List.of(IRI))).thenReturn(Map.of(IRI, local));
@@ -456,6 +503,20 @@ class WorkingCopyDeviationServiceImplTest {
 
             assertDefinitionDeviation(result.get(IRI), IRI, LOCAL_DEF, NKD_DEF);
             assertDefinitionDeviation(result.get(IRI_2), IRI_2, LOCAL_DEF_2, NKD_DEF_2);
+        }
+
+        @Test
+        void nkdUnreachable_noPerConceptFetch() {
+            when(detailExtractor.extractConceptDetails(callerModel, List.of(IRI))).thenReturn(Map.of(IRI, local));
+            when(nkdSparqlClient.fetchPublishedOntologyRaw(GRAPH))
+                    .thenThrow(new SparqlEndpointUnavailableException(NkdSparqlClient.NKD_LABEL, "NKD down"));
+
+            Map<String, PublishedConceptDeviationModel> result =
+                    service.deviationForAllInOntology(callerModel, List.of(IRI), GRAPH);
+
+            assertThat(result.get(IRI).getStatus()).isEqualTo(DeviationStatus.ENDPOINT_UNAVAILABLE);
+            verify(nkdSparqlClient, never()).fetchPublishedConceptsBatched(any());
+            verify(nkdSparqlClient, never()).fetchPublishedConcept(any());
         }
 
         @Test
