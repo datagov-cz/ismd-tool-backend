@@ -6,6 +6,7 @@ import org.apache.jena.riot.Lang;
 import org.apache.jena.riot.RDFParser;
 import org.apache.jena.riot.RDFParserBuilder;
 import org.apache.jena.riot.lang.LangJSONLD11;
+import org.apache.jena.riot.system.StreamRDF;
 import org.apache.jena.sparql.util.Context;
 
 import java.io.InputStream;
@@ -25,6 +26,10 @@ public final class OfnJsonLdParser {
 
     public static void parse(String json, Model target) {
         builder(null).fromString(json).parse(target);
+    }
+
+    public static void parse(InputStream input, StreamRDF sink) {
+        builder(null).source(input).parse(sink);
     }
 
     private static RDFParserBuilder builderBase() {

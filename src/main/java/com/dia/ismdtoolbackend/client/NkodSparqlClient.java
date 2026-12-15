@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -189,8 +190,8 @@ public class NkodSparqlClient {
 
         List<NkodDistribution> result = new ArrayList<>(firstRowByDist.size());
         firstRowByDist.forEach((iri, sol) -> {
-            String downloadUrl = SparqlSolutions.resourceUri(sol, "stahovaciUrl");
-            String accessUrl = SparqlSolutions.resourceUri(sol, "pristupoveUrl");
+            String downloadUrl = webLink(SparqlSolutions.resourceUri(sol, "stahovaciUrl"));
+            String accessUrl = webLink(SparqlSolutions.resourceUri(sol, "pristupoveUrl"));
             boolean isService = SparqlSolutions.resourceUri(sol, "sluzba") != null
                     || downloadUrl == null;
             result.add(new NkodDistribution(
@@ -202,6 +203,15 @@ public class NkodSparqlClient {
                     isService));
         });
         return result;
+    }
+
+    /** The URL when it is an http(s) link, else null: the FE renders it as a link, so no other scheme passes. */
+    static String webLink(String url) {
+        if (url == null) {
+            return null;
+        }
+        String lower = url.strip().toLowerCase(Locale.ROOT);
+        return lower.startsWith("https://") || lower.startsWith("http://") ? url.strip() : null;
     }
 
     private NkodDatasetDetail mapDetailRows(String datasetIri, ResultSet rs) {

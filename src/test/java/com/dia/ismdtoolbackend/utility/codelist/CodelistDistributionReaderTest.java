@@ -13,7 +13,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
+import java.net.InetAddress;
+import com.dia.ismdtoolbackend.utility.net.PublicAddresses;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -95,9 +98,26 @@ class CodelistDistributionReaderTest {
         serverThreads.shutdownNow();
     }
 
+    /** Every port the test server may get. */
+    private static final Set<Integer> ANY_PORT = new java.util.AbstractSet<>() {
+        @Override
+        public boolean contains(Object o) {
+            return true;
+        }
+
+        @Override
+        public java.util.Iterator<Integer> iterator() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int size() {
+            return Integer.MAX_VALUE;
+        }
+    };
+
     private CodelistDistributionReader reader(long maxBytes, Duration timeout) {
-        return new CodelistDistributionReader(
-                HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build(), maxBytes, timeout);
+        return new CodelistDistributionReader(address -> false, ANY_PORT, maxBytes, timeout);
     }
 
     private Optional<String> read(String url) {
@@ -252,6 +272,51 @@ class CodelistDistributionReaderTest {
         serve("/new.jsonld", "application/ld+json", MFF);
 
         assertThat(read(base + "/old.jsonld")).isPresent();
+    }
+
+    @Test
+    void nonPublicAddress_isRefusedWithoutARequest() {
+        AtomicInteger hits = new AtomicInteger();
+        server.createContext("/internal.jsonld", exchange -> {
+            hits.incrementAndGet();
+            respond(exchange, 200, MFF.getBytes(StandardCharsets.UTF_8));
+        });
+        CodelistDistributionReader guarded = new CodelistDistributionReader(
+                PublicAddresses::isNonPublic, ANY_PORT, 1024 * 1024, Duration.ofSeconds(5));
+
+        assertThat(guarded.readCodeListIri(base + "/internal.jsonld")).isEmpty();
+        assertThat(hits).hasValue(0);
+    }
+
+    @Test
+    void redirectTarget_isCheckedToo() {
+        server.createContext("/hop.jsonld", exchange -> {
+            exchange.getResponseHeaders().add("Location",
+                    "http://127.0.0.2:" + server.getAddress().getPort() + "/new.jsonld");
+            respond(exchange, 302, new byte[0]);
+        });
+        List<InetAddress> checked = new CopyOnWriteArrayList<>();
+        CodelistDistributionReader guarded = new CodelistDistributionReader(address -> {
+            checked.add(address);
+            return address.getHostAddress().equals("127.0.0.2");
+        }, ANY_PORT, 1024 * 1024, Duration.ofSeconds(5));
+
+        assertThat(guarded.readCodeListIri(base + "/hop.jsonld")).isEmpty();
+        assertThat(checked).extracting(InetAddress::getHostAddress).contains("127.0.0.1", "127.0.0.2");
+    }
+
+    @Test
+    void portOutsideHttpAndHttps_isRefusedWithoutARequest() {
+        AtomicInteger hits = new AtomicInteger();
+        server.createContext("/odd-port.jsonld", exchange -> {
+            hits.incrementAndGet();
+            respond(exchange, 200, MFF.getBytes(StandardCharsets.UTF_8));
+        });
+        CodelistDistributionReader guarded = new CodelistDistributionReader(
+                address -> false, Set.of(80, 443), 1024 * 1024, Duration.ofSeconds(5));
+
+        assertThat(guarded.readCodeListIri(base + "/odd-port.jsonld")).isEmpty();
+        assertThat(hits).hasValue(0);
     }
 
     @Test
