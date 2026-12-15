@@ -3,6 +3,7 @@ package com.dia.ismdtoolbackend.service.impl;
 import com.dia.ismdtoolbackend.client.validation.ConvertibleFormat;
 import com.dia.ismdtoolbackend.client.validation.ValidationConversionClient;
 import com.dia.ismdtoolbackend.exception.ConversionException;
+import com.dia.ismdtoolbackend.ofn.OfnJsonLdParser;
 import com.dia.ismdtoolbackend.exception.EmptyFileException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadFileTooLargeException;
@@ -184,7 +185,11 @@ class UploadFileReader {
             }
         };
         try (InputStream in = new ParseDeadline.Stream(source.open(), deadlineNanos)) {
-            RDFParser.source(in).lang(rdfLang).parse(sink);
+            if (rdfLang == Lang.JSONLD) {
+                OfnJsonLdParser.parse(in, sink);
+            } else {
+                RDFParser.source(in).lang(rdfLang).parse(sink);
+            }
         }
         return model;
     }

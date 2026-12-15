@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.client;
 
+import com.dia.ismdtoolbackend.client.esbirka.EsbirkaHtmlSanitizer;
 import com.dia.ismdtoolbackend.config.EsbirkaConfig;
 import com.dia.ismdtoolbackend.models.eli.FragmentModel;
 import com.dia.ismdtoolbackend.models.eli.FragmentResolutionModel;
@@ -217,8 +218,8 @@ public class EsbirkaSparqlClient implements EsbirkaClient {
     }
 
     /**
-     * Fragment rows with the OPTIONAL {@code obsah} HTML body. A null body is expected and
-     * valid for structural fragments (Část/Hlava/…).
+     * Fragment rows with the OPTIONAL {@code obsah} HTML body, sanitized (the FE renders it raw).
+     * A null body is expected and valid for structural fragments (Část/Hlava/…).
      */
     private List<FragmentModel> mapFragmentContentRows(ResultSet rs) {
         List<FragmentModel> out = new ArrayList<>();
@@ -228,7 +229,7 @@ public class EsbirkaSparqlClient implements EsbirkaClient {
             String parent = SparqlSolutions.resourceUri(sol, "parent");
             String citation = SparqlSolutions.literalString(sol, "citace");
             String order = SparqlSolutions.literalString(sol, "order");
-            String bodyHtml = SparqlSolutions.literalString(sol, "obsah");
+            String bodyHtml = EsbirkaHtmlSanitizer.sanitize(SparqlSolutions.literalString(sol, "obsah"));
             if (iri == null) {
                 log.warn("Fragment content row missing iri; skipping.");
                 continue;
@@ -246,7 +247,7 @@ public class EsbirkaSparqlClient implements EsbirkaClient {
             String citation = SparqlSolutions.literalString(sol, "citace");
             LocalDate validUntil = SparqlSolutions.literalDate(sol, "ucinnostDo");
             boolean isLatest = SparqlSolutions.literalBool(sol, "isLatest");
-            String bodyHtml = SparqlSolutions.literalString(sol, "obsah");
+            String bodyHtml = EsbirkaHtmlSanitizer.sanitize(SparqlSolutions.literalString(sol, "obsah"));
             out.add(new FragmentResolutionModel(citation, validUntil, isLatest, bodyHtml));
         }
         return out;

@@ -13,7 +13,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import com.dia.ismdtoolbackend.utility.net.PublicAddresses;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -95,9 +100,26 @@ class CodelistDistributionReaderTest {
         serverThreads.shutdownNow();
     }
 
+    /** Every port the test server may get. */
+    private static final Set<Integer> ANY_PORT = new java.util.AbstractSet<>() {
+        @Override
+        public boolean contains(Object o) {
+            return true;
+        }
+
+        @Override
+        public java.util.Iterator<Integer> iterator() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int size() {
+            return Integer.MAX_VALUE;
+        }
+    };
+
     private CodelistDistributionReader reader(long maxBytes, Duration timeout) {
-        return new CodelistDistributionReader(
-                HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build(), maxBytes, timeout);
+        return new CodelistDistributionReader(address -> false, ANY_PORT, maxBytes, timeout);
     }
 
     private Optional<String> read(String url) {
@@ -255,6 +277,96 @@ class CodelistDistributionReaderTest {
     }
 
     @Test
+    void nonPublicAddress_isRefusedWithoutARequest() {
+        AtomicInteger hits = new AtomicInteger();
+        server.createContext("/internal.jsonld", exchange -> {
+            hits.incrementAndGet();
+            respond(exchange, 200, MFF.getBytes(StandardCharsets.UTF_8));
+        });
+        CodelistDistributionReader guarded = new CodelistDistributionReader(
+                PublicAddresses::isNonPublic, ANY_PORT, 1024 * 1024, Duration.ofSeconds(5));
+
+        assertThat(guarded.readCodeListIri(base + "/internal.jsonld")).isEmpty();
+        assertThat(hits).hasValue(0);
+    }
+
+    @Test
+    void redirectTarget_isCheckedToo() {
+        server.createContext("/hop.jsonld", exchange -> {
+            exchange.getResponseHeaders().add("Location",
+                    "http://127.0.0.2:" + server.getAddress().getPort() + "/new.jsonld");
+            respond(exchange, 302, new byte[0]);
+        });
+        List<InetAddress> checked = new CopyOnWriteArrayList<>();
+        CodelistDistributionReader guarded = new CodelistDistributionReader(address -> {
+            checked.add(address);
+            return address.getHostAddress().equals("127.0.0.2");
+        }, ANY_PORT, 1024 * 1024, Duration.ofSeconds(5));
+
+        assertThat(guarded.readCodeListIri(base + "/hop.jsonld")).isEmpty();
+        assertThat(checked).extracting(InetAddress::getHostAddress).contains("127.0.0.1", "127.0.0.2");
+    }
+
+    @Test
+    void portOutsideHttpAndHttps_isRefusedWithoutAConnection() throws IOException {
+        try (CountingListener listener = new CountingListener()) {
+            CodelistDistributionReader guarded = new CodelistDistributionReader(
+                    address -> false, Set.of(80, 443), 1024 * 1024, Duration.ofSeconds(5));
+
+            assertThat(guarded.readCodeListIri(listener.url("/odd-port.jsonld"))).isEmpty();
+            assertThat(listener.accepted()).isZero();
+        }
+    }
+
+    @Test
+    void redirectToAPortOutsideTheAllowedOnes_isRefusedWithoutAConnection() throws IOException {
+        try (CountingListener listener = new CountingListener()) {
+            server.createContext("/hop-port.jsonld", exchange -> {
+                exchange.getResponseHeaders().add("Location", listener.url("/new.jsonld"));
+                respond(exchange, 302, new byte[0]);
+            });
+            CodelistDistributionReader guarded = new CodelistDistributionReader(
+                    address -> false, Set.of(server.getAddress().getPort()), 1024 * 1024, Duration.ofSeconds(5));
+
+            assertThat(guarded.readCodeListIri(base + "/hop-port.jsonld")).isEmpty();
+            assertThat(listener.accepted()).isZero();
+        }
+    }
+
+    /** Counts the connections made to it; answers none of them. */
+    private static final class CountingListener implements AutoCloseable {
+        private final ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        private final AtomicInteger accepted = new AtomicInteger();
+        private final Thread acceptor = new Thread(() -> {
+            while (!socket.isClosed()) {
+                try (Socket ignored = socket.accept()) {
+                    accepted.incrementAndGet();
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+
+        CountingListener() throws IOException {
+            acceptor.setDaemon(true);
+            acceptor.start();
+        }
+
+        String url(String path) {
+            return "http://127.0.0.1:" + socket.getLocalPort() + path;
+        }
+
+        int accepted() {
+            return accepted.get();
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
+    }
+
+    @Test
     void unparseableJson_isEmpty() {
         serve("/broken.jsonld", "application/ld+json", "{\"@context\": ");
 
@@ -280,6 +392,38 @@ class CodelistDistributionReaderTest {
 
         assertThat(served.get()).isGreaterThan(10 * 16 * 1024);
         assertThat(iri).contains("https://rpp-opendata.egon.gov.cz/odrpp/zdroj/číselníky/151/2025-01-01");
+    }
+
+    /** Once the iri is read the connection is dropped: the server cannot push the rest of a large file. */
+    @Test
+    void restOfTheBodyIsNeverDownloaded() throws InterruptedException {
+        long size = 64L * 1024 * 1024;
+        byte[] head = ("{\"iri\": \"https://x/číselník/1\", \"pad\": \"").getBytes(StandardCharsets.UTF_8);
+        byte[] chunk = "x".repeat(64 * 1024).getBytes(StandardCharsets.UTF_8);
+        AtomicLong sent = new AtomicLong();
+        CountDownLatch done = new CountDownLatch(1);
+        server.createContext("/huge.jsonld", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/ld+json");
+            exchange.sendResponseHeaders(200, size);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(head);
+                sent.addAndGet(head.length);
+                while (sent.get() + chunk.length <= size) {
+                    out.write(chunk);
+                    sent.addAndGet(chunk.length);
+                }
+            } catch (IOException ignored) {
+                // the reader dropped the connection
+            } finally {
+                done.countDown();
+            }
+        });
+
+        Optional<String> iri = reader(1024 * 1024, Duration.ofSeconds(5)).readCodeListIri(base + "/huge.jsonld");
+
+        assertThat(iri).contains("https://x/číselník/1");
+        assertThat(done.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(sent.get()).as("bytes the server got to send").isLessThan(8L * 1024 * 1024);
     }
 
     @Test
@@ -439,6 +583,34 @@ class CodelistDistributionReaderTest {
      * Headers arrive at once, so the HTTP client's own timeout does not fire; the body stalls past
      * the deadline and the next read gives up.
      */
+    /** Each header line resets the socket timeout; the deadline still ends the exchange. */
+    @Test
+    void headersTricklingPastTheDeadline_isEmpty() throws IOException {
+        try (ServerSocket trickle = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread sender = new Thread(() -> {
+                try (Socket client = trickle.accept(); OutputStream out = client.getOutputStream()) {
+                    out.write("HTTP/1.1 200 OK\r\n".getBytes(StandardCharsets.US_ASCII));
+                    for (int i = 0; i < 100; i++) {
+                        out.write(("X-Pad-" + i + ": x\r\n").getBytes(StandardCharsets.US_ASCII));
+                        out.flush();
+                        Thread.sleep(100);
+                    }
+                } catch (IOException | InterruptedException ignored) {
+                    // the reader gave up
+                }
+            });
+            sender.setDaemon(true);
+            sender.start();
+
+            long start = System.nanoTime();
+            Optional<String> iri = reader(1024 * 1024, Duration.ofMillis(500))
+                    .readCodeListIri("http://127.0.0.1:" + trickle.getLocalPort() + "/slow-headers.jsonld");
+
+            assertThat(iri).isEmpty();
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2500));
+        }
+    }
+
     @Test
     void bodyStallingPastTheDeadline_isEmpty() {
         CountDownLatch neverReleased = new CountDownLatch(1);
