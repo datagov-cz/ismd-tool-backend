@@ -255,6 +255,37 @@ class RenamedReferencesReaderTest {
         assertThat(reader.forVocabulary("sklad")).isEmpty();
     }
 
+    /** A deleted vocabulary's rename history names the IRI; a re-upload keeps it here as an inert reference target. */
+    @Test
+    void anOwnInertConceptDescribedInThisGraph_isNotReported() {
+        String inert = SKLAD + "/pojem/program";
+        vezeRangesOver(inert);
+        label(sklad.createResource(inert), "Program");
+        conceptRename(0, inert, "https://slovník.gov.cz/jinde/pojem/program", "Program", "Program", SKLAD);
+
+        assertThat(reader.forVocabulary("sklad")).isEmpty();
+    }
+
+    @Test
+    void anOwnIriWithoutABodyHere_isStillReported() {
+        vezeRangesOver(SKLAD + "/pojem/program");
+        conceptRename(0, SKLAD + "/pojem/program", "https://slovník.gov.cz/jinde/pojem/program", "Program", "Program", SKLAD);
+
+        assertThat(reader.forVocabulary("sklad")).singleElement()
+                .satisfies(ref -> assertThat(ref.oldIri()).isEqualTo(SKLAD + "/pojem/program"));
+    }
+
+    @Test
+    void aForeignConceptDescribedInPlace_isStillReported() {
+        vezeRangesOver(PREPRAVA + "/pojem/vůz");
+        label(sklad.createResource(PREPRAVA + "/pojem/vůz"), "Vůz");
+        conceptRename(0, PREPRAVA + "/pojem/vůz", PREPRAVA + "/pojem/vagon", "Vůz", "Vagon", PREPRAVA);
+        concept(PREPRAVA + "/pojem/vagon", "Vagon", PREPRAVA);
+
+        assertThat(reader.forVocabulary("sklad")).singleElement()
+                .satisfies(ref -> assertThat(ref.oldIri()).isEqualTo(PREPRAVA + "/pojem/vůz"));
+    }
+
     @Test
     void aRenameLoop_ends() {
         vezeRangesOver(PREPRAVA + "/pojem/a");

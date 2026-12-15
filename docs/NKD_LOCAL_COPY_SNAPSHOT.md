@@ -41,10 +41,11 @@ On the ontology detail view, each linked NKD concept surfaces as a card showing 
 status. When the copy deviates from live NKD, the user can:
 
 - **Update** — re-snapshot to accept the upstream change.
-- **Remove** — drop the link (and the copy).
+- **Remove** — drop the copy and the link it tracks (only that predicate: an `exactMatch` to the same NKD
+  concept next to a `broaderClass` stays).
 
-If NKD deletes the concept upstream, the link and copy are removed **automatically** on the next
-evaluation.
+If NKD deletes the concept upstream, the card reports `CONCEPT_NOT_FOUND_IN_NKD` and offers Remove; the link
+and the copy stay until the user removes them.
 
 ### Allowed links
 
@@ -118,14 +119,13 @@ entity's `columnDefinition="text"`.
 
 | Component | Role |
 |---|---|
-| `NkdSnapshotService` (+ impl) | Core: create/refresh (PG rows), evaluate deviation, remove, cascade. The copy is PG-only; the service contributes only owner **link** removals to the caller's `OwnerChangeSet`, never copy triples. |
+| `NkdSnapshotService` (+ impl) | Core: create/refresh (PG rows), evaluate deviation, remove, cascade. The copy is PG-only; `removeSnapshotAndLink` returns the owner's tracked **link** triple for the caller to queue, `removeSnapshot` deletes the row only. |
 | `NkdSnapshotMaterializer` | **Pure function**: NKD concept → triple set for the `materialized_triples` column. No TDB2 I/O, no outbox. |
 | `NkdLinkDetector` | Shared detection: which link targets are allowed snapshot candidates vs forbidden domain/range targets; external-vs-owned check. |
 | `NkdSnapshotWarmer` | `@Async("snapshotExecutor")`, **no transaction**: one batch NKD verify, delegates per owner. |
-| `NkdSnapshotOwnerWarmer` | `@Transactional(REQUIRES_NEW)` per owner: writes the PG rows, isolated. (No TDB2 delta on the warm path — the flush is a guarded no-op.) |
-| `NkdSnapshotEndpointService` (+ impl) | Backs the UPDATE/REMOVE endpoints; owns the owner-keyed flush of the **link** removal. |
+| `NkdSnapshotOwnerWarmer` | `@Transactional(REQUIRES_NEW)` per owner: writes the PG rows, isolated. Writes no RDF. |
+| `NkdSnapshotEndpointService` (+ impl) | Backs the UPDATE/REMOVE endpoints; REMOVE queues the owner-keyed **link** removal. UPDATE writes PG only. |
 | `LinkSnapshotAssembler` | Builds `LinkSnapshotDto` from a cached row or a fresh deviation. |
-| `OwnerChangeSet` | The `toRemove`/`toAdd` statement accumulator; carries the owner's link triples only. |
 
 ---
 
@@ -133,12 +133,13 @@ entity's `columnDefinition="text"`.
 
 The copy is written to Postgres (`materialized_triples`) and **never** to TDB2. What reaches the
 graph is only the owner's **link** triple (e.g. `rdfs:subClassOf` → the NKD IRI), produced by the
-concept editor exactly like any other owner edge — plus its removal when a link is dropped.
+concept editor exactly like any other owner edge — plus its removal by the REMOVE endpoint.
 
-The snapshot service is outbox-agnostic: it takes a pre-computed `OwnerChangeSet` and contributes
-**only link removals** (when unlinking a target) into it. The owner's own edit/endpoint flow flushes
-that change set as one owner-keyed `UPSERT_CONCEPT` aggregate. No separate NKD-keyed aggregate exists, so there is
-no cross-aggregate ordering hazard — the link triple is just part of the owner's normal change set.
+The snapshot service is outbox-agnostic. Only REMOVE changes the graph: the service returns the owner's link
+triple with the snapshot's own predicate (`SnapshotLinkType.predicate()`), and the endpoint queues its removal as
+one owner-keyed `UPSERT_CONCEPT`, so there is no cross-aggregate ordering hazard. An edit never removes a triple
+for a snapshot: when the edit no longer links to the target (or the target became a working copy in the
+vocabulary), the row goes and the triples stay as the user saved them.
 
 ### Reconciler safety: nothing to guard
 
@@ -199,8 +200,8 @@ concurrent GETs can't race the unique constraint or the no-transaction assertion
 | **Ontology detail (read)** | `OntologyServiceImpl` (`@Transactional(readOnly=true)`) | Read cached rows → DTOs; cold/stale/zero-row → `PENDING` + fire async `warmGraph`. No write in the GET. |
 | **Async warm** | `NkdSnapshotWarmer` → `NkdSnapshotOwnerWarmer` | Write PG snapshot rows per owner. No TDB2 delta (copy is PG-only). |
 | **Upload** | `OntologyController.uploadFromFile` | Fire `warmGraph` **after** the upload commits (NKD-independent; try/catch-guarded). Upload never calls NKD itself. |
-| **Edit** | `NkdLinkReconciler.reconcileNkdLinks` (in-tx, synchronous) | Detect allowed published targets → snapshot (PG row); reject domain/range→published (400); remove snapshots whose link the edit dropped (the link-edge removal folds into the edit change set). |
-| **Upstream NKD deletion** | `NkdSnapshotEndpointServiceImpl` (UPDATE re-snapshot returns null) | Cascade: remove the owner→nkdIri link triple + the PG snapshot row; return a `CONCEPT_NOT_FOUND_IN_NKD` marker DTO. |
+| **Edit** | `NkdLinkReconciler.reconcileNkdLinks` (in-tx, synchronous) | Detect allowed published targets → snapshot (PG row); reject domain/range→published (400); delete the rows of snapshots whose target the edit no longer links to (row only, no triple). |
+| **Upstream NKD deletion** | `NkdSnapshotServiceImpl.createOrRefreshSnapshot` (UPDATE, edit) | Report only: the row is kept and marked `CONCEPT_NOT_FOUND_IN_NKD`; the link stays until the user removes it. |
 | **Concept delete** | `ConceptServiceImpl.deleteConcept` | `cascadeConceptDeletion` drops the PG rows. No copy triples in the graph to sweep. |
 | **Ontology delete** | `OntologyServiceImpl.deleteOntology` | `cascadeGraphDeletion` drops all PG rows; `DELETE_GRAPH` removes the owner graph (no copies live there). |
 
@@ -300,9 +301,9 @@ published side. Both fields are present on error envelopes too.
 |---|---|
 | `HAS_DEVIATIONS` | `[UPDATE, REMOVE]` |
 | `NO_DEVIATION` | `[REMOVE]` |
+| `CONCEPT_NOT_FOUND_IN_NKD` | `[REMOVE]` (reported only; removing is the user's call) |
 | `ENDPOINT_UNAVAILABLE` / `QUERY_ERROR` | `[]` (can't trust the comparison) |
 | `PENDING` | `[]` (warming in flight) |
-| `CONCEPT_NOT_FOUND_IN_NKD` | never surfaced — triggers server-side removal |
 
 > **Deviation-block label trap.** `deviation` is the same `PublishedConceptDeviationModel` the
 > comparator produces, but for `LINK_TARGET` the field pair means something different:

@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
@@ -29,7 +29,7 @@ class ConceptCodeListDatasetTest {
     }
 
     /** Writes the code-list structure the class write paths produce: a named číselník subject. */
-    private Resource addCodeListDataset(Resource concept, OntModel model, String datasetUrl) {
+    private Resource addCodeListDataset(Resource concept, Model model, String datasetUrl) {
         Property instanceDefinedByCodeList = model.createProperty(
                 OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
         Resource codeListType = model.createResource(
@@ -48,7 +48,7 @@ class ConceptCodeListDatasetTest {
     @Test
     @DisplayName("Exports code list dataset for class concept")
     void exportsCodeListDataset_forClassConcept() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "test-class", "Test třída");
         addCodeListDataset(concept, model, NKOD_DATASET_URL);
         ModelStructure structure = createModelStructure(model);
@@ -66,7 +66,7 @@ class ConceptCodeListDatasetTest {
     @Test
     @DisplayName("No code list dataset when property is absent")
     void noCodeListDataset_whenAbsent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "plain-class", "Plain třída");
         ModelStructure structure = createModelStructure(model);
 
@@ -78,7 +78,7 @@ class ConceptCodeListDatasetTest {
     @Test
     @DisplayName("Ignores code list node without correct type")
     void ignoresCodeListNode_withoutCorrectType() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "typed-class", "Typed třída");
 
         Property instanceDefinedByCodeList = model.createProperty(

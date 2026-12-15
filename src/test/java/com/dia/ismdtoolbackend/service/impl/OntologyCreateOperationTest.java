@@ -9,6 +9,9 @@ import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import java.util.List;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import org.mockito.MockedStatic;
+import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckRequestDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckResponseDto;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
@@ -215,6 +218,47 @@ class OntologyCreateOperationTest {
             verifyNoInteractions(outboxWriter);
         }
 
+        /** The IRI is checked right after the validator: a taken one builds no RDF. */
+        @Test
+        void aTakenIri_isRefusedBeforeTheGraphIsBuilt() {
+            when(ontologyMetadataRepository.findByGraphName(anyString())).thenReturn(Optional.of(ontologyEntity()));
+
+            try (MockedStatic<OntologyModelFactory> factory = mockStatic(OntologyModelFactory.class)) {
+                assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                        .isInstanceOf(OntologyAlreadyExistsException.class);
+                assertThatThrownBy(() -> operation.createWithConcepts(
+                        com.dia.ismdtoolbackend.support.VocabularyCreationRequests.sample(), USER_ID))
+                        .isInstanceOf(OntologyAlreadyExistsException.class);
+                factory.verifyNoInteractions();
+            }
+            verify(conceptMetadataRepository, never()).findByConceptIri(anyString());
+        }
+
+        /**
+         * The request's own concepts are named by {@code ref}; an IRI in the new vocabulary's namespace names nothing
+         * the request creates, so it is refused rather than stored as a dangling reference.
+         */
+        @Test
+        void anIriIntoTheNewVocabulary_isRefusedBeforeTheGraphIsBuilt() {
+            var sample = com.dia.ismdtoolbackend.support.VocabularyCreationRequests.sample();
+            String ghost = com.dia.ismdtoolbackend.support.VocabularyCreationRequests.GRAPH + "/pojem/duch";
+            var r = sample.relationships().get(0);
+            var request = new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto(
+                    sample.ontology(), sample.classes(), sample.attributes(),
+                    List.of(new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto.RelationshipDto(
+                            r.ref(), r.sourceClass(),
+                            new com.dia.ismdtoolbackend.controller.dto.ai.AiConceptReferenceDto(null, ghost),
+                            r.name(), r.definition(), r.explanation(), r.legalAct())));
+
+            try (MockedStatic<OntologyModelFactory> factory = mockStatic(OntologyModelFactory.class)) {
+                assertThatThrownBy(() -> operation.createWithConcepts(request, USER_ID))
+                        .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                        .hasMessageContaining("pomocí ref: " + ghost);
+                factory.verifyNoInteractions();
+            }
+            verifyNoInteractions(outboxWriter);
+        }
+
         /** A concurrent create took the slug between the check and the insert. */
         @Test
         void anIriTakenMeanwhile_isReportedAsTaken() {
@@ -238,8 +282,9 @@ class OntologyCreateOperationTest {
             model.setNamespace("invalid iri with spaces");
 
             assertThatThrownBy(() -> operation.createOntology(model, USER_ID))
-                    .isInstanceOf(OntologyInputException.class);
-            verifyNoInteractions(outboxWriter);
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessageContaining("Neplatné IRI slovníku");
+            verifyNoInteractions(ontologyMetadataRepository, outboxWriter);
         }
 
         @Test

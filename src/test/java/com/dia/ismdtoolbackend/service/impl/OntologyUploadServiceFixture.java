@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.ofn.OfnConfiguration;
 import com.dia.ismdtoolbackend.ofn.OfnSpecification;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.client.ValidationClient;
+import com.dia.ismdtoolbackend.client.validation.ValidationConversionClient;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
@@ -42,6 +43,7 @@ public final class OntologyUploadServiceFixture {
     private OntologyMetadataRepository ontologyMetadataRepository = mock(OntologyMetadataRepository.class);
     private ConceptMetadataRepository conceptMetadataRepository = mock(ConceptMetadataRepository.class);
     private ValidationClient validationClient = mock(ValidationClient.class);
+    private ValidationConversionClient conversionClient = mock(ValidationConversionClient.class);
     private ValidationReportRepository validationReportRepository = mock(ValidationReportRepository.class);
     private JenaTDB2Repository jenaTDB2Repository = mock(JenaTDB2Repository.class);
     private PublishedResourceUtil publishedResourceUtil = mock(PublishedResourceUtil.class);
@@ -70,7 +72,7 @@ public final class OntologyUploadServiceFixture {
         OntologyUploadTransactions transactions = new OntologyUploadTransactions(
                 ontologyMetadataRepository, validationReportRepository, metadataWriter);
         return new OntologyUploadServiceImpl(
-                new UploadFileReader(MAX_FILE_SIZE, PARSE_TIMEOUT_SECONDS),
+                new UploadFileReader(MAX_FILE_SIZE, PARSE_TIMEOUT_SECONDS, conversionClient),
                 new VocabularyLock(),
                 roleResolver,
                 gate,

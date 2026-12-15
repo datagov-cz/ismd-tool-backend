@@ -4,7 +4,6 @@ import com.dia.ismdtoolbackend.enums.PropertyDataType;
 import com.dia.ismdtoolbackend.models.concept.*;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDFS;
 import org.apache.jena.vocabulary.SKOS;
@@ -15,7 +14,7 @@ import java.util.List;
 @Slf4j
 final class ConceptRelationWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
 
     ConceptRelationWriter(ConceptBuildContext context) {
         this.ontModel = context.ontModel();

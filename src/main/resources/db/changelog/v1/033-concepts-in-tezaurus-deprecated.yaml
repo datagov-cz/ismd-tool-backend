@@ -1,0 +1,20 @@
+databaseChangeLog:
+  # in_tezaurus is no longer read or written: Tezaurus is the vocabulary's OFN type in RDF, never a concept flag.
+  # The column stays so the previous app version still runs; a later changelog drops it.
+  - changeSet:
+      id: 033-concepts-in-tezaurus-deprecated
+      author: richard.koubek
+      changes:
+        - setColumnRemarks:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: in_tezaurus
+            columnDataType: BOOLEAN
+            remarks: "DEPRECATED: not read or written by the application; to be dropped. Tezaurus is the vocabulary's OFN type in RDF."
+      rollback:
+        - setColumnRemarks:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: in_tezaurus
+            columnDataType: BOOLEAN
+            remarks: ""

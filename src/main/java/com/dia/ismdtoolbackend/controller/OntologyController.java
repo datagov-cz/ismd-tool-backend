@@ -81,7 +81,7 @@ public class OntologyController {
 
     @Operation(
             summary = "Nahrání slovníku ze souboru",
-            description = "Umožňuje nahrát a importovat slovník z RDF souboru (Turtle, JSON-LD). Soubor je validován a uložen do RDF úložiště. Vyžaduje autentizaci."
+            description = "Umožňuje nahrát a importovat slovník ze souboru Turtle, JSON-LD, Excel (.xlsx), Archi (.xml) nebo Enterprise Architect (.xml, .xmi). Excel, Archi a EA soubor nejprve převede validační služba na slovník dle OFN Slovníky. Slovník je uložen do RDF úložiště a poté validován. Vyžaduje autentizaci."
     )
     @PostMapping(path="/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponseDto<OntologyUploadResultDto>> uploadFromFile(
@@ -123,6 +123,10 @@ public class OntologyController {
         int rejected = uploaded.rejectedConcepts().size();
         if (rejected > 0) {
             message.append(". Neimportované pojmy: ").append(rejected);
+            long kept = uploaded.rejectedConcepts().stream().filter(r -> !r.referencedBy().isEmpty()).count();
+            if (kept > 0) {
+                message.append(" (z toho ponechány jako odkaz z jiných pojmů: ").append(kept).append(")");
+            }
         }
         int corrected = uploaded.correctedIris().size();
         if (corrected > 0) {
@@ -228,7 +232,7 @@ public class OntologyController {
                     + "slovníky s validačními chybami nelze stáhnout a endpoint vrací 400 s kódem ONTOLOGY_DOWNLOAD_BLOCKED_BY_VALIDATION "
                     + "a seznamem blokujících chyb. Slovník, který nesplňuje standard OFN Slovníky (včetně neúplných pojmů), "
                     + "nelze stáhnout: endpoint vrací 400 s kódem ONTOLOGY_DOWNLOAD_BLOCKED_BY_OFN a seznamem všech problémů. "
-                    + "JSON-LD i TTL popisují tentýž graf. Veřejný endpoint."
+                    + "JSON-LD i TTL popisují tentýž graf. Vyžaduje přihlášení."
     )
     @GetMapping("/{ontologyId}/download")
     public ResponseEntity<Resource> downloadFile(
@@ -274,7 +278,7 @@ public class OntologyController {
 
     @Operation(
             summary = "Detail slovníku",
-            description = "Vrací kompletní detail slovníku včetně všech pojmů, jejich vztahů a metadat. Obsahuje také informace o odchylkách od publikované verze, pokud existuje. Veřejný endpoint."
+            description = "Vrací kompletní detail slovníku včetně všech pojmů, jejich vztahů a metadat. Obsahuje také informace o odchylkách od publikované verze, pokud existuje. Vyžaduje přihlášení."
     )
     @GetMapping("/{slug}/detail")
     public ResponseEntity<ApiResponseDto<GetOntologyDto>> getOntologyDetail(@PathVariable String slug) {
@@ -288,7 +292,7 @@ public class OntologyController {
     @Operation(
             summary = "Zpráva z poslední kontroly slovníku",
             description = "Vrací výsledky poslední uložené kontroly slovníku. Zpráva se ukládá při nahrání slovníku a při ručním spuštění kontroly; nevzniká automaticky při úpravě pojmů. "
-                    + "Slovník, který dosud nebyl zkontrolován, vrací prázdný seznam výsledků. Veřejný endpoint."
+                    + "Slovník, který dosud nebyl zkontrolován, vrací prázdný seznam výsledků. Vyžaduje přihlášení."
     )
     @GetMapping("/{slug}/validation-report")
     public ResponseEntity<ApiResponseDto<ValidationReportDto>> getValidationReport(@PathVariable String slug) {
@@ -304,16 +308,21 @@ public class OntologyController {
             summary = "Minimalistický seznam pojmů slovníku podle IRI",
             description = "Vrací minimalistický seznam pojmů slovníku (iri, slug, název) podle IRI slovníku. " +
                     "Parametr source určuje zdroj: ISMD (lokální úložiště – položky obsahují slug pro navigaci) " +
-                    "nebo NKD (Národní katalog dat – položky obsahují pouze IRI). Veřejný endpoint."
+                    "nebo NKD (Národní katalog dat – položky obsahují pouze IRI). Zdroj NKD je veřejný, " +
+                    "zdroj ISMD vyžaduje přihlášení (jinak 401)."
     )
     @GetMapping("/concepts")
     public ResponseEntity<ApiResponseDto<List<MinimalConceptDto>>> getConceptsByIri(
             @Parameter(description = "IRI slovníku", required = true)
             @RequestParam String iri,
             @Parameter(description = "Zdroj: ISMD nebo NKD", required = true)
-            @RequestParam SearchSource source
+            @RequestParam SearchSource source,
+            @AuthenticationPrincipal SecurityUser securityUser
     ) {
         log.info("Ontology concepts requested, iri: {}, source: {}", iri, source);
+        if (securityUser == null && source != SearchSource.NKD) {
+            throw new SecurityException("Pojmy slovníku ISMD jsou dostupné jen přihlášeným uživatelům.");
+        }
 
         List<MinimalConceptDto> concepts = ontologyService.getConceptsByIri(iri, source);
 
@@ -325,7 +334,7 @@ public class OntologyController {
             description = "Pro zadaná IRI vrací název pojmu, slug, IRI a název mateřského slovníku a zdroj "
                     + "(ISMD/NKD). Slouží plátnu diagramu k vykreslení pojmů z jiných slovníků, které detail "
                     + "slovníku vrací jen jako holá IRI. IRI datových typů (xsd:*, rdfs:Literal) se přeskakují "
-                    + "— nejde o pojmy. Nerozpoznaná IRI v odpovědi chybí, nejde o chybu. Veřejný endpoint."
+                    + "— nejde o pojmy. Nerozpoznaná IRI v odpovědi chybí, nejde o chybu. Vyžaduje přihlášení."
     )
     @PostMapping("/concepts/resolve")
     public ResponseEntity<ApiResponseDto<ResolveConceptsResponse>> resolveConceptReferences(
@@ -364,7 +373,7 @@ public class OntologyController {
             description = "Vrací stránku slovníků. Filtry jsou volitelné a kombinují se: uživatel, stav publikace, "
                     + "konkrétní slugy (nejvýše 6), IRI grafu a text `q`, který se hledá v názvu, popisu a slugu "
                     + "bez ohledu na velikost písmen a diakritiku. `totalCount` počítá všechny vyhovující slovníky. "
-                    + "Veřejný endpoint."
+                    + "Vyžaduje přihlášení."
     )
     @GetMapping("/list")
     public ResponseEntity<ApiResponseDto<PageDto<OntologySummaryDto>>> getOntologyList(

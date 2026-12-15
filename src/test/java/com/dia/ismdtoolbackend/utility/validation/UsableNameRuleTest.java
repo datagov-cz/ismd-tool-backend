@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.validation;
 
-import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel;
@@ -14,8 +13,6 @@ import java.util.Map;
 
 import static com.dia.ismdtoolbackend.testsupport.fixtures.Texts.name;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class UsableNameRuleTest {
 
@@ -43,13 +40,10 @@ class UsableNameRuleTest {
     }
 
     @Test
-    void anUnusableNameInAnyLanguage_isRefused() {
-        assertThatThrownBy(() -> UsableNameRule.requireVocabularyName(name(Map.of("cs", "Silnice", "en", "???"))))
-                .isInstanceOf(OntologyValidationException.class)
-                .hasMessageContaining("???");
-        assertThatThrownBy(() -> UsableNameRule.requireVocabularyName(java.util.List.of("Road", "___")))
-                .isInstanceOf(OntologyValidationException.class);
-        assertThatCode(() -> UsableNameRule.requireVocabularyName(name("cs", "Silnice"))).doesNotThrowAnyException();
+    void anUnusableNameInAnyLanguage_isReported() {
+        assertThat(UsableNameRule.unusable(name(Map.of("cs", "Silnice", "en", "???")))).containsExactly("???");
+        assertThat(UsableNameRule.unusable(java.util.List.of("Road", "___"))).containsExactly("___");
+        assertThat(UsableNameRule.unusable(name("cs", "Silnice"))).isEmpty();
     }
 
     @Test
@@ -72,7 +66,7 @@ class UsableNameRuleTest {
 
         assertThat(ConceptInputValidator.validate(create)).extracting(ConceptInputValidator.InvalidInput::field)
                 .containsExactly("nameModel");
-        assertThat(ConceptInputValidator.validate(edit)).extracting(ConceptInputValidator.InvalidInput::value)
+        assertThat(ConceptInputValidator.validate(ConceptInputView.of(edit))).extracting(ConceptInputValidator.InvalidInput::value)
                 .containsExactly("!!!");
     }
 }

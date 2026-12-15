@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.validation;
 
-import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.NameModel;
 
 import java.util.Collection;
@@ -39,19 +38,5 @@ public final class UsableNameRule {
         return names.stream()
                 .filter(value -> value != null && !value.isBlank() && !isUsable(value))
                 .toList();
-    }
-
-    /** @throws OntologyValidationException when a sent vocabulary name has no letter or digit */
-    public static void requireVocabularyName(NameModel nameModel) {
-        Map<String, String> names = nameModel == null ? null : nameModel.getName();
-        requireVocabularyName(names == null ? List.<String>of() : names.values());
-    }
-
-    /** As above, for name values (an uploaded vocabulary's labels). */
-    public static void requireVocabularyName(Collection<String> names) {
-        List<String> unusable = unusable(names);
-        if (!unusable.isEmpty()) {
-            throw new OntologyValidationException("Neplatný název slovníku " + unusable + ": " + REASON + ".");
-        }
     }
 }

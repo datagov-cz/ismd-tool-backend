@@ -17,12 +17,11 @@ import com.dia.ismdtoolbackend.utility.validation.ConceptRoleConflict;
 import com.dia.ismdtoolbackend.utility.upload.ExcludedConceptPruning;
 import com.dia.ismdtoolbackend.utility.upload.InSchemeStamping;
 import com.dia.ismdtoolbackend.utility.upload.UploadGraphNameResolver;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import com.dia.ismdtoolbackend.utility.upload.UploadIriNormalizer;
-import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
-import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.riot.Lang;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
@@ -31,8 +30,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.jena.rdf.model.Model;
-import org.apache.jena.vocabulary.SKOS;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -71,7 +68,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
     public OntologyUploadResultDto uploadFromFile(MultipartFile file, String userId,
                                                   NormalizeMode normalizeMode,
                                                   List<String> conceptsToNormalize) throws IOException, OntologyUploadException {
-        OntModel finalModel = fileReader.read(file);
+        Model finalModel = fileReader.read(file);
         VocabularyLock.Claim claim = null;
         try {
             // The upload is stored as uploaded. Each step below is one class; nothing else repairs data.
@@ -85,8 +82,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             String graphName = UploadGraphNameResolver.resolve(finalModel);
             log.info("Uploading final model with {} statements to graph: {}", finalModel.size(), graphName);
 
-            StoredLengthRule.requireVocabularyFits(graphName);
-            UsableNameRule.requireVocabularyName(vocabularyNames(finalModel, graphName));
+            OntologyInputValidator.validateUploaded(finalModel, graphName);
 
             // One upload per vocabulary at a time, so the existence check below is reliable.
             claim = vocabularyLock.claim(graphName);
@@ -125,10 +121,14 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             roleResolver.excludeRejectedConcepts(finalModel, graphName, rejectedConcepts);
 
             // 5. Excluded concepts nothing references are removed, so "no PG row ⇒ no owned RDF" holds.
-            ExcludedConceptPruning.apply(finalModel, graphName);
+            //    A rejected concept kept as a reference names the concepts that keep it.
+            Map<String, List<String>> referencers = ExcludedConceptPruning.apply(finalModel, graphName).referencers();
+            rejectedConcepts = rejectedConcepts.stream()
+                    .map(rejected -> rejected.withReferencedBy(referencers.getOrDefault(rejected.iri(), List.of())))
+                    .toList();
 
             // Serialized before anything is stored, so a failure here leaves no data behind.
-            String ontologyContent = fileReader.convertOntModelToTtl(finalModel);
+            String ontologyContent = fileReader.convertModelToTtl(finalModel);
 
             // 6. Save RDF data to TDB2 first — if this fails, no metadata exists, clean exit
             try {
@@ -171,13 +171,5 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             }
             finalModel.close();
         }
-    }
-
-    /** The uploaded vocabulary's names, every language. */
-    static List<String> vocabularyNames(Model model, String graphName) {
-        return model.getResource(graphName).listProperties(SKOS.prefLabel).toList().stream()
-                .filter(label -> label.getObject().isLiteral())
-                .map(label -> label.getString())
-                .toList();
     }
 }

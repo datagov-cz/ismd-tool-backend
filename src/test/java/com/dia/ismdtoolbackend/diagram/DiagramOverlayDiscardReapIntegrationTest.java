@@ -8,7 +8,6 @@ import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.mapper.DiagramMapper;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel.ConceptDetailModel;
-import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
@@ -58,7 +57,6 @@ class DiagramOverlayDiscardReapIntegrationTest extends PostgresIntegrationTestBa
     /** A VLASTNOST whose live domain is A — renders as a row inside A, never as a node. */
     private static final String PROP = GRAPH + "/pojem/vlastnost-a";
 
-    @Autowired private ConceptMetadataRepository conceptRepo;
     @Autowired private DiagramRepository diagramRepo;
     @Autowired private DiagramPendingEditRepository pendingEditRepo;
     @Autowired private TransactionTemplate txTemplate;
@@ -161,23 +159,19 @@ class DiagramOverlayDiscardReapIntegrationTest extends PostgresIntegrationTestBa
                 .doesNotContain(DiagramMapper.NODE_ID_PREFIX + CLASS_B);
     }
 
-    // ---- curated property rows -------------------------------------------------------------------
+    // ---- live property rows ----------------------------------------------------------------------
 
-    /**
-     * The core of the curation model: the canvas is a SUBSET of the ontology. A class placed for the first
-     * time renders no property rows even though its VLASTNOST is live and domiciled on it — the user has
-     * not placed it yet.
-     */
+    /** Membership is live: a class placed for the first time renders the VLASTNOSTi domiciled on it. */
     @Test
-    void aClassPlacedForTheFirstTime_rendersNoPropertyRows() {
+    void aClassPlacedForTheFirstTime_rendersItsLiveProperties() {
         DiagramDto after = save(List.of(CLASS_A, CLASS_B));
 
         assertThat(propertyIris(after, CLASS_A))
-                .as("strict curation — a live property is not auto-populated onto a newly placed class")
-                .isEmpty();
+                .as("a live property renders in its domain class without being listed")
+                .containsExactly(PROP);
     }
 
-    /** Placing the property is a deliberate act; it round-trips through the write response and a GET. */
+    /** A listed property round-trips through the write response and a GET. */
     @Test
     void placingAPropertyOnItsClass_rendersItAndRoundTrips() {
         DiagramDto after = saveWithProperties(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
@@ -190,12 +184,9 @@ class DiagramOverlayDiscardReapIntegrationTest extends PostgresIntegrationTestBa
                 .containsExactly(PROP);
     }
 
-    /**
-     * The scenario that decided visible-set over hidden-complement: a property created in the form page
-     * after the diagram was curated must NOT appear on the canvas on its own.
-     */
+    /** A property created in the form page after the diagram was saved appears on its class. */
     @Test
-    void aPropertyCreatedAfterCuration_staysOffTheCanvas() {
+    void aPropertyCreatedInTheForm_appearsOnItsClass() {
         saveWithProperties(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
 
         // A second VLASTNOST appears in the ontology, domiciled on A — created in the form page, never placed.
@@ -206,50 +197,96 @@ class DiagramOverlayDiscardReapIntegrationTest extends PostgresIntegrationTestBa
                         .domain(CLASS_A).build());
 
         assertThat(propertyIris(diagramService.getDiagram(SLUG, diagramId, true), CLASS_A))
-                .as("a property created elsewhere stays off the canvas until placed")
-                .containsExactly(PROP);
+                .as("a property created elsewhere renders on its domain class")
+                .containsExactlyInAnyOrder(PROP, created);
     }
 
-    /** Removing a property from the array is a layout act — the concept itself is untouched. */
+    /** The saved list does not decide membership: omitting a live property from it does not hide the row. */
     @Test
-    void removingAPlacedProperty_isLayoutOnlyAndLeavesTheConcept() {
+    void omittingALiveProperty_fromTheList_keepsItsRow() {
         saveWithProperties(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
 
         DiagramDto after = saveWithProperties(Map.of(), CLASS_A, CLASS_B);
 
         assertThat(propertyIris(after, CLASS_A))
-                .as("full replace — an omitted property stops rendering")
-                .isEmpty();
-        assertThat(conceptRepo.findByConceptIri(PROP))
-                .as("the concept still exists; only the canvas changed")
-                .isPresent();
+                .as("the row follows the property's domain, not the list")
+                .containsExactly(PROP);
         assertThat(after.pendingEdits().size())
-                .as("visibility is layout-only and never counts as staged work")
+                .as("the list is layout-only and never counts as staged work")
                 .isZero();
     }
 
-    /**
-     * Option (b): hiding a property that carries a staged overlay removes the ROW but must not hide the
-     * staged work — it moves to {@code pendingEdits[]}, so nothing goes invisible.
-     */
+    /** A property carrying a staged overlay keeps both its row and its staged edit, listed or not. */
     @Test
-    void hidingAPropertyThatCarriesAnOverlay_keepsTheOverlayReachable() {
+    void aPropertyWithAnOverlay_omittedFromTheList_keepsItsRowAndStagedEdit() {
         saveWithProperties(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
         save(List.of(CLASS_A, CLASS_B), overlayWithDomain(PROP, CLASS_A));
 
         DiagramDto after = saveWithProperties(Map.of(), CLASS_A, CLASS_B);
 
-        assertThat(propertyIris(after, CLASS_A)).as("the row is gone from the class cell").isEmpty();
+        assertThat(propertyIris(after, CLASS_A)).as("the row stays in the class cell").containsExactly(PROP);
         assertThat(nodeIds(after))
                 .as("a VLASTNOST is never a canvas node")
                 .doesNotContain(DiagramMapper.NODE_ID_PREFIX + PROP);
         assertThat(after.pendingEdits())
-                .as("the staged edit stays reachable through pendingEdits[]")
+                .as("the staged edit is untouched")
                 .extracting(DiagramDto.PendingEditEntry::iri)
-                .contains(PROP);
-        assertThat(after.pendingEdits().size())
-                .as("hiding does not discard the staged edit")
-                .isEqualTo(1);
+                .containsExactly(PROP);
+    }
+
+    // ---- hidden property rows ----------------------------------------------------------------------
+
+    /** Removing a row hides it on that class across reads; RDF and staged work are untouched. */
+    @Test
+    void hidingAProperty_removesItsRow_andRoundTrips() {
+        DiagramDto after = saveHiding(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
+
+        assertThat(propertyIris(after, CLASS_A)).as("the hidden row is gone").isEmpty();
+        assertThat(propertyIris(diagramService.getDiagram(SLUG, diagramId, true), CLASS_A))
+                .as("and stays gone on a fresh GET").isEmpty();
+        assertThat(after.pendingEdits()).as("hiding is layout, never staged work").isEmpty();
+        assertThat(diagramService.getDiagram(SLUG, diagramId, true).nodes())
+                .filteredOn(n -> (DiagramMapper.NODE_ID_PREFIX + CLASS_A).equals(n.id()))
+                .singleElement()
+                .satisfies(n -> assertThat(n.hiddenProperties()).as("read back for the next save")
+                        .containsExactly(PROP));
+    }
+
+    /** Hiding one property does not stop a property created later from appearing. */
+    @Test
+    void aHiddenProperty_doesNotHideOnesCreatedLater() {
+        saveHiding(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
+
+        String created = GRAPH + "/pojem/vlastnost-nova";
+        data.createConcept(ontology, created, "nová vlastnost", ConceptType.VLASTNOST);
+        stubLiveContent(concept(CLASS_A, "Třída A"), concept(CLASS_B, "Třída B"), liveProp(),
+                ConceptDetailModel.builder().iri(created).name(Map.of("cs", "nová vlastnost"))
+                        .domain(CLASS_A).build());
+
+        assertThat(propertyIris(diagramService.getDiagram(SLUG, diagramId, true), CLASS_A))
+                .containsExactly(created);
+    }
+
+    /** A save without the key keeps what is hidden; an explicit [] shows the row again. */
+    @Test
+    void hiddenProperties_omittedKeeps_emptyClears() {
+        saveHiding(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
+
+        assertThat(propertyIris(save(List.of(CLASS_A, CLASS_B)), CLASS_A))
+                .as("omitted key — still hidden").isEmpty();
+        assertThat(propertyIris(saveHiding(Map.of(CLASS_A, List.of()), CLASS_A, CLASS_B), CLASS_A))
+                .as("[] — shown again").containsExactly(PROP);
+    }
+
+    /** Dropping a hidden property onto another class stages the domain and renders it there. */
+    @Test
+    void aHiddenProperty_stagedOntoAnotherClass_rendersThere() {
+        saveHiding(Map.of(CLASS_A, List.of(PROP)), CLASS_A, CLASS_B);
+
+        DiagramDto after = save(List.of(CLASS_A, CLASS_B), overlayWithDomain(PROP, CLASS_B));
+
+        assertThat(propertyIris(after, CLASS_A)).isEmpty();
+        assertThat(propertyIris(after, CLASS_B)).containsExactly(PROP);
     }
 
     // ---- the invariant the split protects --------------------------------------------------------
@@ -332,6 +369,19 @@ class DiagramOverlayDiscardReapIntegrationTest extends PostgresIntegrationTestBa
             nodes.add(new DiagramLayoutDto.Node(DiagramMapper.NODE_ID_PREFIX + iri,
                     new PositionDto(x, 0.0), null, false,
                     propertiesByClass.getOrDefault(iri, List.of())));
+            x += 100;
+        }
+        return diagramService.saveLayout(SLUG, diagramId, new DiagramLayoutDto(
+                data.diagramVersion(diagramId), null, nodes, List.of(), null));
+    }
+
+    /** Save the given classes, each hiding exactly the property IRIs listed for it. */
+    private DiagramDto saveHiding(Map<String, List<String>> hiddenByClass, String... classes) {
+        List<DiagramLayoutDto.Node> nodes = new ArrayList<>();
+        double x = 0;
+        for (String iri : classes) {
+            nodes.add(new DiagramLayoutDto.Node(DiagramMapper.NODE_ID_PREFIX + iri,
+                    new PositionDto(x, 0.0), null, false, null, hiddenByClass.getOrDefault(iri, List.of())));
             x += 100;
         }
         return diagramService.saveLayout(SLUG, diagramId, new DiagramLayoutDto(

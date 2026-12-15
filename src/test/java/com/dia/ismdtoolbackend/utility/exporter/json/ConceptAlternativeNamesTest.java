@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.SKOS;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +27,7 @@ class ConceptAlternativeNamesTest {
     @Test
     @DisplayName("Single skos:altLabel produces alternativní-název array")
     void singleAltLabel() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         concept.addProperty(SKOS.altLabel, model.createLiteral("Fyzická osoba", "cs"));
         ModelStructure structure = createModelStructure(model);
@@ -47,7 +47,7 @@ class ConceptAlternativeNamesTest {
     @Test
     @DisplayName("Multiple skos:altLabels accumulate in array")
     void multipleAltLabels() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         concept.addProperty(SKOS.altLabel, model.createLiteral("Fyzická osoba", "cs"));
         concept.addProperty(SKOS.altLabel, model.createLiteral("Člověk", "cs"));
@@ -65,7 +65,7 @@ class ConceptAlternativeNamesTest {
     @Test
     @DisplayName("Non-SKOS altLabel property is ignored (only skos:altLabel supported)")
     void nonSkosAltLabel_ignored() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         // Add alternativní-název using DEFAULT_NS — should NOT be picked up
         concept.addProperty(model.createProperty(DEFAULT_NS + ALTERNATIVNI_NAZEV),
@@ -80,7 +80,7 @@ class ConceptAlternativeNamesTest {
     @Test
     @DisplayName("No altLabel → field absent from result")
     void noAltLabel_fieldAbsent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         ModelStructure structure = createModelStructure(model);
 
@@ -92,7 +92,7 @@ class ConceptAlternativeNamesTest {
     @Test
     @DisplayName("altLabel with multiple languages groups by language")
     void multiLanguageAltLabels() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         concept.addProperty(SKOS.altLabel, model.createLiteral("Fyzická osoba", "cs"));
         concept.addProperty(SKOS.altLabel, model.createLiteral("Natural person", "en"));

@@ -115,16 +115,6 @@ class OntologyEditOperationTest {
         TransactionSynchronizationManager.clearSynchronization();
     }
 
-    @Test
-    void aNameWithoutLetterOrDigit_isRefused_beforeTheGraphIsRead() {
-        OntologyEditModel unusable = new OntologyEditModel();
-        unusable.setNameModel(Texts.name("cs", "???"));
-
-        assertThatThrownBy(() -> operation.editOntology(ONTOLOGY_ID, unusable))
-                .isInstanceOf(OntologyValidationException.class);
-        verify(jenaTDB2Repository, never()).fetchGraph(anyString());
-    }
-
     /** Stubs a stored vocabulary whose editor reports {@code newIri}. */
     private void givenEditResult(String newIri, boolean iriChanged) {
         when(ontologyMetadataRepository.findById(ONTOLOGY_ID)).thenReturn(Optional.of(ontologyEntity()));

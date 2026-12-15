@@ -41,9 +41,7 @@ public class ConceptServiceImpl implements ConceptService {
     @CacheEvict(cacheNames = WorkingCopyDeviationServiceImpl.LOCAL_CONCEPT_PROJECTION_CACHE, allEntries = true)
     public List<ConceptMetadataModel> createConcepts(List<? extends ConceptCreateModel> createModels, String userId) {
         NkdLookup nkd = createOperation.prefetchNkd(createModels);
-        return writeTransaction.run(() -> createModels.stream()
-                .map(createModel -> createOperation.createConcept(createModel, userId, nkd))
-                .toList());
+        return writeTransaction.run(() -> createOperation.createConcepts(createModels, userId, nkd));
     }
 
     @Override

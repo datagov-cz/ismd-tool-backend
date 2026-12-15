@@ -66,6 +66,7 @@ class ConceptEditOfnSafetyNetTest {
         conceptMetadataRepository = fixture.conceptMetadataRepository();
         jenaTDB2Repository = fixture.jenaTDB2Repository();
         outboxWriter = fixture.outboxWriter();
+        fixture.referencedConceptsExistIn(GRAPH);
         operation = fixture.buildEditOperation();
     }
 

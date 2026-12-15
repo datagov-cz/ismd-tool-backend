@@ -9,8 +9,10 @@ import org.apache.jena.vocabulary.SKOS;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -18,6 +20,9 @@ import java.util.Set;
  * rejected, including owned resources with only an OWL kind) that nothing kept references, so "no metadata row ⇒ no
  * owned RDF" holds. One referenced from a kept resource stays as inert context, so no reference is left pointing at a
  * bodiless IRI. References among removed concepts (chains, cycles) keep nothing.
+ *
+ * <p>The result names, for each concept kept this way, the resources that reference it, so the upload can tell
+ * the user why a rejected concept is still in the graph.
  */
 @Slf4j
 public final class ExcludedConceptPruning {
@@ -25,22 +30,47 @@ public final class ExcludedConceptPruning {
     private ExcludedConceptPruning() {
     }
 
-    /** Returns the number of concepts removed. */
-    public static int apply(Model model, String graphName) {
+    /**
+     * @param pruned      the number of concepts removed
+     * @param referencers excluded concept IRI kept as a reference → the IRIs of the kept resources referencing it,
+     *                    sorted; removed concepts are absent
+     */
+    public record Result(int pruned, Map<String, List<String>> referencers) {
+        public Result {
+            referencers = Map.copyOf(referencers);
+        }
+    }
+
+    public static Result apply(Model model, String graphName) {
         OwnedConcepts.requireGraphName(graphName);
         Set<Resource> candidates = new LinkedHashSet<>(OwnedConcepts.of(model, graphName));
         candidates.addAll(OwnedConcepts.withOnlyAnOwlKind(model, graphName));
-        Set<Resource> unreferenced = new LinkedHashSet<>();
-        candidates.stream().filter(concept -> !concept.hasProperty(SKOS.inScheme)).forEach(unreferenced::add);
+        Set<Resource> excluded = new LinkedHashSet<>();
+        candidates.stream().filter(concept -> !concept.hasProperty(SKOS.inScheme)).forEach(excluded::add);
+        Set<Resource> unreferenced = new LinkedHashSet<>(excluded);
         boolean changed = true;
         while (changed) {
             changed = unreferenced.removeIf(concept -> isReferencedFromKept(model, concept, unreferenced));
         }
+        Map<String, List<String>> referencers = new LinkedHashMap<>();
+        excluded.stream().filter(concept -> !unreferenced.contains(concept))
+                .forEach(concept -> referencers.put(concept.getURI(), keptReferencers(model, concept, unreferenced)));
         unreferenced.forEach(concept -> remove(model, concept));
         if (!unreferenced.isEmpty()) {
             log.info("Pruned {} unreferenced excluded concept(s) from {}", unreferenced.size(), graphName);
         }
-        return unreferenced.size();
+        return new Result(unreferenced.size(), referencers);
+    }
+
+    /** The IRIs of the kept resources referencing the concept, blank nodes resolved to the IRIs they hang from. */
+    private static List<String> keptReferencers(Model model, Resource concept, Set<Resource> removed) {
+        return model.listStatements(null, null, concept).toList().stream()
+                .flatMap(statement -> owners(model, statement.getSubject()).stream())
+                .filter(owner -> owner.isURIResource() && !owner.equals(concept) && !removed.contains(owner))
+                .map(Resource::getURI)
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     /**

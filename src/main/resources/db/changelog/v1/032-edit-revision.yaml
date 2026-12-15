@@ -1,0 +1,56 @@
+databaseChangeLog:
+  # Edit revision of a concept and of a vocabulary: an edit form sends the revision it loaded, and a save
+  # against a newer one is refused. Rollback-safe: the previous app version omits the column and gets the default.
+  - changeSet:
+      id: 032-concepts-revision
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                schemaName: ismd_schema
+                tableName: concepts
+                columnName: revision
+      changes:
+        - addColumn:
+            schemaName: ismd_schema
+            tableName: concepts
+            columns:
+              - column:
+                  name: revision
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            schemaName: ismd_schema
+            tableName: concepts
+            columnName: revision
+
+  - changeSet:
+      id: 032-ontologies-revision
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                schemaName: ismd_schema
+                tableName: ontologies
+                columnName: revision
+      changes:
+        - addColumn:
+            schemaName: ismd_schema
+            tableName: ontologies
+            columns:
+              - column:
+                  name: revision
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            schemaName: ismd_schema
+            tableName: ontologies
+            columnName: revision

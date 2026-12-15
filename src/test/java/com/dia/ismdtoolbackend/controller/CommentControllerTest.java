@@ -3,6 +3,7 @@ package com.dia.ismdtoolbackend.controller;
 import com.dia.ismdtoolbackend.config.security.WithMockSecurityUser;
 import com.dia.ismdtoolbackend.exception.CommentException;
 import com.dia.ismdtoolbackend.exception.CommentNotFoundException;
+import com.dia.ismdtoolbackend.exception.ConceptNotFoundException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.CommentModel;
 import com.dia.ismdtoolbackend.service.CommentService;
@@ -144,6 +145,27 @@ class CommentControllerTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(jsonPath("$.message").value("Neplatné IRI slovníku"));
+    }
+
+    @Test
+    @WithMockSecurityUser(userId = "user123")
+    void testPostComment_UnknownConcept_IsNotFound() throws Exception {
+        String jsonRequest = """
+                {
+                    "conceptIRI": "http://example.org/concept",
+                    "comment": "This is a test comment"
+                }
+                """;
+
+        when(commentService.postComment(any(), eq("user123")))
+                .thenThrow(new ConceptNotFoundException("Pojem s IRI http://example.org/concept nebyl nalezen."));
+
+        mockMvc.perform(post("/api/comment/post")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonRequest))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("CONCEPT_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Pojem s IRI http://example.org/concept nebyl nalezen."));
     }
 
     @Test

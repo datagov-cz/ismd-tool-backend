@@ -62,24 +62,19 @@ class ConceptServiceImplTest {
     }
 
     @Test
-    void createConceptsCreatesEachInOrder() {
-        ClassConceptModel first = ConceptModels.trida("První");
-        ClassConceptModel second = ConceptModels.trida("Druhý");
-        ConceptMetadataModel firstCreated = metadata("a");
-        ConceptMetadataModel secondCreated = metadata("b");
-        List<ClassConceptModel> models = List.of(first, second);
+    void createConceptsAsksNkdOnceThenCreatesTheBatch() {
+        List<ClassConceptModel> models = List.of(ConceptModels.trida("První"), ConceptModels.trida("Druhý"));
+        List<ConceptMetadataModel> created = List.of(metadata("a"), metadata("b"));
         var nkd = org.mockito.Mockito.mock(com.dia.ismdtoolbackend.service.snapshot.NkdLookup.class);
         when(createOperation.prefetchNkd(models)).thenReturn(nkd);
-        when(createOperation.createConcept(first, USER_ID, nkd)).thenReturn(firstCreated);
-        when(createOperation.createConcept(second, USER_ID, nkd)).thenReturn(secondCreated);
+        when(createOperation.createConcepts(models, USER_ID, nkd)).thenReturn(created);
 
         List<ConceptMetadataModel> result = service.createConcepts(models, USER_ID);
 
-        assertThat(result).containsExactly(firstCreated, secondCreated);
+        assertThat(result).isSameAs(created);
         InOrder order = inOrder(createOperation);
         order.verify(createOperation).prefetchNkd(models);
-        order.verify(createOperation).createConcept(first, USER_ID, nkd);
-        order.verify(createOperation).createConcept(second, USER_ID, nkd);
+        order.verify(createOperation).createConcepts(models, USER_ID, nkd);
     }
 
     /** NKD is asked first, then the edit runs with what was fetched. */

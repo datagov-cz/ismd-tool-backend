@@ -117,11 +117,36 @@ class EsbirkaEliParserTest {
         assertThat(p.isValid()).isFalse();
     }
 
-    @Test
-    void parse_foreignHost_returnsInvalid() {
-        ParsedEli p = EsbirkaEliParser.parse("https://example.com/eli/cz/sb/2000/361");
-        assertThat(p.isValid()).isFalse();
-        assertThat(p.level()).isNull();
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "https://e-sbirka.gov.cz/eli/cz/sb/2000/361/2024-04-01/dokument/norma/cast_1/hlava_1/par_2/pism_d",
+            "https://www.e-sbirka.cz/eli/cz/sb/2000/361/2024-04-01/dokument/norma/cast_1/hlava_1/par_2/pism_d",
+            "https://example.com/x/eli/cz/sb/2000/361/2024-04-01/dokument/norma/cast_1/hlava_1/par_2/pism_d",
+            "/eli/cz/sb/2000/361/2024-04-01/dokument/norma/cast_1/hlava_1/par_2/pism_d",
+            "eli/cz/sb/2000/361/2024-04-01/dokument/norma/cast_1/hlava_1/par_2/pism_d"})
+    void parse_anyHostOrNone_takesTheEliPartOnTheCanonicalDomain(String url) {
+        ParsedEli p = EsbirkaEliParser.parse(url);
+
+        assertThat(p.isValid()).isTrue();
+        assertThat(p.fragmentIri()).isEqualTo(CANONICAL_FRAGMENT);
+        assertThat(p.originalUrl()).isEqualTo(url);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {CANONICAL_LAW,
+            "https://opendata.eselpoint.cz/esel-esb/eli/cz/sb/2000/361",
+            "https://eselpoint.cz/eli/cz/sb/2000/361",
+            "https://e-sbirka.gov.cz/eli/cz/sb/2000/361",
+            "/eli/cz/sb/2000/361",
+            "eli/cz/sb/2000/361"})
+    void canonicalizeHost_putsTheEliPartOnTheCanonicalDomain(String url) {
+        assertThat(EsbirkaEliParser.canonicalizeHost(url)).isEqualTo(CANONICAL_LAW);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.com/zakon/2000/361", "not-a-url", "/eli/eu/reg/2016/679", "Zákon 361/2000"})
+    void canonicalizeHost_leavesNonCzEliValuesAsSupplied(String url) {
+        assertThat(EsbirkaEliParser.canonicalizeHost(url)).isEqualTo(url);
     }
 
     @Test

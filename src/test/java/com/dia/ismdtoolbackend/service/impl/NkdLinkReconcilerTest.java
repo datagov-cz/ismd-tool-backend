@@ -12,7 +12,6 @@ import com.dia.ismdtoolbackend.enums.SnapshotLinkType;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
@@ -135,7 +134,7 @@ class NkdLinkReconcilerTest {
             reconciler.reconcileNkdLinks(owner, graph);
 
             verify(nkdSnapshotService).createOrRefreshSnapshot(
-                    eq(owner), eq(NKD_SUPERCLASS), eq(SnapshotLinkType.BROADER_CLASS.value()), any(), any());
+                    eq(owner), eq(NKD_SUPERCLASS), eq(SnapshotLinkType.BROADER_CLASS.value()), any());
         }
 
         @Test
@@ -144,7 +143,7 @@ class NkdLinkReconcilerTest {
 
             reconciler.reconcileNkdLinks(owner, graph);
 
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
         }
 
         @Test
@@ -154,7 +153,7 @@ class NkdLinkReconcilerTest {
 
             reconciler.reconcileNkdLinks(owner, graph);
 
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
         }
 
         @Test
@@ -165,7 +164,7 @@ class NkdLinkReconcilerTest {
             reconciler.reconcileNkdLinks(owner, graph);
 
             verify(nkdSnapshotService).createOrRefreshSnapshot(
-                    eq(owner), eq(FOREIGN), eq(SnapshotLinkType.BROADER_CLASS.value()), any(), any());
+                    eq(owner), eq(FOREIGN), eq(SnapshotLinkType.BROADER_CLASS.value()), any());
         }
 
         /** Diagram: own class → own Vztah → foreign class. The range is a link to track, never a rejection. */
@@ -181,7 +180,7 @@ class NkdLinkReconcilerTest {
 
             verify(nkdSparqlClient, never()).findPublishedAmong(anyList());
             verify(nkdSnapshotService).createOrRefreshSnapshot(
-                    eq(owner), eq(FOREIGN), eq(SnapshotLinkType.RANGE_TARGET.value()), any(), any());
+                    eq(owner), eq(FOREIGN), eq(SnapshotLinkType.RANGE_TARGET.value()), any());
         }
 
         @Test
@@ -193,8 +192,9 @@ class NkdLinkReconcilerTest {
 
             reconciler.reconcileNkdLinks(owner, graph);
 
-            verify(nkdSnapshotService).removeSnapshotAndLink(eq(stale), anySet(), any());
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
+            verify(nkdSnapshotService).removeSnapshot(stale);
+            verify(nkdSnapshotService, never()).removeSnapshotAndLink(any(), any());
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
         }
 
         @Test
@@ -204,8 +204,9 @@ class NkdLinkReconcilerTest {
 
             reconciler.reconcileNkdLinks(owner, graph);
 
-            verify(nkdSnapshotService).removeSnapshotAndLink(eq(stale), anySet(), any());
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
+            verify(nkdSnapshotService).removeSnapshot(stale);
+            verify(nkdSnapshotService, never()).removeSnapshotAndLink(any(), any());
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
         }
     }
 
@@ -221,7 +222,7 @@ class NkdLinkReconcilerTest {
             assertThatThrownBy(() -> reconciler.reconcileNkdLinks(owner, graph))
                     .isInstanceOf(OntologyValidationException.class)
                     .hasMessageContaining(NKD_SUPERCLASS);
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any(), any());
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), anyString(), anyString(), any());
         }
 
         @Test
@@ -229,10 +230,9 @@ class NkdLinkReconcilerTest {
             link(RDFS.domain, NKD_SUPERCLASS);
             when(nkdSparqlClient.findPublishedAmong(anyList())).thenThrow(new RuntimeException("NKD down"));
 
-            OwnerChangeSet delta = reconciler.reconcileNkdLinks(owner, graph);
+            reconciler.reconcileNkdLinks(owner, graph);
 
-            assertThat(delta.toAdd).isEmpty();
-            assertThat(delta.toRemove).isEmpty();
+            verify(nkdSnapshotService, never()).removeSnapshot(any());
         }
 
         /** Fail-open, but not silent: the skipped check is logged with the concept and its targets. */
@@ -242,9 +242,8 @@ class NkdLinkReconcilerTest {
             when(nkdSparqlClient.findPublishedAmong(anyList())).thenReturn(Optional.empty());
 
             List<ILoggingEvent> warnings = warningsDuring(() -> {
-                OwnerChangeSet delta = reconciler.reconcileNkdLinks(owner, graph);
-                assertThat(delta.toAdd).isEmpty();
-                assertThat(delta.toRemove).isEmpty();
+                reconciler.reconcileNkdLinks(owner, graph);
+                verify(nkdSnapshotService, never()).removeSnapshot(any());
             });
 
             assertThat(warnings).singleElement().satisfies(e -> assertThat(e.getFormattedMessage())
@@ -383,8 +382,8 @@ class NkdLinkReconcilerTest {
             reconciler.takeNkdCopies(owner, graph, nkd);
 
             verify(nkdSnapshotService).createOrRefreshSnapshot(eq(owner), eq(FOREIGN),
-                    eq(SnapshotLinkType.RANGE_TARGET.value()), any(), eq(nkd));
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), eq(unpublished), any(), any(), any());
+                    eq(SnapshotLinkType.RANGE_TARGET.value()), eq(nkd));
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), eq(unpublished), any(), any());
         }
 
         @Test
@@ -435,8 +434,8 @@ class NkdLinkReconcilerTest {
             reconciler.takeNkdCopies(owner, graph, nkd);
 
             verify(nkdSnapshotService).createOrRefreshSnapshot(eq(owner), eq(FOREIGN),
-                    eq(SnapshotLinkType.RANGE_TARGET.value()), any(), eq(nkd));
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), eq(unanswered), any(), any(), any());
+                    eq(SnapshotLinkType.RANGE_TARGET.value()), eq(nkd));
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), eq(unanswered), any(), any());
         }
 
         @Test
@@ -448,7 +447,7 @@ class NkdLinkReconcilerTest {
 
             reconciler.takeNkdCopies(owner, graph, nkd);
 
-            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), any(), any(), any(), any());
+            verify(nkdSnapshotService, never()).createOrRefreshSnapshot(any(), any(), any(), any());
         }
 
         /** A value that is not a safe IRI never reaches the query; the input validation rejects it later. */
@@ -495,9 +494,8 @@ class NkdLinkReconcilerTest {
             link(RDFS.domain, FOREIGN);
 
             List<ILoggingEvent> warnings = warningsDuring(() -> {
-                OwnerChangeSet delta = reconciler.reconcileNkdLinks(owner, graph, nkd);
-                assertThat(delta.toAdd).isEmpty();
-                assertThat(delta.toRemove).isEmpty();
+                reconciler.reconcileNkdLinks(owner, graph, nkd);
+                verify(nkdSnapshotService, never()).removeSnapshot(any());
             });
 
             assertThat(warnings).singleElement()

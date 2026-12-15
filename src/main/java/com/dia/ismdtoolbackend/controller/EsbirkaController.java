@@ -124,7 +124,7 @@ public class EsbirkaController {
             log.info("e-Sbírka resolve, iri: {}", iri);
             ResolvedLegalSourceDto dto = esbirkaService.resolveLegalSource(iri);
             return ResponseEntity.ok(ApiResponseDto.success(dto,
-                    "Resolve finished"));
+                    "Právní předpis dohledán."));
         } finally {
             MDC.remove(LOG_REQUEST_ID);
         }

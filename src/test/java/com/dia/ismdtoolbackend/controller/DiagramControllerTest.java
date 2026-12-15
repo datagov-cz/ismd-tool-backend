@@ -474,7 +474,7 @@ class DiagramControllerTest {
     @WithMockSecurityUser(userId = "user123")
     void getDetail_nodesOmitVersion_diagramCarriesIt() throws Exception {
         DiagramDto.Node node = new DiagramDto.Node("iri:https://x/pojem/a", "classNode",
-                new PositionDto(0.0, 0.0), null, true, null);     // in-diagram form: no version
+                new PositionDto(0.0, 0.0), null, true, List.of(), null);     // in-diagram form: no version
         when(diagramService.getDiagram(eq("pracovni-pomer"), eq(5L), eq(true)))
                 .thenReturn(new DiagramDto(5L, "Hlavní diagram", "pracovni-pomer", 7L, null, List.of(node), List.of(), List.of()));
 
@@ -603,7 +603,7 @@ class DiagramControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("REQUEST_VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString(
-                        "name: Název diagramu může mít nejvýše 255 znaků.")));
+                        "Název diagramu může mít nejvýše 255 znaků.")));
 
         verifyNoInteractions(diagramService);
     }

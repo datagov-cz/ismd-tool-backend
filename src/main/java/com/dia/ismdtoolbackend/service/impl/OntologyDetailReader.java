@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Reads a vocabulary's detail: structure, deviations, foreign member counts, link snapshots and concept lists. */
@@ -74,6 +76,7 @@ class OntologyDetailReader {
         List<com.dia.ismdtoolbackend.models.concept.ConceptMetadataModel> conceptModels =
                 conceptMetadataEntities.stream().map(conceptMetadataMapper::toDto).toList();
         metadataModel.setConcepts(conceptModels);
+        keepOwnedConcepts(detailModel, conceptMetadataEntities);
 
         GetOntologyDto result = new GetOntologyDto();
         // Single source of truth: conceptCount on both projections of the
@@ -159,6 +162,23 @@ class OntologyDetailReader {
         } catch (Exception e) {
             log.warn("Failed to count cross-graph members for graph {}: {}", graphName, e.getMessage());
         }
+    }
+
+    /**
+     * Lists only concepts with a metadata row. The graph also holds concept-typed subjects the vocabulary does not
+     * own: foreign concepts and excluded ones still referenced after upload, kept as context.
+     */
+    private static void keepOwnedConcepts(OntologyDetailModel detailModel, List<ConceptMetadataEntity> owned) {
+        if (detailModel.getConcepts() == null) {
+            return;
+        }
+        Set<String> ownedIris = owned.stream()
+                .map(ConceptMetadataEntity::getConceptIri)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        detailModel.setConcepts(detailModel.getConcepts().stream()
+                .filter(concept -> ownedIris.contains(concept.getIri()))
+                .toList());
     }
 
     private record LoadedOntologyDetail(
@@ -247,7 +267,9 @@ class OntologyDetailReader {
                         ConceptMetadataEntity::getSlug,
                         (a, b) -> a));
 
+        // Only concepts with a metadata row, as in the detail (keepOwnedConcepts).
         return concepts.stream()
+                .filter(c -> slugByIri.containsKey(c.getIri()))
                 .map(c -> MinimalConceptDto.builder()
                         .iri(c.getIri())
                         .slug(slugByIri.get(c.getIri()))

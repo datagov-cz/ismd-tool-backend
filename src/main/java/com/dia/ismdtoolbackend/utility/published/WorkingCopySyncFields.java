@@ -53,6 +53,9 @@ public class WorkingCopySyncFields {
      */
     public static final String IS_PUBLIC_KEY = "veřejnost-údaje";
 
+    /** The privacy provisions, taken with {@link #IS_PUBLIC_KEY} when going private. */
+    public static final String PRIVACY_PROVISIONS_KEY = "ustanovení-dokládající-neveřejnost-údaje";
+
     /** One syncable characteristic: how to read its deviation, and how to apply NKD's value. */
     private record SyncableField(
             String key,
@@ -105,7 +108,7 @@ public class WorkingCopySyncFields {
                     WorkingCopySyncFields::applyAis),
             new SyncableField("agenda", PublishedConceptDeviationModel::getAgenda,
                     WorkingCopySyncFields::applyAgenda),
-            new SyncableField("ustanovení-dokládající-neveřejnost-údaje",
+            new SyncableField(PRIVACY_PROVISIONS_KEY,
                     PublishedConceptDeviationModel::getPrivacyProvisions,
                     WorkingCopySyncFields::applyPrivacyProvisions));
 
@@ -223,33 +226,38 @@ public class WorkingCopySyncFields {
         }
     }
 
+    // NKD holds a governance value as its code-list item IRI; the edit takes the value the form sends.
     private static void applySharingMethods(ConceptEditModel edit, ConceptDetailModel nkd) {
+        List<String> sharing = nkd.getSharingMethods() == null ? null
+                : nkd.getSharingMethods().stream().map(ConceptValidationUtil::governanceValueOf).toList();
         if (edit instanceof ClassConceptEditModel c) {
-            c.setSharingMethod(nkd.getSharingMethods());
+            c.setSharingMethod(sharing);
         } else if (edit instanceof PropertyConceptEditModel p) {
-            p.setSharingMethod(nkd.getSharingMethods());
+            p.setSharingMethod(sharing);
         } else if (edit instanceof RelationshipConceptEditModel r) {
-            r.setSharingMethod(nkd.getSharingMethods());
+            r.setSharingMethod(sharing);
         }
     }
 
     private static void applyAcquisitionMethod(ConceptEditModel edit, ConceptDetailModel nkd) {
+        String acquisition = ConceptValidationUtil.governanceValueOf(nkd.getAcquisitionMethod());
         if (edit instanceof ClassConceptEditModel c) {
-            c.setAcquisitionMethod(nkd.getAcquisitionMethod());
+            c.setAcquisitionMethod(acquisition);
         } else if (edit instanceof PropertyConceptEditModel p) {
-            p.setAcquisitionMethod(nkd.getAcquisitionMethod());
+            p.setAcquisitionMethod(acquisition);
         } else if (edit instanceof RelationshipConceptEditModel r) {
-            r.setAcquisitionMethod(nkd.getAcquisitionMethod());
+            r.setAcquisitionMethod(acquisition);
         }
     }
 
     private static void applyContentType(ConceptEditModel edit, ConceptDetailModel nkd) {
+        String contentType = ConceptValidationUtil.governanceValueOf(nkd.getContentType());
         if (edit instanceof ClassConceptEditModel c) {
-            c.setContentType(nkd.getContentType());
+            c.setContentType(contentType);
         } else if (edit instanceof PropertyConceptEditModel p) {
-            p.setContentType(nkd.getContentType());
+            p.setContentType(contentType);
         } else if (edit instanceof RelationshipConceptEditModel r) {
-            r.setContentType(nkd.getContentType());
+            r.setContentType(contentType);
         }
     }
 
@@ -268,11 +276,12 @@ public class WorkingCopySyncFields {
 
     /**
      * Sets the object/subject role from the NKD twin. TRIDA-only — a no-op on VLASTNOST/VZTAH (they carry
-     * no such marker and never deviate here). Null when the NKD side has neither marker (nothing to write).
+     * no such marker and never deviate here). A twin with neither clears the role: blank, since null leaves it.
      */
     private static void applyObjectSubjectType(ConceptEditModel edit, ConceptDetailModel nkd) {
         if (edit instanceof ClassConceptEditModel c) {
-            c.setType(objectSubjectRole(nkd.getTypes()));
+            String role = objectSubjectRole(nkd.getTypes());
+            c.setType(role == null ? "" : role);
         }
     }
 

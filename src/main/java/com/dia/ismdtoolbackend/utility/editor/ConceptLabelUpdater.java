@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import com.dia.ismdtoolbackend.models.DescriptionModel;
 import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.concept.AltNameModel;
@@ -10,7 +11,7 @@ import org.apache.jena.vocabulary.SKOS;
 import java.util.*;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Edits the name, description, definition and alternative names of a concept. */
 class ConceptLabelUpdater {

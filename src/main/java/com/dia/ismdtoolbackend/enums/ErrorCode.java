@@ -59,6 +59,7 @@ public enum ErrorCode {
     UPLOAD_IRI_TRAILING_SLASH_COLLISION(HttpStatus.BAD_REQUEST,
             "Nahraný soubor obsahuje IRI, která se liší pouze koncovým lomítkem."),
     UPLOAD_IN_PROGRESS(HttpStatus.CONFLICT, "Tento slovník se právě nahrává."),
+    UPLOAD_CONVERSION_FAILED(HttpStatus.BAD_REQUEST, "Soubor se nepodařilo převést na slovník dle OFN Slovníky."),
     UPLOAD_OFN_NONCONFORMANT(HttpStatus.BAD_REQUEST, "Nahraný slovník nesplňuje standard OFN Slovníky."),
     UPLOAD_CONCEPT_TYPE_CONFLICT(HttpStatus.BAD_REQUEST,
             "Nahraný slovník obsahuje pojmy typované zároveň jako vlastnost i vztah."),
@@ -80,6 +81,10 @@ public enum ErrorCode {
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Validace selhala."),
     VALIDATION_REPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Validační report se nepodařilo uložit nebo načíst."),
     VALIDATION_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Validační služba není momentálně dostupná."),
+
+    // Concurrent edit
+    EDIT_CONFLICT(HttpStatus.CONFLICT,
+            "Záznam mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu."),
 
     // Diagram
     DIAGRAM_VERSION_CONFLICT(HttpStatus.CONFLICT, "Diagram mezitím uložil někdo jiný."),

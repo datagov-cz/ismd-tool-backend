@@ -353,7 +353,7 @@ final class FusekiConceptQueries {
                     ParameterizedSparqlString pss = new ParameterizedSparqlString();
                     pss.append("PREFIX skos: <http://www.w3.org/2004/02/skos/core#> ");
                     pss.append("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> ");
-                    pss.append("SELECT ?broader ?exact WHERE { GRAPH ");
+                    pss.append("SELECT ?broader ?exact ?domain WHERE { GRAPH ");
                     pss.appendIri(graphName);
                     pss.append(" { ");
                     pss.append("  OPTIONAL { ");
@@ -365,19 +365,25 @@ final class FusekiConceptQueries {
                     pss.append("  OPTIONAL { ");
                     pss.appendIri(conceptIri);
                     pss.append("    skos:exactMatch ?exact . FILTER(isIRI(?exact)) } ");
+                    pss.append("  OPTIONAL { ");
+                    pss.appendIri(conceptIri);
+                    pss.append("    rdfs:domain ?domain . FILTER(isIRI(?domain)) } ");
                     pss.append("} }");
 
                     List<String> broader = new ArrayList<>();
                     List<String> exact = new ArrayList<>();
+                    List<String> domain = new ArrayList<>();
                     try (QueryExecution qExec = conn.query(pss.asQuery())) {
                         ResultSet rs = qExec.execSelect();
                         while (rs.hasNext()) {
                             QuerySolution row = rs.next();
                             collectIri(broader, row, "broader");
                             collectIri(exact, row, "exact");
+                            collectIri(domain, row, "domain");
                         }
                     }
-                    return new ConceptHierarchyLinks(List.copyOf(broader), List.copyOf(exact));
+                    return new ConceptHierarchyLinks(List.copyOf(broader), List.copyOf(exact),
+                            domain.isEmpty() ? null : domain.get(0));
                 });
     }
 

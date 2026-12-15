@@ -24,6 +24,9 @@ public class NKDSPARQLSearchQuery {
     private static final String OWL_OBJECT_PROPERTY = OfnIris.OWL_OBJECT_PROPERTY;
     private static final String OWL_DATATYPE_PROPERTY = OfnIris.OWL_DATATYPE_PROPERTY;
 
+    /** Virtuoso FT370: shortest word that may carry a trailing wildcard. */
+    static final int MIN_WILDCARD_WORD_LENGTH = 4;
+
     /** Anything that is not part of a word in the {@code bif:contains} phrase. */
     private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]+");
 
@@ -61,7 +64,7 @@ public class NKDSPARQLSearchQuery {
     public static String buildOntologySearchQuery(String searchTerm, String lang, int limit, int offset,
                                                    List<String> candidateIris) {
         String sanitizedTerm = sanitizeSearchTerm(searchTerm);
-        String bifContains = "'\"" + sanitizedTerm + "*\"'";
+        String bifContains = bifContainsPhrase(sanitizedTerm);
         String safeLang = sanitizeLang(lang);
         String valuesBlock = buildValuesBlock(candidateIris);
 
@@ -106,7 +109,7 @@ public class NKDSPARQLSearchQuery {
      */
     public static String buildOntologySearchCountQuery(String searchTerm, List<String> candidateIris) {
         String sanitizedTerm = sanitizeSearchTerm(searchTerm);
-        String bifContains = "'\"" + sanitizedTerm + "*\"'";
+        String bifContains = bifContainsPhrase(sanitizedTerm);
         String valuesBlock = buildValuesBlock(candidateIris);
 
         return PREFIXES + """
@@ -211,6 +214,7 @@ public class NKDSPARQLSearchQuery {
                                                 ConceptType conceptTypeFilter,
                                                 int limit, int offset) {
         String sanitizedTerm = sanitizeSearchTerm(searchTerm);
+        String bifContains = bifContainsPhrase(sanitizedTerm);
         query.append("  { SELECT DISTINCT ?resource ?ontology WHERE {\n")
              .append("      ?resource a skos:Concept .\n")
              .append("      ?resource skos:inScheme ?ontology .\n");
@@ -235,18 +239,18 @@ public class NKDSPARQLSearchQuery {
         query.append("""
                       {
                         ?resource skos:prefLabel ?matchField .
-                        ?matchField bif:contains '"%s*"' .
+                        ?matchField bif:contains %s .
                       } UNION {
                         ?resource skos:altLabel ?matchField .
-                        ?matchField bif:contains '"%s*"' .
+                        ?matchField bif:contains %s .
                       } UNION {
                         ?resource dcterms:description ?matchField .
-                        ?matchField bif:contains '"%s*"' .
+                        ?matchField bif:contains %s .
                       } UNION {
                         ?resource skos:definition ?matchField .
-                        ?matchField bif:contains '"%s*"' .
+                        ?matchField bif:contains %s .
                       }
-                """.formatted(sanitizedTerm, sanitizedTerm, sanitizedTerm, sanitizedTerm));
+                """.formatted(bifContains, bifContains, bifContains, bifContains));
 
         if (relationTypes != null && !relationTypes.isEmpty()) {
             if (relationTypes.size() == 1) {
@@ -272,6 +276,7 @@ public class NKDSPARQLSearchQuery {
                                                        List<RelationType> relationTypes,
                                                        ConceptType conceptTypeFilter) {
         String sanitizedTerm = sanitizeSearchTerm(searchTerm);
+        String bifContains = bifContainsPhrase(sanitizedTerm);
         StringBuilder query = new StringBuilder(PREFIXES);
 
         query.append("""
@@ -301,19 +306,19 @@ public class NKDSPARQLSearchQuery {
         query.append("""
                   {
                     ?resource skos:prefLabel ?matchField .
-                    ?matchField bif:contains '"%s*"' .
+                    ?matchField bif:contains %s .
                   } UNION {
                     ?resource skos:altLabel ?matchField .
-                    ?matchField bif:contains '"%s*"' .
+                    ?matchField bif:contains %s .
                   } UNION {
                     ?resource dcterms:description ?matchField .
-                    ?matchField bif:contains '"%s*"' .
+                    ?matchField bif:contains %s .
                   } UNION {
                     ?resource skos:definition ?matchField .
-                    ?matchField bif:contains '"%s*"' .
+                    ?matchField bif:contains %s .
                   }
 
-                """.formatted(sanitizedTerm, sanitizedTerm, sanitizedTerm, sanitizedTerm));
+                """.formatted(bifContains, bifContains, bifContains, bifContains));
 
         if (relationTypes != null && !relationTypes.isEmpty()) {
             if (relationTypes.size() == 1) {
@@ -372,6 +377,16 @@ public class NKDSPARQLSearchQuery {
             return "";
         }
         return NON_WORD.matcher(term).replaceAll(" ").trim();
+    }
+
+    /**
+     * Quoted {@code bif:contains} phrase. Virtuoso rejects a wildcard word shorter than
+     * {@value #MIN_WILDCARD_WORD_LENGTH} characters (FT370), so a shorter last word matches as a whole word.
+     */
+    static String bifContainsPhrase(String sanitizedTerm) {
+        String lastWord = sanitizedTerm.substring(sanitizedTerm.lastIndexOf(' ') + 1);
+        boolean wildcard = lastWord.codePointCount(0, lastWord.length()) >= MIN_WILDCARD_WORD_LENGTH;
+        return "'\"" + sanitizedTerm + (wildcard ? "*" : "") + "\"'";
     }
 
     /**

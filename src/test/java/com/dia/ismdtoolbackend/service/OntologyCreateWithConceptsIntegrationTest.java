@@ -307,7 +307,7 @@ class OntologyCreateWithConceptsIntegrationTest extends OutboxFlowTestBase {
         collision.setIsPublished(false);
         collision.setOntologyMetadata(ontology);
         concepts.save(collision);
-        var prepared = com.dia.ismdtoolbackend.utility.creator.VocabularyConceptBuilder.prepare(sample(), GRAPH, "creator");
+        var prepared = com.dia.ismdtoolbackend.utility.creator.VocabularyConceptBuilder.prepare(sample(), GRAPH);
         var concept = prepared.concepts().get(0);
         conceptService.createConcept(concept, "creator");
         var ordinary = concepts.findByConceptIri(concept.getIdentifier()).orElseThrow();

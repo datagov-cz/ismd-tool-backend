@@ -22,6 +22,8 @@ public class OntologySummaryDto {
     private Integer conceptCount;
     private Instant createdAt;
     private Instant updatedAt;
+    /** Edit revision: send it back as {@code expectedRevision} when saving the vocabulary. */
+    private Long revision;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private OntologyValidationStatus lastValidationStatus;
     @JsonInclude(JsonInclude.Include.NON_NULL)

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,6 +46,15 @@ public interface OutboxEntryRepository extends JpaRepository<OutboxEntry, Long> 
               AND e.seq < :seq
             """)
     boolean existsEarlierUnappliedForGraph(@Param("graphName") String graphName, @Param("seq") long seq);
+
+    /** Whether a row for {@code graphName} other than {@code ownIds} is not yet applied; {@code ownIds} non-empty. */
+    @Query("""
+            SELECT COUNT(e) > 0 FROM OutboxEntry e
+            WHERE e.graphName = :graphName AND e.status <> com.dia.ismdtoolbackend.outbox.OutboxStatus.DONE
+              AND e.id NOT IN :ownIds
+            """)
+    boolean existsUnappliedForGraphExcept(@Param("graphName") String graphName,
+                                          @Param("ownIds") Collection<Long> ownIds);
 
     /** Whether a vocabulary owns the graph now, read from the database even when the caller has loaded its row. */
     @Query("SELECT COUNT(o) > 0 FROM OntologyMetadataEntity o WHERE o.graphName = :graphName")

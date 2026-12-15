@@ -45,7 +45,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     private static final Property CONTENT_TYPE = Ttl.property(OFN_NAMESPACE + TYP_OBSAHU);
     private static final Property AGENDA = Ttl.property(DEFAULT_NS + AGENDOVY_104 + AGENDA_LONG);
     private static final Property EXACT_MATCH = SKOS.exactMatch;
-    private static final Property IN_TEZAURUS = Ttl.property(DEFAULT_NS + "inTezaurus");
 
     /** Seeds {@link #CONCEPT} as a class labelled "Třída" plus the given Turtle predicate-object list. */
     private void seedClass(String extraPredicates) {
@@ -221,16 +220,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
 
             assertThat(iris(model, CONCEPT, SHARING))
                     .containsExactlyInAnyOrder(SHARING_ITEMS + "nesdílené", SHARING_ITEMS + "veřejně-přístupné");
-        }
-
-        @Test
-        void inTezaurusIsNotWrittenToRdf() {
-            seedClass("");
-            classConceptEditModel.setInTezaurus(Boolean.TRUE);
-
-            edit();
-
-            assertThat(literals(model, CONCEPT, IN_TEZAURUS)).isEmpty();
         }
     }
 
@@ -510,6 +499,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     void missingConceptIsRejected() {
         assertThatThrownBy(ConceptEditorClassConceptTest.this::edit)
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Concept with IRI " + CONCEPT + " not found in the model");
+                .hasMessage("Pojem " + CONCEPT + " v úložišti RDF chybí.");
     }
 }

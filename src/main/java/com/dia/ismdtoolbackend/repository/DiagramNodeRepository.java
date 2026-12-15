@@ -22,10 +22,12 @@ public interface DiagramNodeRepository extends JpaRepository<DiagramNodeEntity, 
     Optional<DiagramNodeEntity> findByDiagramIdAndConceptIri(Long diagramId, String conceptIri);
 
     /**
-     * The nodes, on any diagram, that name an IRI of the namespace as their concept or a shown property.
+     * The nodes, on any diagram, that name an IRI of the namespace as their concept or a shown or hidden
+     * property.
      * A wildcard character in the namespace only widens the match; the caller compares whole IRIs.
      */
     @Query("select n from DiagramNodeEntity n join fetch n.diagram "
-            + "where n.conceptIri like concat(:namespace, '%') or n.visiblePropertiesJson like concat('%', :namespace, '%')")
+            + "where n.conceptIri like concat(:namespace, '%') or n.visiblePropertiesJson like concat('%', :namespace, '%') "
+            + "or n.hiddenPropertiesJson like concat('%', :namespace, '%')")
     List<DiagramNodeEntity> findNaming(@Param("namespace") String namespace);
 }

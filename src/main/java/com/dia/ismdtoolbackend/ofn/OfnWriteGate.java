@@ -14,7 +14,7 @@ import java.util.*;
  * ({@link OfnRdfReader}), gated against the OFN context and schema ({@link OfnConformanceGate}) and
  * checked against ISMD's concept-kind profile ({@link ConceptKindRule}). Nothing is repaired.
  * <p>
- * Issues fall into three cumulative tiers: T1 shape and T2 concept kind must always hold in storage;
+ * Issues fall into three cumulative tiers: T1 shape (a Czech name included) and T2 concept kind must always hold in storage;
  * T3 completeness ({@link ConformanceIssue.Kind#isCompleteness()}) never blocks a write, because a
  * concept may be a draft (e.g. a Vztah drawn in the diagram without its range yet), but blocks the
  * download ({@link OfnVocabularyExporter}).

@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.EditConflictException;
 import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
 import com.dia.ismdtoolbackend.exception.OntologyCreationConflictException;
 import com.dia.ismdtoolbackend.exception.OntologyInputException;
@@ -22,7 +23,6 @@ import com.dia.ismdtoolbackend.utility.editor.OntologyEditor;
 import com.dia.ismdtoolbackend.utility.UniqueViolation;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
-import com.dia.ismdtoolbackend.utility.validation.UsableNameRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -59,12 +59,15 @@ class OntologyEditOperation {
         if (ontologyEditModel == null) {
             throw new OntologyInputException("Data pro úpravu slovníku jsou prázdná");
         }
-        UsableNameRule.requireVocabularyName(ontologyEditModel.getNameModel());
         OntologyMetadataEntity metadataEntity = fetchOntologyMetadata(id);
         String oldOntologyIRI = metadataEntity.getGraphName();
         // The whole graph is read and replaced: no concept write may run, or wait to be applied, meanwhile.
         graphWriteLock.claimUntilCompletion(oldOntologyIRI);
         requireStillAt(id, oldOntologyIRI);
+        // Under the graph claim: a concurrent edit of this vocabulary has committed or not started.
+        EditConflictException.requireRevision(ontologyEditModel.getExpectedRevision(),
+                () -> ontologyMetadataRepository.findRevisionById(id),
+                "Slovník mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu.");
         initialGraphGuard.requireNoUnappliedWrites(oldOntologyIRI);
         Model model = fetchOntologyModel(oldOntologyIRI);
 
@@ -86,8 +89,11 @@ class OntologyEditOperation {
         // touches RDF (name, description) leaves every mapped column identical, so the touch is what
         // makes updatedAt move at all.
         metadataTouchService.touchOntology(metadataEntity);
+        // Only the vocabulary's own edit moves its revision; concept writes move just updatedAt.
+        ontologyMetadataRepository.incrementRevision(metadataEntity.getId());
 
         OntologySummaryDto resultModel = ontologyMetadataMapper.toSummary(metadataEntity);
+        resultModel.setRevision(ontologyMetadataRepository.findRevisionById(metadataEntity.getId()).orElse(null));
         metadataEnricher.enrichMetadataFromRDF(resultModel, metadataEntity);
         resultModel.setConceptCount((int) conceptMetadataRepository.countByGraphName(metadataEntity.getGraphName()));
         return resultModel;
@@ -219,7 +225,8 @@ class OntologyEditOperation {
 
     /**
      * Refuses, before any store is written, a new IRI that another vocabulary holds (saving its graph would
-     * replace that vocabulary's data) or one that makes an IRI too long to store.
+     * replace that vocabulary's data) or one that makes a concept IRI too long to store. The editor has judged
+     * the new IRI itself.
      */
     private void requireFreeAndStorable(OntologyMetadataEntity vocabulary, String oldOntologyIRI,
                                         String newOntologyIRI) {
@@ -227,7 +234,6 @@ class OntologyEditOperation {
             throw new OntologyAlreadyExistsException(
                     "Slovník se stejným názvem (IRI " + newOntologyIRI + ") již existuje. Zvolte jiný název.");
         }
-        StoredLengthRule.requireVocabularyFits(newOntologyIRI);
         for (ConceptMetadataEntity concept : conceptMetadataRepository.findByOntologyMetadataId(vocabulary.getId())) {
             VocabularyRenameRows.movedIri(concept, oldOntologyIRI, newOntologyIRI)
                     .flatMap(StoredLengthRule::conceptIriProblem)

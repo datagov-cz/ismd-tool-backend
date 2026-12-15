@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +26,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("rdfs:subClassOf produces nadřazená-třída")
     void subClassOf_producesNadrazenaTrida() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource parent = addOwlClass(model, "subjekt", "Subjekt");
         Resource child = addOwlClass(model, "osoba", "Osoba");
         addSubClassRelationship(child, parent);
@@ -43,7 +43,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("Multiple subClassOf relationships produce multiple parents")
     void multipleSubClassOf() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource parent1 = addOwlClass(model, "subjekt", "Subjekt");
         Resource parent2 = addOwlClass(model, "entita", "Entita");
         Resource child = addOwlClass(model, "osoba", "Osoba");
@@ -61,7 +61,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("rdfs:subPropertyOf on vztah produces nadřazený-vztah")
     void subPropertyOf_vztah_producesNadrazenyVztah() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource parentRelation = addObjectProperty(model, "ma-entitu", "má entitu", null, null);
         Resource childRelation = addObjectProperty(model, "ma-osobu", "má osobu", null, null);
         addSubPropertyRelationship(childRelation, parentRelation);
@@ -78,7 +78,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("rdfs:subPropertyOf on vlastnost produces nadřazená-vlastnost")
     void subPropertyOf_vlastnost_producesNadrazenaVlastnost() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource parentProp = addDatatypeProperty(model, "identifikator", "identifikátor", null, "string");
         Resource childProp = addDatatypeProperty(model, "rodne-cislo", "rodné číslo", null, "string");
         addSubPropertyRelationship(childProp, parentProp);
@@ -95,7 +95,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("skos:broader produces nadřazený-pojem")
     void skosBroader_producesNadrazenyPojem() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource broader = addOwlClass(model, "subjekt", "Subjekt");
         Resource narrower = addOwlClass(model, "osoba", "Osoba");
         addSkosBroader(narrower, broader);
@@ -112,7 +112,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("No hierarchy → fields absent")
     void noHierarchy_fieldsAbsent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         ModelStructure structure = createModelStructure(model);
 
@@ -127,7 +127,7 @@ class ConceptHierarchyTest {
     @Test
     @DisplayName("subPropertyOf on concept without vztah or vlastnost type produces no output")
     void subPropertyOf_noPropertyType_noOutput() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource parent = addOwlClass(model, "parent", "Parent");
         Resource child = addOwlClass(model, "child", "Child");
         // subPropertyOf on an owl:Class (not vztah/vlastnost) - determinePropertyKey returns null

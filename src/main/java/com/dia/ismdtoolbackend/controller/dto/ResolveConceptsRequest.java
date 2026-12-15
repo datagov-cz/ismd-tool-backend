@@ -23,7 +23,7 @@ import java.util.List;
  * at {@link #MAX_IRIS}.
  */
 public record ResolveConceptsRequest(
-        @NotEmpty
+        @NotEmpty(message = "Seznam IRI nesmí být prázdný.")
         @Size(max = ResolveConceptsRequest.MAX_IRIS, message = "Najednou lze resolvovat nejvýše 1000 IRI.")
         List<@NotBlank String> iris
 ) {

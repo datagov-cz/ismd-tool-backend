@@ -52,6 +52,10 @@ esbirka:
     # Closed local port: a call fails at once instead of reaching api.e-sbirka.gov.cz.
     base-url: http://127.0.0.1:9
 
+# No backstop relay tick: tests drain the outbox explicitly, and a background drain would race them.
+outbox:
+  relay-cron: "-"
+
 # Jena configuration for tests
 jena:
   fuseki:

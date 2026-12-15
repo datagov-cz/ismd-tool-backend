@@ -116,15 +116,6 @@ class SecurityFilterChainIntegrationTest {
             "/actuator/health",
             "/actuator/health/liveness",
             "/actuator/info",
-            // Ontology read endpoints
-            "/api/ontology/test-slug/download",
-            "/api/ontology/test-slug/detail",
-            "/api/ontology/test-slug/validation-report",
-            "/api/ontology/concepts",
-            "/api/ontology/concepts/resolve",
-            "/api/ontology/list",
-            // Concept read endpoints
-            "/api/concept/test-slug/detail",
             // NKD read endpoints
             "/api/nkd/ontology/list",
             "/api/nkd/ontology/detail",
@@ -154,14 +145,16 @@ class SecurityFilterChainIntegrationTest {
 
     // ── Chain order ──────────────────────────────────────────────────────
 
-    /** The first chain whose matcher accepts a request is the one that serves it: search → public → authenticated. */
+    /** The first chain whose matcher accepts a request is the one that serves it: optional-auth → public → authenticated. */
     @Test
-    void filterChains_serveSearchThenPublicThenAuthenticated() {
+    void filterChains_serveOptionalAuthThenPublicThenAuthenticated() {
         assertThat(filterChainProxy.getFilterChains()).hasSize(3);
 
         assertThat(firstMatchingChain("/api/search")).isZero();
         assertThat(firstMatchingChain("/api/search/anything")).isZero();
-        assertThat(firstMatchingChain("/api/ontology/list")).isEqualTo(1);
+        assertThat(firstMatchingChain("/api/ontology/concepts")).isZero();
+        assertThat(firstMatchingChain("/api/nkd/ontology/list")).isEqualTo(1);
+        assertThat(firstMatchingChain("/api/ontology/list")).isEqualTo(2);
         assertThat(firstMatchingChain("/actuator/health")).isEqualTo(1);
         assertThat(firstMatchingChain("/api/user/me")).isEqualTo(2);
         assertThat(firstMatchingChain("/api/nonexistent")).isEqualTo(2);
@@ -204,6 +197,12 @@ class SecurityFilterChainIntegrationTest {
     static Stream<Route> authenticatedRoutes() {
         return Stream.of(
                 new Route(HttpMethod.GET, "/api/user/me", "getCurrentUser"),
+                new Route(HttpMethod.GET, "/api/ontology/list", "getOntologyList"),
+                new Route(HttpMethod.GET, "/api/ontology/test/detail", "getOntologyDetail"),
+                new Route(HttpMethod.GET, "/api/ontology/1/download", "downloadFile"),
+                new Route(HttpMethod.GET, "/api/ontology/test/validation-report", "getValidationReport"),
+                new Route(HttpMethod.POST, "/api/ontology/concepts/resolve", "resolveConceptReferences"),
+                new Route(HttpMethod.GET, "/api/concept/test/detail", "getConceptDetail"),
                 new Route(HttpMethod.POST, "/api/ontology/upload", "uploadFromFile"),
                 new Route(HttpMethod.POST, "/api/ontology/create", "createOntology"),
                 new Route(HttpMethod.POST, "/api/ontology/check-iri", "checkIri"),
@@ -350,6 +349,7 @@ class SecurityFilterChainIntegrationTest {
         });
         allProtectedRoutes().forEach(route -> handlerFor(requestFor(route)).ifPresent(covered::add));
         handlerFor(get("/api/search")).ifPresent(covered::add);
+        handlerFor(get("/api/ontology/concepts")).ifPresent(covered::add);
 
         List<String> uncovered = requestMappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getValue().getBeanType().getPackageName().startsWith("com.dia.ismdtoolbackend"))
@@ -475,6 +475,35 @@ class SecurityFilterChainIntegrationTest {
 
         verify(searchService, never())
                 .search(anyString(), any(), any(), anyInt(), anyInt(), anyString(), any(), any(), any());
+    }
+
+    // ── Vocabulary concepts by IRI: NKD public, ISMD signed-in only ──────
+
+    /** A blank IRI makes the service answer 400 before any NKD call, so reaching it proves the request passed. */
+    @Test
+    void conceptsByIri_anonymousNkd_reachesService() throws Exception {
+        mockMvc.perform(get("/api/ontology/concepts").param("iri", " ").param("source", "NKD")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ISMD", "ALL", "UNPUBLISHED"})
+    void conceptsByIri_anonymousNonNkd_401(String source) throws Exception {
+        mockMvc.perform(get("/api/ontology/concepts").param("iri", " ").param("source", source)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void conceptsByIri_validBearerIsmd_reachesService() throws Exception {
+        when(jwtDecoder.decode("valid-token")).thenReturn(jwt("valid-token", "user-123", "user"));
+
+        mockMvc.perform(get("/api/ontology/concepts").param("iri", " ").param("source", "ISMD")
+                        .header("Authorization", "Bearer valid-token")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
     }
 
     private static Jwt jwt(String tokenValue, String subject, String... realmRoles) {

@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.SKOS;
 
@@ -110,7 +109,7 @@ final class ConceptLabelJsonMapper {
     }
 
     void addDescriptionProperty(Resource concept, Map<String, Object> conceptObj,
-                                       OntModel ontModel) {
+                                       Model ontModel) {
         Property descriptionProperty = ontModel.createProperty(DCT_NS + "description");
         StmtIterator descIter = concept.listProperties(descriptionProperty);
 

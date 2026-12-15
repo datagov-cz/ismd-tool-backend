@@ -1,0 +1,28 @@
+databaseChangeLog:
+  # Property rows are derived from each VLASTNOST's domain; this column records the ones the user removed
+  # from a class cell. Nullable with no default, so code that predates it ignores it, and the precondition
+  # lets the changeset be re-applied after a revert without failing.
+  - changeSet:
+      id: 031-diagram-node-hidden-properties
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                schemaName: ismd_schema
+                tableName: diagram_nodes
+                columnName: hidden_properties_json
+      changes:
+        - addColumn:
+            schemaName: ismd_schema
+            tableName: diagram_nodes
+            columns:
+              - column:
+                  name: hidden_properties_json
+                  type: VARCHAR
+                  remarks: Serialized IRI list of the VLASTNOSTi removed from this class cell; null = none.
+      rollback:
+        - dropColumn:
+            schemaName: ismd_schema
+            tableName: diagram_nodes
+            columnName: hidden_properties_json

@@ -78,8 +78,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
 
     @ParameterizedTest(name = "data type \"{0}\" → range {1}")
     @CsvSource({
-            "xsd:boolean, http://www.w3.org/2001/XMLSchema#boolean",
-            "nesmysl, http://www.w3.org/2000/01/rdf-schema#Literal"
+            "xsd:boolean, http://www.w3.org/2001/XMLSchema#boolean"
     })
     void dataTypeIsWrittenAsTheRange(String dataType, String expectedRange) {
         seedProperty("; rdfs:range xsd:string");
@@ -88,6 +87,18 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
         conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null);
 
         assertThat(iris(model, CONCEPT, RDFS.range)).containsExactly(expectedRange);
+    }
+
+    @Test
+    void unknownDataTypeIsRejectedAndTheRangeKept() {
+        seedProperty("; rdfs:range xsd:string");
+        propertyConceptEditModel.setDataType("neznámý");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> conceptEditor.editConcept(CONCEPT, propertyConceptEditModel, model, null))
+                .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                .hasMessageContaining("dataType='neznámý'");
+        assertThat(Ttl.iris(model, CONCEPT, RDFS.range)).containsExactly("http://www.w3.org/2001/XMLSchema#string");
     }
 
     @Test
@@ -104,8 +115,7 @@ class ConceptEditorPropertyConceptTest extends ConceptEditorTestBase {
     @org.junit.jupiter.params.provider.CsvSource({
             "boolean, http://www.w3.org/2001/XMLSchema#boolean",
             "xsd:date, http://www.w3.org/2001/XMLSchema#date",
-            "http://www.w3.org/2001/XMLSchema#anyURI, http://www.w3.org/2001/XMLSchema#anyURI",
-            "neznámý, http://www.w3.org/2000/01/rdf-schema#Literal"
+            "http://www.w3.org/2001/XMLSchema#anyURI, http://www.w3.org/2001/XMLSchema#anyURI"
     })
     void dataTypeResolvesLikeCreate(String dataType, String expectedRange) {
         seedProperty("; rdfs:range xsd:string");

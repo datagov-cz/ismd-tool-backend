@@ -115,7 +115,7 @@ public class ConceptController {
 
     @Operation(
             summary = "Detail pojmu",
-            description = "Vrací kompletní detail pojmu včetně všech vlastností, vztahů, definic a dalších metadat. Obsahuje také informace o odchylkách od publikované verze. Veřejný endpoint."
+            description = "Vrací kompletní detail pojmu včetně všech vlastností, vztahů, definic a dalších metadat. Obsahuje také informace o odchylkách od publikované verze. Vyžaduje přihlášení."
     )
     @GetMapping("/{slug}/detail")
     public ResponseEntity<ApiResponseDto<GetConceptDto>> getConceptDetail(@PathVariable String slug) {

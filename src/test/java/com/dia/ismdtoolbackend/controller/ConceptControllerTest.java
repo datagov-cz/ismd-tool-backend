@@ -134,13 +134,13 @@ class ConceptControllerTest {
     @ParameterizedTest(name = "{0}")
     @WithMockSecurityUser(userId = "user123")
     @CsvSource(delimiter = '|', textBlock = """
-            ontologyGraphName missing | {"conceptType":"TRIDA","nameModel":{"name":{"cs":"Pojem"}}}                            | ontologyGraphName
-            ontologyGraphName blank   | {"conceptType":"TRIDA","ontologyGraphName":" ","nameModel":{"name":{"cs":"Pojem"}}} | ontologyGraphName
-            nameModel missing         | {"conceptType":"VLASTNOST","ontologyGraphName":"test-ontology"}                      | nameModel
-            nameModel null            | {"conceptType":"VZTAH","ontologyGraphName":"test-ontology","nameModel":null}         | nameModel
+            ontologyGraphName missing | {"conceptType":"TRIDA","nameModel":{"name":{"cs":"Pojem"}}}                            | Chybí slovník, do kterého pojem patří.
+            ontologyGraphName blank   | {"conceptType":"TRIDA","ontologyGraphName":" ","nameModel":{"name":{"cs":"Pojem"}}} | Chybí slovník, do kterého pojem patří.
+            nameModel missing         | {"conceptType":"VLASTNOST","ontologyGraphName":"test-ontology"}                      | Název je povinný.
+            nameModel null            | {"conceptType":"VZTAH","ontologyGraphName":"test-ontology","nameModel":null}         | Název je povinný.
             """)
     void testCreateConcept_BeanValidation_rejectsWithoutCallingService(
-            String caseName, String body, String field) throws Exception {
+            String caseName, String body, String message) throws Exception {
         mockMvc.perform(post("/api/concept/{slug}/create", "test-ontology")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -148,7 +148,7 @@ class ConceptControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorCode").value("REQUEST_VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.data").doesNotExist())
-                .andExpect(jsonPath("$.message").value(containsString(field + ":")));
+                .andExpect(jsonPath("$.message").value("Neplatná data v požadavku: " + message));
 
         verifyNoInteractions(conceptService);
     }
@@ -214,8 +214,8 @@ class ConceptControllerTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(jsonPath("$.message").value(containsString("Neplatná data v požadavku")))
-                .andExpect(jsonPath("$.message").value(containsString("ontologyGraphName")))
-                .andExpect(jsonPath("$.message").value(containsString("nameModel")));
+                .andExpect(jsonPath("$.message").value(containsString("Chybí slovník, do kterého pojem patří.")))
+                .andExpect(jsonPath("$.message").value(containsString("Název je povinný.")));
     }
 
     @Test

@@ -42,7 +42,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
  *
  * <p>Three rule sets: {@link ConceptInputValidator} over the values the detail read returns for
  * the concept, the edit path's ban on a domain/range that points at a concept published in NKD, and
- * the OFN shape and concept-kind tiers ({@link OfnWriteGate}). Completeness never rejects: an
+ * the OFN shape and concept-kind tiers ({@link OfnWriteGate}). Completeness of a type never rejects: an
  * incomplete concept is stored as a draft.
  */
 @Component
@@ -51,6 +51,8 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 class UploadConceptGate {
 
     static final String WITHOUT_CONCEPT_TYPE = "OFN: chybí typ Pojem/Koncept (skos:Concept, slovníky:pojem)";
+
+    static final String UNREADABLE = "data pojmu nelze načíst";
 
     private final OntologyDetailExtractor detailExtractor;
     private final NkdLinkDetector nkdLinkDetector;
@@ -105,8 +107,16 @@ class UploadConceptGate {
             List<String> problems = new ArrayList<>();
             StoredLengthRule.conceptIriProblem(iri).ifPresent(problems::add);
 
+            ConceptInputValidator.validateUploadedTexts(model.getResource(iri))
+                    .forEach(problem -> problems.add(problem.toString()));
+            if (type == ConceptType.VLASTNOST) {
+                ConceptInputValidator.validateUploadedDataTypes(model.getResource(iri))
+                        .forEach(problem -> problems.add(problem.toString()));
+            }
             OntologyDetailModel.ConceptDetailModel detail = details.get(iri);
-            if (detail != null) {
+            if (detail == null) {
+                problems.add(UNREADABLE);
+            } else {
                 Resource concept = model.getResource(iri);
                 ConceptInputView view = ConceptInputView.of(
                         detail, type, privacyProvisions(concept), isPublic(concept));

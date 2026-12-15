@@ -49,8 +49,7 @@ public interface WorkingCopyDeviationService {
 
     /**
      * Bulk counterpart to {@link #canonicalLocalConcept}: extracts every requested concept from one
-     * shared {@code OntModel} built over {@code processedModel}, serving and populating the same per-IRI
-     * cache.
+     * pass over {@code processedModel}, serving and populating the same per-IRI cache.
      */
     Map<String, ConceptDetailModel> canonicalLocalConcepts(Model processedModel, List<String> conceptIris);
 

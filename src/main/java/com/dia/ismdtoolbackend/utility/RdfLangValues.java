@@ -1,4 +1,4 @@
-package com.dia.ismdtoolbackend.utility.editor;
+package com.dia.ismdtoolbackend.utility;
 
 import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Property;
@@ -15,7 +15,7 @@ import java.util.Set;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
-/** Small RDF read / staging helpers shared by the concept and ontology editors. */
+/** Small RDF read / staging helpers shared by the editors and the concept validation. */
 public final class RdfLangValues {
 
     private RdfLangValues() {
@@ -49,7 +49,7 @@ public final class RdfLangValues {
      * {@link #byLanguage} collapses those to one. Values within a language are sorted so the
      * result is order-stable for equality comparison.
      */
-    static Map<String, List<String>> allByLanguage(Resource resource) {
+    public static Map<String, List<String>> allByLanguage(Resource resource) {
         Map<String, List<String>> valuesWithLang = new HashMap<>();
         StmtIterator iter = resource.listProperties(org.apache.jena.vocabulary.SKOS.altLabel);
         while (iter.hasNext()) {
@@ -70,8 +70,8 @@ public final class RdfLangValues {
      * {@code incoming} merged into {@code existing} by language: a blank value removes that language, a blank tag
      * stands for {@code DEFAULT_LANG}, values are trimmed.
      */
-    static Map<String, String> mergeByLanguage(Map<String, String> existing, Map<String, String> incoming) {
-        Map<String, String> merged = new java.util.HashMap<>(existing);
+    public static Map<String, String> mergeByLanguage(Map<String, String> existing, Map<String, String> incoming) {
+        Map<String, String> merged = new HashMap<>(existing);
         if (incoming == null) {
             return merged;
         }
@@ -87,7 +87,7 @@ public final class RdfLangValues {
     }
 
     /** The name an IRI is made from once {@code incoming} is merged in; empty when the edit names nothing. */
-    static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
+    public static String preferredNameAfterEdit(Map<String, String> existing, Map<String, String> incoming) {
         if (incoming == null || incoming.isEmpty()) {
             return "";
         }
@@ -117,7 +117,7 @@ public final class RdfLangValues {
      * cancels any matching additions already staged in {@code toAdd}, so a
      * remove-then-rewrite leaves only the intended new values.
      */
-    static void removeAllByPredicate(Resource resource, Property property,
+    public static void removeAllByPredicate(Resource resource, Property property,
                                      Set<Statement> toRemove, Set<Statement> toAdd) {
         StmtIterator iter = resource.listProperties(property);
         while (iter.hasNext()) {

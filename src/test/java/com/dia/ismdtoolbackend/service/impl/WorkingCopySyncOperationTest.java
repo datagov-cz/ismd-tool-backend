@@ -138,40 +138,98 @@ class WorkingCopySyncOperationTest {
         return OntologyDetailModel.ConceptDetailModel.builder().types(types).privacyProvisions(provisions).build();
     }
 
+    private static final String PROVISIONS = WorkingCopySyncFields.PRIVACY_PROVISIONS_KEY;
+    private static final Set<String> BOTH_DEVIATE = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY, PROVISIONS);
+
     @Test
-    void goingPublic_needsNoProvision() {
+    void goingPublic_clearsTheProvisions() {
         Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY);
 
-        Set<String> effective = operation.resolvePublicPrivateSync(accepted, nkd(List.of("Veřejný údaj"), null));
+        Set<String> effective = operation.resolvePublicPrivateSync(accepted, BOTH_DEVIATE,
+                nkd(List.of("Veřejný údaj"), List.of()));
 
-        assertThat(effective).containsExactly(WorkingCopySyncFields.IS_PUBLIC_KEY);
+        assertThat(effective).containsExactly(WorkingCopySyncFields.IS_PUBLIC_KEY, PROVISIONS);
+    }
+
+    @Test
+    void goingPublic_buildsAModelWithNoProvisions() {
+        when(jenaTDB2Repository.fetchGraph(GRAPH)).thenReturn(graph);
+        concept.addProperty(RDF.type, graph.createResource(OFN_NAMESPACE_LEGAL + NEVEREJNY_UDAJ));
+        concept.addProperty(graph.createProperty(com.dia.ismdtoolbackend.ofn.OfnIris.USTANOVENI_NEVEREJNOST),
+                graph.createResource(PROVISION_IRI));
+        OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Veřejný údaj"), List.of());
+        Set<String> effective = operation.resolvePublicPrivateSync(Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY),
+                BOTH_DEVIATE, twin);
+
+        ClassConceptEditModel edit = (ClassConceptEditModel) operation.buildEditModelFromAcceptedFields(
+                metadata(ConceptType.TRIDA), effective, twin);
+
+        assertThat(edit.getIsPublic()).isTrue();
+        assertThat(edit.getPrivacyProvisions()).as("the carried local provision is replaced by none").isEmpty();
     }
 
     @Test
     void goingPrivate_withNullProvisions_isRejected() {
-        Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY);
+        Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY, PROVISIONS);
 
-        assertThatThrownBy(() -> operation.resolvePublicPrivateSync(accepted, nkd(List.of("Neveřejný údaj"), null)))
+        assertThatThrownBy(() -> operation.resolvePublicPrivateSync(accepted, BOTH_DEVIATE,
+                nkd(List.of("Neveřejný údaj"), null)))
                 .isInstanceOf(OntologyValidationException.class)
                 .hasMessageContaining("neobsahuje platné ustanovení");
     }
 
     @Test
     void goingPrivate_withOnlyNullAndBlankProvisions_isRejected() {
-        Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY);
+        Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY, PROVISIONS);
         OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Neveřejný údaj"), Arrays.asList(null, "  "));
 
-        assertThatThrownBy(() -> operation.resolvePublicPrivateSync(accepted, twin))
+        assertThatThrownBy(() -> operation.resolvePublicPrivateSync(accepted, BOTH_DEVIATE, twin))
                 .isInstanceOf(OntologyValidationException.class);
     }
 
     @Test
-    void goingPrivate_skipsBlankEntriesAndCoSyncsTheProvision() {
+    void goingPrivate_withoutTheProvisionAccepted_isRejected() {
         Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY);
+        OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Neveřejný údaj"), List.of(PROVISION_IRI));
+
+        assertThatThrownBy(() -> operation.resolvePublicPrivateSync(accepted, BOTH_DEVIATE, twin))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining("vyberte k převzetí i ustanovení");
+    }
+
+    @Test
+    void goingPrivate_withTheProvisionAccepted_addsNothing() {
+        Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY, PROVISIONS);
         OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Neveřejný údaj"), Arrays.asList(" ", PROVISION_IRI));
 
-        assertThat(operation.resolvePublicPrivateSync(accepted, twin))
-                .containsExactly(WorkingCopySyncFields.IS_PUBLIC_KEY, "ustanovení-dokládající-neveřejnost-údaje");
+        assertThat(operation.resolvePublicPrivateSync(accepted, BOTH_DEVIATE, twin)).isEqualTo(accepted);
+    }
+
+    @Test
+    void goingPrivate_whenTheProvisionDoesNotDeviate_needsOnlyTheFlag() {
+        Set<String> accepted = Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY);
+        OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Neveřejný údaj"), List.of(PROVISION_IRI));
+
+        assertThat(operation.resolvePublicPrivateSync(accepted, Set.of(WorkingCopySyncFields.IS_PUBLIC_KEY), twin))
+                .isEqualTo(accepted);
+    }
+
+    // ---- objekt/subjekt -----------------------------------------------------------------------------
+
+    @Test
+    void twinWithBothRoles_isRejected() {
+        OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Třída", "Typ objektu práva", "Typ subjektu práva"), null);
+
+        assertThatThrownBy(() -> operation.requireSingleRole(Set.of(WorkingCopySyncFields.OBJECT_SUBJECT_TYPE_KEY), twin))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining("současně typem objektu i typem subjektu");
+    }
+
+    @Test
+    void twinWithBothRoles_isFineWhenTheRoleIsNotAccepted() {
+        OntologyDetailModel.ConceptDetailModel twin = nkd(List.of("Typ objektu práva", "Typ subjektu práva"), null);
+
+        assertThatCode(() -> operation.requireSingleRole(Set.of("popis"), twin)).doesNotThrowAnyException();
     }
 
     // ---- accepted-key validation ------------------------------------------------------------------

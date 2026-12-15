@@ -7,5 +7,5 @@ import jakarta.validation.constraints.NotNull;
 
 /** The names the edit form would save: merged into the current names as the edit itself merges them. */
 public record RenameImpactRequest(
-        @NotNull @Valid @Schema(requiredMode = Schema.RequiredMode.REQUIRED) NameModel nameModel) {
+        @NotNull(message = "Název je povinný.") @Valid @Schema(requiredMode = Schema.RequiredMode.REQUIRED) NameModel nameModel) {
 }

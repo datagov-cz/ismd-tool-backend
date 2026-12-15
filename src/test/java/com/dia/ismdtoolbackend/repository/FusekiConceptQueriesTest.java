@@ -149,6 +149,16 @@ class FusekiConceptQueriesTest {
     }
 
     @Test
+    @DisplayName("fetchConceptHierarchy: reads the IRI domain alongside the links; a blank domain is no domain")
+    void hierarchyCarriesDomain() {
+        store(GRAPH, "pojem:osoba rdfs:domain pojem:subjekt, [] ; skos:broader pojem:subjekt .");
+        store(OTHER_GRAPH, "pojem:adresa rdfs:domain [] .");
+
+        assertThat(queries.fetchConceptHierarchy(OSOBA, GRAPH).domain()).isEqualTo(SUBJEKT);
+        assertThat(queries.fetchConceptHierarchy(Ttl.POJEM + "adresa", OTHER_GRAPH).domain()).isNull();
+    }
+
+    @Test
     @DisplayName("fetchConceptHierarchy: links outside the concept's own graph are not read")
     void hierarchyIsGraphScoped() {
         store(GRAPH, "pojem:osoba a skos:Concept .");
@@ -158,6 +168,7 @@ class FusekiConceptQueriesTest {
 
         assertThat(links.broader()).isEmpty();
         assertThat(links.exactMatch()).isEmpty();
+        assertThat(links.domain()).isNull();
     }
 
     @Test

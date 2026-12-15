@@ -252,4 +252,21 @@ class ConceptEditorLanguageMergeTest extends ConceptEditorTestBase {
         assertThat(result.get(DEFAULT_LANG)).as("blank tag stored under DEFAULT_LANG").isEqualTo("Bez jazyka");
         assertThat(result.get("xx")).as("the non-default seed survives the merge").isEqualTo("Seed");
     }
+
+    /** The IRI follows the stored Czech name, whatever languages the payload carries. */
+    @Test
+    void anEnglishOnlyNamePayloadDoesNotRename() {
+        String iri = DEFAULT_NS + "pojem/osoba";
+        model.createResource(iri).addProperty(SKOS.prefLabel, "Osoba", "cs").addProperty(RDF.type, SKOS.Concept);
+        NameModel name = new NameModel();
+        name.setName(Map.of("en", "Person"));
+        stubCommonNull();
+        classConceptEditModel.setNameModel(name);
+
+        ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+        assertThat(result.iriChanged).isFalse();
+        assertThat(langValues(model.getResource(iri), SKOS.prefLabel))
+                .isEqualTo(Map.of("cs", "Osoba", "en", "Person"));
+    }
 }

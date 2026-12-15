@@ -82,3 +82,9 @@ databaseChangeLog:
       file: db/changelog/v1/029-ontologies-graph-name-unique.yaml
   - include:
       file: db/changelog/v1/030-create-rename-event.yaml
+  - include:
+      file: db/changelog/v1/031-diagram-node-hidden-properties.yaml
+  - include:
+      file: db/changelog/v1/032-edit-revision.yaml
+  - include:
+      file: db/changelog/v1/033-concepts-in-tezaurus-deprecated.yaml

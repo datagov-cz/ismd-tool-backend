@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.creator;
 
-import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.DigitalObjectModel;
@@ -27,7 +27,6 @@ import java.util.Map;
 
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 import static com.dia.ismdtoolbackend.testsupport.rdf.Ttl.iris;
-import static com.dia.ismdtoolbackend.testsupport.rdf.Ttl.literals;
 import static com.dia.ismdtoolbackend.testsupport.rdf.Ttl.types;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,7 +82,7 @@ class ConceptCreatorTest {
                 m.setOntologyGraphName(GRAPH);
                 m.setType("subjekt");
                 m.setIsPublic(true);
-                m.setPrivacyProvisions(List.of(""));
+                m.setPrivacyProvisions(List.of());
                 m.setDescriptionModel(Texts.description("cs", "Test description"));
                 m.setDefinitionModel(Texts.definition("cs", " Test definition "));
                 m.setAltNameModel(Texts.altName("cs", "Alt name", "Druhý název"));
@@ -142,17 +141,20 @@ class ConceptCreatorTest {
             assertThat(created.getURI()).isEqualTo(custom);
         }
 
+        /** Every create path builds through here, so none can skip the validation. */
         @Test
-        void nameWithoutCzechFallsBackToAnotherLanguageForTheIri() {
+        void invalidInputIsRejectedListingEveryProblem() {
             ClassConceptModel model = ConceptModels.trida("x", m -> {
-                m.setType("objekt");
-                m.setNameModel(Texts.name(byLang("en", "Person", "de", " ")));
+                m.setNameModel(Texts.name(byLang("en", "Person")));
+                m.setExactMatch(List.of("not-a-valid-iri"));
+                m.setCodeListIri(CODE_LIST);
             });
 
-            Resource created = conceptCreator.createSingleConcept(model);
-
-            assertThat(created.getURI()).isEqualTo(DEFAULT_NS + "pojem/person");
-            assertThat(literals(created.getModel(), created.getURI(), SKOS.prefLabel)).containsExactly("Person@en");
+            assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
+                    .isExactlyInstanceOf(ConceptValidationException.class)
+                    .hasMessage("Neplatné hodnoty při vytváření pojmu: Název pojmu musí obsahovat českou variantu"
+                            + " (cs).; exactMatch='not-a-valid-iri' (neplatné IRI); Je uvedeno IRI číselníku, ale"
+                            + " chybí IRI zastřešující datové sady v NKOD");
         }
 
         @Test
@@ -160,8 +162,8 @@ class ConceptCreatorTest {
             ClassConceptModel model = ConceptModels.trida("x", m -> {
                 m.setType("objekt");
                 m.setNameModel(Texts.name(byLang("cs", "Osoba")));
-                m.setDescriptionModel(Texts.description(byLang(" ", "Popis", "en", "")));
-                m.setDefinitionModel(Texts.definition(byLang("", "Definice")));
+                m.setDescriptionModel(Texts.description(byLang("cs", "Popis", "en", "")));
+                m.setDefinitionModel(Texts.definition(byLang("cs", "Definice")));
                 m.setAltNameModel(Texts.altNames(Map.of(" ", List.of("Alias", " "))));
             });
 
@@ -197,19 +199,6 @@ class ConceptCreatorTest {
         }
 
         @Test
-        void conceptWithoutANameGetsTheUnnamedIri() {
-            ClassConceptModel model = ConceptModels.trida("x", m -> {
-                m.setType("objekt");
-                m.setNameModel(Texts.name(Map.of()));
-            });
-
-            Resource created = conceptCreator.createSingleConcept(model);
-
-            assertThat(created.getURI()).isEqualTo(DEFAULT_NS + "pojem/unnamed");
-            assertThat(created.hasProperty(SKOS.prefLabel)).isFalse();
-        }
-
-        @Test
         void broaderConceptsAreWrittenAsSubClassOfOnly() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Dítě", m -> {
                 m.setType("objekt");
@@ -236,7 +225,7 @@ class ConceptCreatorTest {
         void governanceItemsAgendaAisAndPpdfAreWritten() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Třída", m -> {
                 m.setType("subjekt");
-                m.setSharingMethod(List.of("nesdílené", " "));
+                m.setSharingMethod(List.of("nesdílené"));
                 m.setAcquisitionMethod("vlastní");
                 m.setContentType("provozní");
                 m.setAgendaCode("A123");
@@ -255,14 +244,14 @@ class ConceptCreatorTest {
         }
 
         @Test
-        void blankOrInvalidGovernanceValuesWriteNothing() {
+        void blankGovernanceValuesWriteNothing() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Třída", m -> {
                 m.setType("subjekt");
-                m.setSharingMethod(List.of("   "));
+                m.setSharingMethod(List.of());
                 m.setAcquisitionMethod("");
                 m.setContentType(" ");
-                m.setAgendaCode("not-an-agenda");
-                m.setAgendaSystemCode("not-an-ais");
+                m.setAgendaCode(" ");
+                m.setAgendaSystemCode("");
             }));
 
             for (Property property : List.of(SHARING, ACQUISITION, CONTENT_TYPE, AGENDA, AIS, PPDF)) {
@@ -298,43 +287,6 @@ class ConceptCreatorTest {
             Resource codeList = created.getPropertyResourceValue(CODE_LIST_LINK);
             assertThat(iris(codeList, Ttl.property(OFN_NAMESPACE_LEGAL + MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU)))
                     .containsExactly(DATASET);
-        }
-
-        @Test
-        void datasetWithoutCodeListIriIsRejected() {
-            ClassConceptModel model = ConceptModels.trida("Cíl", m -> {
-                m.setType("objekt");
-                m.setCodeListDataset(DATASET);
-            });
-
-            assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
-                    .isExactlyInstanceOf(OntologyInputException.class)
-                    .hasMessage("Je uvedena datová sada v NKOD, ale chybí IRI číselníku");
-        }
-
-        @Test
-        void codeListIriWithoutDatasetIsRejected() {
-            ClassConceptModel model = ConceptModels.trida("Cíl", m -> {
-                m.setType("objekt");
-                m.setCodeListIri(CODE_LIST);
-            });
-
-            assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
-                    .isExactlyInstanceOf(OntologyInputException.class)
-                    .hasMessage("Je uvedeno IRI číselníku, ale chybí IRI zastřešující datové sady v NKOD");
-        }
-
-        @Test
-        void datasetOutsideNkodIsRejected() {
-            ClassConceptModel model = ConceptModels.trida("Cíl", m -> {
-                m.setType("objekt");
-                m.setCodeListIri(CODE_LIST);
-                m.setCodeListDataset("https://example.org/dataset");
-            });
-
-            assertThatThrownBy(() -> conceptCreator.createSingleConcept(model))
-                    .isExactlyInstanceOf(OntologyInputException.class)
-                    .hasMessage("Neplatná URL datové sady v NKOD: https://example.org/dataset");
         }
 
         @Test
@@ -381,10 +333,10 @@ class ConceptCreatorTest {
         }
 
         @Test
-        void nonEliAndBlankLegalSourcesAreSkipped() {
+        void blankLegalSourcesAreSkipped() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.vztah("Vztah", m -> {
-                m.setDefiningLegalSource(List.of(ELI + "2020/5", "http://example.org/not-eli-def", " "));
-                m.setRelatedLegalSource(List.of("http://example.org/not-eli-rel", ELI + "2021/10"));
+                m.setDefiningLegalSource(List.of(ELI + "2020/5", " "));
+                m.setRelatedLegalSource(List.of(" ", ELI + "2021/10"));
             }));
 
             assertThat(iris(created, DEFINING_LEGAL)).containsExactly(ELI + "2020/5");
@@ -404,13 +356,11 @@ class ConceptCreatorTest {
         }
 
         @Test
-        void nonLegalSourcesAreDigitalObjectsAndInvalidUrlsAreSkipped() {
+        void nonLegalSourcesAreDigitalObjects() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Třída", m -> {
                 m.setType("subjekt");
                 m.setDefiningNonLegalSource(List.of(
-                        new DigitalObjectModel("Doc A", "Popis A", "https://example.org/doc1"),
-                        new DigitalObjectModel("Bez url", null, " "),
-                        new DigitalObjectModel("Špatná url", null, "not a url")));
+                        new DigitalObjectModel("Doc A", "Popis A", "https://example.org/doc1")));
                 m.setRelatedNonLegalSource(List.of(new DigitalObjectModel(null, " ", "https://example.org/doc2")));
             }));
 
@@ -426,10 +376,10 @@ class ConceptCreatorTest {
         }
 
         @Test
-        void onlyValidExactMatchIrisAreWritten() {
+        void exactMatchIrisAreTrimmedAndBlankOnesSkipped() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Třída", m -> {
                 m.setType("subjekt");
-                m.setExactMatch(List.of("http://example.org/exact-valid", "not-a-valid-iri", "", " http://example.org/two "));
+                m.setExactMatch(List.of("http://example.org/exact-valid", "", " http://example.org/two "));
             }));
 
             assertThat(iris(created, SKOS.exactMatch))
@@ -460,7 +410,7 @@ class ConceptCreatorTest {
         void nonPublicWithAProvisionIsNeverejnyUdajWithTheOfnProvisionOnly() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.vztah("Soukromý vztah", m -> {
                 m.setIsPublic(false);
-                m.setPrivacyProvisions(List.of(PROVISION, "http://example.org/not-eli"));
+                m.setPrivacyProvisions(List.of(PROVISION, " "));
             }));
 
             assertThat(types(created.getModel(), created.getURI()))
@@ -472,27 +422,16 @@ class ConceptCreatorTest {
         }
 
         @Test
-        void nonPublicWithoutAValidProvisionHasNoClassification() {
+        void nonPublicWithoutAProvisionHasNoClassification() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.trida("Třída", m -> {
                 m.setType("objekt");
                 m.setIsPublic(false);
-                m.setPrivacyProvisions(List.of("http://example.org/not-eli-format"));
+                m.setPrivacyProvisions(List.of(" "));
             }));
 
             assertThat(types(created.getModel(), created.getURI()))
                     .doesNotContain(OFN_NAMESPACE_LEGAL + VEREJNY_UDAJ, OFN_NAMESPACE_LEGAL + NEVEREJNY_UDAJ);
             assertThat(created.hasProperty(NAMESPACE_PROVISION)).isFalse();
-        }
-
-        @Test
-        void publicWithAProvisionIsNotVerejnyUdaj() {
-            Resource created = conceptCreator.createSingleConcept(ConceptModels.vlastnost("Vlastnost", m -> {
-                m.setIsPublic(true);
-                m.setPrivacyProvisions(List.of(PROVISION));
-            }));
-
-            assertThat(types(created.getModel(), created.getURI()))
-                    .doesNotContain(OFN_NAMESPACE_LEGAL + VEREJNY_UDAJ, OFN_NAMESPACE_LEGAL + NEVEREJNY_UDAJ);
         }
     }
 
@@ -525,9 +464,6 @@ class ConceptCreatorTest {
         @ParameterizedTest(name = "data type \"{0}\" → range {1}")
         @CsvSource(nullValues = "NULL", value = {
                 "xsd:string, http://www.w3.org/2001/XMLSchema#string",
-                "SomeOtherClass, http://www.w3.org/2000/01/rdf-schema#Literal",
-                "xsd:notAType, http://www.w3.org/2000/01/rdf-schema#Literal",
-                "https://example.org/typ, http://www.w3.org/2000/01/rdf-schema#Literal",
                 "boolean, http://www.w3.org/2001/XMLSchema#boolean",
                 "dateTimeStamp, http://www.w3.org/2001/XMLSchema#dateTimeStamp",
                 "http://www.w3.org/2001/XMLSchema#date, http://www.w3.org/2001/XMLSchema#date",
@@ -544,7 +480,7 @@ class ConceptCreatorTest {
         @Test
         void propertyIsNeverAlsoAnObjectProperty() {
             Resource created = conceptCreator.createSingleConcept(ConceptModels.vlastnost("Vlastnost", m -> {
-                m.setDataType("SomeOtherClass");
+                m.setDataType("Literal");
                 m.setIsPublic(false);
             }));
 

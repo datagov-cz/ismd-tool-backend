@@ -244,6 +244,24 @@ class WorkingCopySyncFieldsTest {
     }
 
     @Test
+    void apply_objectSubject_fromATwinWithNoRole_clearsIt() {
+        ClassConceptEditModel klass = new ClassConceptEditModel();
+        fields.apply(WorkingCopySyncFields.OBJECT_SUBJECT_TYPE_KEY, klass,
+                ConceptDetailModel.builder().types(List.of("Třída")).build());
+
+        assertThat(klass.getType()).as("blank clears; null would leave the local role").isEmpty();
+    }
+
+    @Test
+    void apply_governanceItemNotOnTheList_staysAnIri_forTheValidatorToRefuse() {
+        String unknown = "https://data.dia.gov.cz/zdroj/číselníky/typy-obsahu-údajů/položky/neznámý";
+        ClassConceptEditModel klass = new ClassConceptEditModel();
+        fields.apply("typ-obsahu-údajů", klass, ConceptDetailModel.builder().contentType(unknown).build());
+
+        assertThat(klass.getContentType()).isEqualTo(unknown);
+    }
+
+    @Test
     void apply_isPublic_setsClassificationFromNkdTypes() {
         ConceptDetailModel publicNkd = ConceptDetailModel.builder()
                 .types(List.of("Třída", "Veřejný údaj")).build();
@@ -297,9 +315,9 @@ class WorkingCopySyncFieldsTest {
             .definingLegalSources(List.of("https://opendata.eselpoint.gov.cz/esel-esb/eli/cz/sb/2000/1/2000-01-01/dokument/norma/cast_1"))
             .relatedLegalSources(List.of("https://opendata.eselpoint.gov.cz/esel-esb/eli/cz/sb/2000/2/2000-01-01/dokument/norma/cast_2"))
             .description(Map.of("cs", "Popis z NKD"))
-            .sharingMethods(List.of("https://data.dia.gov.cz/zdroj/číselníky/způsoby-sdílení-údajů/položky/propojený-datový-fond"))
-            .acquisitionMethod("https://data.dia.gov.cz/zdroj/číselníky/způsoby-získání-údajů/položky/převzetí")
-            .contentType("https://data.dia.gov.cz/zdroj/číselníky/typy-obsahu-údajů/položky/osobní-údaj")
+            .sharingMethods(List.of("https://data.dia.gov.cz/zdroj/číselníky/způsoby-sdílení-údajů/položky/zpřístupňované-pro-výkon-agendy"))
+            .acquisitionMethod("https://data.dia.gov.cz/zdroj/číselníky/způsoby-získání-údajů/položky/jiných-agend")
+            .contentType("https://data.dia.gov.cz/zdroj/číselníky/typy-obsahu-údajů/položky/evidenční")
             .isPpdf(true)
             .ais("https://rpp-opendata.egon.gov.cz/odrpp/zdroj/isvs/1")
             .agenda("https://rpp-opendata.egon.gov.cz/odrpp/zdroj/agenda/A1")
@@ -315,9 +333,10 @@ class WorkingCopySyncFieldsTest {
                 new Object[]{"ekvivalentní-pojem", "exactMatch", NKD.getExactMatches()},
                 new Object[]{"definující-ustanovení-právního-předpisu", "definingLegalSource", NKD.getDefiningLegalSources()},
                 new Object[]{"související-ustanovení-právního-předpisu", "relatedLegalSource", NKD.getRelatedLegalSources()},
-                new Object[]{"způsob-sdílení-údajů", "sharingMethod", NKD.getSharingMethods()},
-                new Object[]{"způsob-získání-údajů", "acquisitionMethod", NKD.getAcquisitionMethod()},
-                new Object[]{"typ-obsahu-údajů", "contentType", NKD.getContentType()},
+                // NKD's code-list item IRI becomes the value the form sends.
+                new Object[]{"způsob-sdílení-údajů", "sharingMethod", List.of("zpřístupňované pro výkon agendy")},
+                new Object[]{"způsob-získání-údajů", "acquisitionMethod", "jiných agend"},
+                new Object[]{"typ-obsahu-údajů", "contentType", "evidenční"},
                 new Object[]{"je-ppdf", "isInPPDF", Boolean.TRUE},
                 new Object[]{WorkingCopySyncFields.IS_PUBLIC_KEY, "isPublic", Boolean.FALSE},
                 new Object[]{"ais", "agendaSystemCode", NKD.getAis()},

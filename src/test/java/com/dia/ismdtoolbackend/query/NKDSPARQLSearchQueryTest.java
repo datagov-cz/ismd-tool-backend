@@ -4,6 +4,8 @@ package com.dia.ismdtoolbackend.query;
 import com.dia.ismdtoolbackend.enums.RelationType;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
@@ -35,6 +37,32 @@ class NKDSPARQLSearchQueryTest {
         assertThat(query).contains("\"osoba*\"");
         assertThat(query).contains("LIMIT 20");
         assertThat(query).contains("OFFSET 0");
+    }
+
+    /** Virtuoso FT370 rejects a wildcard word under 4 characters, so a shorter last word matches whole. */
+    @ParameterizedTest(name = "''{0}'' -> {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            osob          | osob*
+            dat           | dat
+            zák           | zák
+            právní akt    | právní akt
+            akt právní    | akt právní*
+            """)
+    void bifContainsPhrase_wildcardsOnlyLastWordOfFourOrMore(String term, String phrase) {
+        assertThat(NKDSPARQLSearchQuery.bifContainsPhrase(term)).isEqualTo("'\"" + phrase + "\"'");
+    }
+
+    @Test
+    void allSearchQueries_threeCharTerm_carryNoWildcard() {
+        List<String> queries = List.of(
+                NKDSPARQLSearchQuery.buildOntologySearchQuery("dat", "cs", 20, 0, SAMPLE_CANDIDATE_IRIS),
+                NKDSPARQLSearchQuery.buildOntologySearchCountQuery("dat", SAMPLE_CANDIDATE_IRIS),
+                NKDSPARQLSearchQuery.buildConceptSearchQuery("dat", "cs", 20, 0, null, null, null),
+                NKDSPARQLSearchQuery.buildConceptSearchCountQuery("dat", null, null, null));
+
+        assertThat(queries).allSatisfy(query -> assertThat(query)
+                .contains("bif:contains '\"dat\"'")
+                .doesNotContain("dat*"));
     }
 
     @Test

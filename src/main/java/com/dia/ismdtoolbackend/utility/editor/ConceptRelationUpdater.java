@@ -8,7 +8,7 @@ import org.apache.jena.vocabulary.RDFS;
 import java.util.*;
 
 import static com.dia.ismdtoolbackend.utility.editor.ConceptEditStatements.*;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Edits the links of a concept to other resources: exact matches, hierarchy, domain and range. */
 class ConceptRelationUpdater {

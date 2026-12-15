@@ -72,7 +72,7 @@ Vytvoření pojmu a odebrání uzlu jsou okamžité/lokální; **strukturální 
 | 4 | Změnit rodičovskou třídu vlastnosti | změnit u VLASTNOSTi `domain` (`rdfs:domain`) | 1 editace |
 | 5 | Nastavit doménu vlastnosti bez domény | doplnit u VLASTNOSTi `domain` | 1 editace |
 | 6 | Převést vztah na hierarchii | přidat hierarchický odkaz na cílovou třídu, pak smazat VZTAH | 2 volání — **jedna jednotka, vše nebo nic** |
-| 7 | Odebrat vlastnost/vztah *z plátna* | jen odebrání řádku uzlu | žádné (není to změna RDF) |
+| 7 | Odebrat vlastnost/vztah *z plátna* | záznam v seznamu skrytých / odebrání řádku hrany | žádné (není to změna RDF) |
 
 **Hierarchie na plátně je jen pro třídy.** „Nadřazenost" mezi třídami je `subClassOf` (`broaderConcept`). Ekvivalenty pro vlastnosti a vztahy (`subPropertyOf`) **nejsou součástí diagramu** — proč, viz „Hrany jsou projekce" níže. „Ekvivalent" (op 3) znamená `skos:exactMatch`, nezávislý symetrický predikát — *ne* orientovanou hierarchii a *ne* jediný přepínač „typu hierarchie".
 
@@ -95,6 +95,8 @@ Z toho plyne, že **tažení konce hrany je editace pojmu** (přesměrování š
 **Členství a projekce jsou dvě různé otázky.** Projekce odpovídá, zda hrana *může* být nakreslena (oba konce na plátně, trojice v RDF); členství odpovídá, zda *má*. Hrana, kterou uživatel nikdy neumístil, se nekreslí, i když se projektuje — je to tentýž stav jako třída, která ve slovníku existuje, ale nebyla přetažena na plátno. Právě díky tomu mohou na plátně být dvě třídy bez vztahu mezi nimi. Členství může projektovatelnou hranu jen skrýt, nikdy neoživí neprojektovatelnou, takže **hrana nikdy nezůstane viset na jednom konci**: ztráta konce ji přestane kreslit, ať už její řádek říká cokoli.
 
 **Nekompletní pojmy žijí mimo plátno.** VZTAH bez jednoho konce nebo VLASTNOST bez domény se prostě nekreslí — není k čemu je připojit. Nic to nestojí, protože umístění *je* dokončení: takový pojem se na plátno dostane přetažením z detailu slovníku a to přetažení chybějící konec doplní. Model hran a řádků tak nikdy nemusí reprezentovat rozestavěný pojem, což je jediná věc, kterou starší model „uzel na pojem" uměl vyjádřit a tento neumí.
+
+**Řádky vlastností jsou živé čtení.** Každá VLASTNOST slovníku, jejíž doména (nasazená ⊕ RDF) je třída na plátně, se v ní vykreslí jako řádek, takže vlastnost vytvořená ve formuláři pojmu se objeví bez umisťování. Tím byly 7. 12. 2026 na žádost klienta nahrazeny kurátorované řádky: při kurátorství se vlastnost přidaná po umístění třídy na plátno nikdy nedostala. Odebrání řádku ho skryje jen v dané třídě (`hidden_properties_json`, rozvržení, nic se nenasazuje); vlastnost se pak v postranním panelu ukáže jako neumístěná a lze ji přetáhnout na jinou třídu, čímž se nasadí její nová `domain`. Skrytí nikdy nebrání zobrazení později vytvořených vlastností. `visible_properties_json` zůstává jako naposledy vykreslený seznam, aby vlastnost smazaná pod plátnem dál svítila jako řádek `stale`.
 
 **Právě tato neviditelnost je důvod, proč jsou overlays přírůstkové.** Konec mimo plátno znamená nasazený overlay, který žádné čtení nevystaví — viz sekce o asymetrii výše.
 

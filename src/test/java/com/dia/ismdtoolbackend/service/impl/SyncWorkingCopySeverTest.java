@@ -175,7 +175,8 @@ class SyncWorkingCopySeverTest {
         metadata.setUpdatedAt(java.time.LocalDateTime.of(2026, 11, 18, 10, 1));
 
         assertThatThrownBy(() -> service.applySync(CONCEPT_ID, plan))
-                .isInstanceOf(OntologyValidationException.class)
+                .as("409 EDIT_CONFLICT, not a validation error")
+                .isInstanceOf(com.dia.ismdtoolbackend.exception.EditConflictException.class)
                 .hasMessageContaining("mezitím upraven");
         verify(editOperation, never()).editConcept(anyLong(), any(), anyBoolean(), any());
     }
@@ -416,9 +417,45 @@ class SyncWorkingCopySeverTest {
         verify(editOperation, never()).editConcept(anyLong(), any(), anyBoolean(), any());
     }
 
+    private static final List<String> FLAG_AND_PROVISION =
+            List.of(WorkingCopySyncFields.IS_PUBLIC_KEY, WorkingCopySyncFields.PRIVACY_PROVISIONS_KEY);
+
     @Test
-    void syncToPrivate_withValidProvision_coSyncsTheProvision() {
+    void syncToPrivate_flagWithoutTheProvision_isRejected400() {
         publicLocal_privateNkd(List.of("https://provision/§1"));
+
+        assertThatThrownBy(() -> sync(CONCEPT_ID, List.of(WorkingCopySyncFields.IS_PUBLIC_KEY)))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining("vyberte k převzetí i ustanovení");
+        verify(editOperation, never()).editConcept(anyLong(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void syncToPrivate_withTheProvision_writesBoth() {
+        publicLocal_privateNkd(List.of("https://provision/§1"));
+
+        sync(CONCEPT_ID, FLAG_AND_PROVISION);
+
+        ArgumentCaptor<com.dia.ismdtoolbackend.models.concept.ConceptEditModel> edit =
+                ArgumentCaptor.forClass(com.dia.ismdtoolbackend.models.concept.ConceptEditModel.class);
+        verify(editOperation).editConcept(anyLong(), edit.capture(), eq(false), any());
+        var klass = (com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel) edit.getValue();
+        assertThat(klass.getIsPublic()).isFalse();
+        assertThat(klass.getPrivacyProvisions()).isEqualTo(List.of("https://provision/§1"));
+        assertThat(metadata.getIsPublished()).as("everything deviating accepted → no sever").isTrue();
+    }
+
+    @Test
+    void syncToPublic_clearsTheProvision_andCountsItAsAccepted() {
+        OntologyDetailModel.ConceptDetailModel local = OntologyDetailModel.ConceptDetailModel.builder()
+                .name(Map.of("cs", "Obec")).types(List.of("Třída", "Neveřejný údaj"))
+                .privacyProvisions(List.of("https://provision/§1")).build();
+        OntologyDetailModel.ConceptDetailModel published = OntologyDetailModel.ConceptDetailModel.builder()
+                .name(Map.of("cs", "Obec")).types(List.of("Třída", "Veřejný údaj")).privacyProvisions(List.of()).build();
+        GetConceptDto dto = new GetConceptDto();
+        dto.setConceptDetail(local);
+        when(detailReader.getConceptDetail(SLUG)).thenReturn(dto);
+        when(nkdSparqlClient.fetchPublishedConcept(anyString())).thenReturn(Optional.of(published));
 
         sync(CONCEPT_ID, List.of(WorkingCopySyncFields.IS_PUBLIC_KEY));
 
@@ -426,21 +463,30 @@ class SyncWorkingCopySeverTest {
                 ArgumentCaptor.forClass(com.dia.ismdtoolbackend.models.concept.ConceptEditModel.class);
         verify(editOperation).editConcept(anyLong(), edit.capture(), eq(false), any());
         var klass = (com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel) edit.getValue();
-        assertThat(klass.getIsPublic()).isFalse();
-        assertThat(klass.getPrivacyProvisions())
-                .as("the twin's provision is co-synced so the private classification is valid")
-                .isEqualTo(List.of("https://provision/§1"));
+        assertThat(klass.getIsPublic()).isTrue();
+        assertThat(klass.getPrivacyProvisions()).isEmpty();
+        assertThat(metadata.getIsPublished()).as("the cleared provision is part of going public → no sever").isTrue();
     }
 
     @Test
-    void syncToPrivate_coSyncedProvisionCountsAsAccepted_soNoSever() {
-        // The only two deviations are public/private and its own required provision. Accepting public/private
-        // co-syncs the provision, and that coupled provision counts as accepted → faithful copy, not severed.
-        publicLocal_privateNkd(List.of("https://provision/§1"));
+    void aValueTheEditRefuses_isReportedAsComingFromNkd() {
+        deviatingOn("definice");
+        when(editOperation.editConcept(anyLong(), any(), anyBoolean(), any())).thenThrow(
+                new com.dia.ismdtoolbackend.exception.ConceptValidationException("Neplatné hodnoty v úpravě pojmu",
+                        "definingLegalSource='x' (není kanonické e-Sbírka ELI IRI)"));
 
-        sync(CONCEPT_ID, List.of(WorkingCopySyncFields.IS_PUBLIC_KEY));
+        assertThatThrownBy(() -> sync(CONCEPT_ID, List.of("definice")))
+                .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                .hasMessage("Hodnoty převzaté z NKD nelze uložit: definingLegalSource='x' (není kanonické e-Sbírka ELI IRI)");
+    }
 
-        assertThat(metadata.getIsPublished()).as("coupled provision counts as accepted → must not sever").isTrue();
-        verify(conceptMetadataRepository, never()).save(any());
+    @Test
+    void aOneSentenceRefusal_keepsItsWholeMessage() {
+        deviatingOn("definice");
+        when(editOperation.editConcept(anyLong(), any(), anyBoolean(), any())).thenThrow(
+                new com.dia.ismdtoolbackend.exception.ConceptValidationException("Název je příliš dlouhý."));
+
+        assertThatThrownBy(() -> sync(CONCEPT_ID, List.of("definice")))
+                .hasMessage("Hodnoty převzaté z NKD nelze uložit: Název je příliš dlouhý.");
     }
 }

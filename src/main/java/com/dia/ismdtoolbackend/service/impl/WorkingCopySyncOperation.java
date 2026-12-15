@@ -15,6 +15,8 @@ import com.dia.ismdtoolbackend.utility.published.WorkingCopySyncFields;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
+import com.dia.ismdtoolbackend.exception.ConceptValidationException;
+import com.dia.ismdtoolbackend.exception.EditConflictException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +39,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.NEVEREJNY_UDAJ;
+import static com.dia.ismdtoolbackend.constants.VocabularyConstants.TOP_JSON_LD;
+import static com.dia.ismdtoolbackend.constants.VocabularyConstants.TSP_JSON_LD;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.OFN_NAMESPACE_LEGAL;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.USTANOVENI_NEVEREJNOST;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.VEREJNY_UDAJ;
@@ -47,6 +51,8 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 class WorkingCopySyncOperation {
+
+    static final String NKD_VALUES_REFUSED = "Hodnoty převzaté z NKD nelze uložit";
 
     private final ConceptMetadataRepository conceptMetadataRepository;
     private final JenaTDB2Repository jenaTDB2Repository;
@@ -96,16 +102,16 @@ class WorkingCopySyncOperation {
         Set<String> deviatingKeys = syncFields.deviatingSyncableKeys(deviation);
         Set<String> accepted = new LinkedHashSet<>(fieldsToAccept);
         validateAcceptedKeys(accepted, deviatingKeys);
-        // Going private requires a valid provision; accepting the flag pulls the twin's provisions in.
-        Set<String> effectiveAccepted = resolvePublicPrivateSync(accepted, nkdConcept);
+        requireSingleRole(accepted, nkdConcept);
+        // Going private needs the twin's provision accepted too; going public clears the local provisions.
+        Set<String> effectiveAccepted = resolvePublicPrivateSync(accepted, deviatingKeys, nkdConcept);
 
         ConceptEditModel editModel = buildEditModelFromAcceptedFields(metadata, effectiveAccepted, nkdConcept);
         requireOwnTargetsLive(metadata, editModel);
         // Sever iff the user took only SOME of what deviates: they have chosen to diverge, so the concept
         // stops being a working copy. Accepting everything leaves it a faithful copy, still tracked.
-        // Uses the EFFECTIVE accepted set: a privacy provision co-synced by accepting public/private is
-        // part of that one coupled decision, so it counts as accepted (a private twin whose only other
-        // deviation is its own required provision stays a faithful working copy, not severed).
+        // Uses the EFFECTIVE accepted set: provisions cleared by going public are part of that one decision,
+        // so they count as accepted.
         Set<String> acceptedForSever = intersect(effectiveAccepted, deviatingKeys);
         return new SyncPlan(metadata.getUpdatedAt(), metadata.getSlug(), editModel,
                 acceptedForSever.size() < deviatingKeys.size(), acceptedForSever.size(), deviatingKeys.size(),
@@ -120,13 +126,18 @@ class WorkingCopySyncOperation {
      */
     String applySync(Long conceptId, SyncPlan plan) {
         ConceptMetadataEntity locked = accessGuard.fetchAndValidateMetadata(conceptId, true);
-        requireWorkingCopy(locked);
         if (!Objects.equals(locked.getUpdatedAt(), plan.updatedAt())) {
-            throw new OntologyValidationException(
+            throw new EditConflictException(
                     "Pojem byl mezitím upraven. Načtěte jej znovu a synchronizaci zopakujte.");
         }
-        // false: the sync keeps the IRI (the twin's) and owns the sever decision below.
-        editOperation.editConcept(conceptId, plan.editModel(), false, plan.nkd());
+        requireWorkingCopy(locked);
+        try {
+            // false: the sync keeps the IRI (the twin's) and owns the sever decision below.
+            editOperation.editConcept(conceptId, plan.editModel(), false, plan.nkd());
+        } catch (ConceptValidationException e) {
+            // The values came from NKD, not from the user's form.
+            throw new ConceptValidationException(NKD_VALUES_REFUSED, e.problems());
+        }
 
         if (plan.sever()) {
             ConceptMetadataEntity postEdit = accessGuard.fetchAndValidateMetadata(conceptId);
@@ -192,6 +203,19 @@ class WorkingCopySyncOperation {
         }
     }
 
+    /**
+     * A class has at most one role in ISMD, so a twin typed both objekt and subjekt cannot be taken over:
+     * writing either alone would misstate NKD.
+     */
+    void requireSingleRole(Set<String> accepted, OntologyDetailModel.ConceptDetailModel nkd) {
+        List<String> types = nkd.getTypes();
+        if (accepted.contains(WorkingCopySyncFields.OBJECT_SUBJECT_TYPE_KEY) && types != null
+                && types.contains(TOP_JSON_LD) && types.contains(TSP_JSON_LD)) {
+            throw new OntologyValidationException("Typ objektu/subjektu nelze převzít: publikovaný pojem v NKD je "
+                    + "současně typem objektu i typem subjektu práva, ISMD připouští jen jeden.");
+        }
+    }
+
     /** Every accepted key must be both known and actually deviating; {@code typ} is never acceptable. */
     void validateAcceptedKeys(Set<String> accepted, Set<String> deviatingKeys) {
         if (accepted.contains(WorkingCopySyncFields.TYPE_KEY)) {
@@ -219,40 +243,42 @@ class WorkingCopySyncOperation {
     }
 
     /**
-     * Public/private carries a validity condition: a concept is private only if it also has a valid privacy
-     * provision (see {@code updateDataClassification}, which silently drops the neveřejný marker otherwise).
-     * When the user accepts {@code veřejnost-údaje} and the NKD twin is private, this:
-     * <ol>
-     *   <li>verifies the twin actually carries a valid provision — 400 if not, so a private classification
-     *       can never land as an invalid (silently-public) shape;</li>
-     *   <li>co-syncs {@code ustanovení-dokládající-neveřejnost-údaje} so the accepted "make it private" is
-     *       self-consistent — the flag and its required provision are written together.</li>
-     * </ol>
-     * Going public needs neither. Returns the effective accepted set (with the provision key added when
-     * required); the user's original {@code accepted} set is left untouched so the sever arithmetic is
-     * unaffected by the auto-added key.
+     * Public/private and its provisions are one decision. When the user accepts {@code veřejnost-údaje}:
+     * <ul>
+     *   <li>going private, the twin must carry a provision and, when it deviates, the user must accept it too,
+     *       else 400; the provision then passes the edit's ELI rule or the sync is refused;</li>
+     *   <li>going public, the local provisions are cleared: a public concept carries none.</li>
+     * </ul>
+     * Returns the effective accepted set; the user's {@code accepted} set is left untouched.
      */
-    Set<String> resolvePublicPrivateSync(
-            Set<String> accepted, OntologyDetailModel.ConceptDetailModel nkd) {
+    Set<String> resolvePublicPrivateSync(Set<String> accepted, Set<String> deviatingKeys,
+                                         OntologyDetailModel.ConceptDetailModel nkd) {
         if (!accepted.contains(WorkingCopySyncFields.IS_PUBLIC_KEY)) {
             return accepted;
         }
         Boolean nkdPublic = WorkingCopySyncFields.publicFromTypes(nkd.getTypes());
-        if (!Boolean.FALSE.equals(nkdPublic)) {
-            return accepted;   // going public (or no marker) — no provision needed
+        if (Boolean.TRUE.equals(nkdPublic)) {
+            Set<String> effective = new LinkedHashSet<>(accepted);
+            effective.add(WorkingCopySyncFields.PRIVACY_PROVISIONS_KEY);   // the twin's: none
+            return effective;
         }
-        // Going private: the twin MUST carry a valid provision, or the private shape would be invalid.
+        if (!Boolean.FALSE.equals(nkdPublic)) {
+            return accepted;
+        }
         List<String> nkdProvisions = nkd.getPrivacyProvisions();
-        boolean hasValidProvision = nkdProvisions != null
+        boolean hasProvision = nkdProvisions != null
                 && nkdProvisions.stream().anyMatch(p -> p != null && !p.trim().isEmpty());
-        if (!hasValidProvision) {
+        if (!hasProvision) {
             throw new OntologyValidationException(
                     "Nelze synchronizovat neveřejnost údaje: publikovaný pojem v NKD neobsahuje platné "
                             + "ustanovení dokládající neveřejnost.");
         }
-        Set<String> effective = new LinkedHashSet<>(accepted);
-        effective.add("ustanovení-dokládající-neveřejnost-údaje");
-        return effective;
+        if (deviatingKeys.contains(WorkingCopySyncFields.PRIVACY_PROVISIONS_KEY)
+                && !accepted.contains(WorkingCopySyncFields.PRIVACY_PROVISIONS_KEY)) {
+            throw new OntologyValidationException("Neveřejnost údaje lze převzít jen spolu s ustanovením "
+                    + "dokládajícím neveřejnost: vyberte k převzetí i ustanovení.");
+        }
+        return accepted;
     }
 
     /**

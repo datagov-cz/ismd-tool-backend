@@ -35,6 +35,6 @@ public class UserController {
         log.debug("Returning user info: userId={}, roles={}, isAdmin={}",
                 userInfo.getUserId(), userInfo.getRoles(), userInfo.isAdmin());
 
-        return ApiResponseDto.success(userInfo, "User info retrieved successfully");
+        return ApiResponseDto.success(userInfo, "Údaje o uživateli načteny.");
     }
 }

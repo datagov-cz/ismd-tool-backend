@@ -30,7 +30,7 @@ class ConceptEditorErrorHandlingTest extends ConceptEditorTestBase {
 
         assertThatThrownBy(() -> conceptEditor.editConcept(missingIri, classConceptEditModel, model, null))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Concept with IRI " + missingIri + " not found in the model");
+                .hasMessage("Pojem " + missingIri + " v úložišti RDF chybí.");
     }
 
     @Test
