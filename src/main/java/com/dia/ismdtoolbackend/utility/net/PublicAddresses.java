@@ -9,7 +9,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -20,11 +22,16 @@ public final class PublicAddresses {
 
     private static final byte[] IPV4_COMPATIBLE_PREFIX = new byte[12];
     private static final byte[] NAT64_PREFIX = {0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0};
+    /** Azure's platform endpoint (WireServer): in a public range, reachable from every Azure host. */
+    private static final byte[] AZURE_PLATFORM = {(byte) 168, 63, (byte) 129, 16};
 
     private PublicAddresses() {
     }
 
-    /** Loopback, private, link-local (cloud metadata), CGNAT, multicast, reserved and their IPv6 forms. */
+    /**
+     * Loopback, private, link-local (cloud metadata), CGNAT, multicast, reserved, their IPv6 forms, and Azure's
+     * platform endpoint.
+     */
     public static boolean isNonPublic(InetAddress address) {
         if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
                 || address.isSiteLocalAddress() || address.isMulticastAddress()) {
@@ -34,7 +41,8 @@ public final class PublicAddresses {
         if (address instanceof Inet4Address) {
             int first = b[0] & 0xFF;
             int second = b[1] & 0xFF;
-            return first == 0 || first >= 240 || (first == 100 && second >= 64 && second <= 127);
+            return first == 0 || first >= 240 || (first == 100 && second >= 64 && second <= 127)
+                    || Arrays.equals(b, AZURE_PLATFORM);
         }
         if (address instanceof Inet6Address) {
             return (b[0] & 0xFE) == 0xFC || hasPrefix(b, IPV4_COMPATIBLE_PREFIX) || hasPrefix(b, NAT64_PREFIX);
@@ -53,13 +61,14 @@ public final class PublicAddresses {
 
     /**
      * Resolves each host once and refuses it when any of its addresses is blocked; the connection goes to the
-     * addresses checked here, so a second lookup (DNS rebinding) cannot swap in another one.
+     * addresses checked here, so a second lookup (DNS rebinding) cannot swap in another one. A port outside
+     * {@code allowedPorts} is refused before the lookup, so no connection is opened to it.
      */
-    public static DnsResolver resolver(Predicate<InetAddress> blocked) {
-        return new GuardedResolver(blocked);
+    public static DnsResolver resolver(Predicate<InetAddress> blocked, Set<Integer> allowedPorts) {
+        return new GuardedResolver(blocked, allowedPorts);
     }
 
-    private record GuardedResolver(Predicate<InetAddress> blocked) implements DnsResolver {
+    private record GuardedResolver(Predicate<InetAddress> blocked, Set<Integer> allowedPorts) implements DnsResolver {
 
         @Override
         public InetAddress[] resolve(String host) throws UnknownHostException {
@@ -74,6 +83,9 @@ public final class PublicAddresses {
 
         @Override
         public List<InetSocketAddress> resolve(String host, int port) throws UnknownHostException {
+            if (!allowedPorts.contains(port)) {
+                throw new BlockedAddressException(host, port);
+            }
             List<InetSocketAddress> endpoints = new ArrayList<>();
             for (InetAddress address : resolve(host)) {
                 endpoints.add(new InetSocketAddress(address, port));
@@ -87,10 +99,14 @@ public final class PublicAddresses {
         }
     }
 
-    /** A host that resolves to an address the resolver refuses. */
+    /** A host that resolves to an address the resolver refuses, or a port it refuses. */
     public static final class BlockedAddressException extends UnknownHostException {
         BlockedAddressException(String host, InetAddress address) {
             super("host " + host + " resolves to non-public address " + address.getHostAddress());
+        }
+
+        BlockedAddressException(String host, int port) {
+            super("port " + port + " of " + host + " is not allowed");
         }
     }
 }

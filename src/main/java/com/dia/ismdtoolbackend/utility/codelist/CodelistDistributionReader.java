@@ -15,7 +15,6 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
-import org.apache.hc.core5.http.ProtocolException;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +35,10 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
@@ -46,11 +49,12 @@ import java.util.zip.InflaterInputStream;
  * a JSON-LD file, or cell A2 of a CSV file.
  *
  * <p>Streams the body and stops at the value, under a byte cap and a deadline, so a large or
- * slow file costs no more than a small one. Never throws: every failure is an empty result.
- * Stateless and thread-safe.
+ * slow file costs no more than a small one. The deadline covers the whole exchange, headers included, and the
+ * connection is dropped once the value is read: the rest of the body is never downloaded. Never throws: every
+ * failure is an empty result. Thread-safe.
  *
  * <p>The URLs come from the catalogue, i.e. from outside data: each host (redirects included) is resolved once
- * and refused when it resolves to a non-public address, and only ports 80 and 443 are requested.
+ * and refused when it resolves to a non-public address, and only ports 80 and 443 are connected to.
  */
 @Component
 @Slf4j
@@ -66,6 +70,12 @@ public class CodelistDistributionReader implements DisposableBean {
     private static final Set<Integer> ALLOWED_PORTS = Set.of(80, 443);
 
     private final CloseableHttpClient httpClient;
+    /** Cancels an exchange still running at its deadline. */
+    private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "codelist-distribution-deadline");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final long maxBytes;
     private final Duration timeout;
     private final JsonFactory jsonFactory = new JsonFactory();
@@ -84,7 +94,7 @@ public class CodelistDistributionReader implements DisposableBean {
         Timeout socketTimeout = Timeout.of(timeout);
         this.httpClient = HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
-                        .setDnsResolver(PublicAddresses.resolver(blocked))
+                        .setDnsResolver(PublicAddresses.resolver(blocked, allowedPorts))
                         .setMaxConnTotal(64)
                         .setMaxConnPerRoute(16)
                         .setDefaultConnectionConfig(ConnectionConfig.custom()
@@ -96,12 +106,6 @@ public class CodelistDistributionReader implements DisposableBean {
                         .setResponseTimeout(socketTimeout)
                         .setMaxRedirects(5)
                         .build())
-                .addRequestInterceptorFirst((request, entity, context) -> {
-                    int port = request.getAuthority() == null ? -1 : request.getAuthority().getPort();
-                    if (port != -1 && !allowedPorts.contains(port)) {
-                        throw new ProtocolException("Port " + port + " is not allowed");
-                    }
-                })
                 .disableAutomaticRetries()
                 .disableCookieManagement()
                 .disableContentCompression()
@@ -110,6 +114,7 @@ public class CodelistDistributionReader implements DisposableBean {
 
     @Override
     public void destroy() throws IOException {
+        deadlines.shutdownNow();
         httpClient.close();
     }
 
@@ -124,8 +129,11 @@ public class CodelistDistributionReader implements DisposableBean {
         request.setHeader("Accept", "application/ld+json, application/json;q=0.9, text/csv;q=0.8, */*;q=0.1");
         request.setHeader("Accept-Encoding", "gzip");
         long deadline = System.nanoTime() + timeout.toNanos();
-        // Never drain the rest of a large body: closing the response discards the connection instead.
-        try (ClassicHttpResponse response = httpClient.executeOpen(null, request, null)) {
+        ScheduledFuture<?> hardDeadline = deadlines.schedule(request::cancel, timeout.toNanos(), TimeUnit.NANOSECONDS);
+        ClassicHttpResponse response = null;
+        InputStream body = null;
+        try {
+            response = httpClient.executeOpen(null, request, null);
             if (response.getCode() / 100 != 2) {
                 log.warn("Codelist distribution {} returned HTTP {}", downloadUrl, response.getCode());
                 return Optional.empty();
@@ -141,16 +149,33 @@ public class CodelistDistributionReader implements DisposableBean {
                 return Optional.empty();
             }
             String encoding = headerValue(response, "Content-Encoding");
-            try (InputStream body = new CappedInputStream(decode(entity.getContent(), encoding), maxBytes, deadline)) {
-                String value = format == Format.JSON_LD ? readJsonIri(body) : readCsvA2(body);
-                return absoluteIri(value, downloadUrl);
-            }
+            body = decode(entity.getContent(), encoding);
+            InputStream capped = new CappedInputStream(body, maxBytes, deadline);
+            String value = format == Format.JSON_LD ? readJsonIri(capped) : readCsvA2(capped);
+            return absoluteIri(value, downloadUrl);
         } catch (PublicAddresses.BlockedAddressException e) {
             log.warn("Skipping codelist distribution {}: {}", downloadUrl, e.getMessage());
             return Optional.empty();
         } catch (IOException | RuntimeException e) {
             log.warn("Could not read codelist distribution {}: {}", downloadUrl, e.toString());
             return Optional.empty();
+        } finally {
+            hardDeadline.cancel(false);
+            // Drops the connection first: closing the streams of a live exchange reads the body to its end.
+            request.cancel();
+            closeQuietly(body);
+            closeQuietly(response);
+        }
+    }
+
+    private static void closeQuietly(AutoCloseable closeable) {
+        if (closeable == null) {
+            return;
+        }
+        try {
+            closeable.close();
+        } catch (Exception ignored) {
+            // the exchange is already cancelled
         }
     }
 
@@ -288,6 +313,8 @@ public class CodelistDistributionReader implements DisposableBean {
     /**
      * Fails the read once more than {@code maxBytes} are consumed or the deadline passes. Counts
      * bytes the parser pulls, so the granularity is its read buffer (~8 KB), not the value's offset.
+     * Closing it leaves the underlying stream open: the parsers close their source, and that has to wait
+     * until the exchange is cancelled.
      */
     private static final class CappedInputStream extends FilterInputStream {
 
@@ -327,6 +354,11 @@ public class CodelistDistributionReader implements DisposableBean {
             long skipped = super.skip(n);
             count(skipped);
             return skipped;
+        }
+
+        @Override
+        public void close() {
+            // the reader closes the underlying stream after cancelling the exchange
         }
 
         private void check() throws IOException {
