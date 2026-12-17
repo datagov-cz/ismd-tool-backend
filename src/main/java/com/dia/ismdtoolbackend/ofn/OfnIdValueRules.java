@@ -2,7 +2,7 @@ package com.dia.ismdtoolbackend.ofn;
 
 import com.dia.ismdtoolbackend.ofn.OfnContextIndex.Term;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.networknt.schema.Format;
+import com.networknt.schema.format.Format;
 import com.networknt.schema.format.IriFormat;
 import com.networknt.schema.regex.RegularExpression;
 import com.networknt.schema.regex.RegularExpressionFactory;
