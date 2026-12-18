@@ -256,6 +256,17 @@ input[type="password"]:focus {
   box-shadow: none;
 }
 
+/* Replace PatternFly's validation icon with a border around the whole field. */
+#kc-form-login input[aria-invalid="true"] {
+  background-image: none;
+}
+
+#kc-form-login input[aria-invalid="true"],
+#kc-form-login .pf-c-input-group input[aria-invalid="true"] ~ button {
+  border-color: var(--ismd-error);
+  background-color: #fff2f2;
+}
+
 #kc-form-options,
 #kc-form-login .login-pf-settings,
 #kc-registration,
