@@ -35,9 +35,10 @@ no-argument constructor.
 | Lines per class | 500 |
 | Constructor parameters of a Spring bean | 13 |
 | Delegates | not `public`; no `@Transactional` or `@CacheEvict` |
-| Fields of a singleton bean | `final` (`@Value` and `@Autowired` fields excepted) |
+| Fields of a singleton bean | `final` (`@Value` and `@Autowired` fields and `@ConfigurationProperties` classes excepted) |
 | Self-injection | a bean holds no reference to its own proxy |
 | `*Transactions` beans | not `public`; `@Transactional` on the class |
+| Jena ontology API | no class depends on `org.apache.jena.ontology` |
 
 A method that needs `@Cacheable` or `@Transactional` on a call from its own class moves to a
 separate bean (`NkdPublishedResourceFetcher`, `LocalConceptProjectionReader`), so the call passes

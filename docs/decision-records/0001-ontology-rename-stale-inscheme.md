@@ -11,6 +11,11 @@ superseded_by: -
 
 # 0001 — Ontology rename leaves concept `skos:inScheme` on the old scheme
 
+> **Note (2026-12-18):** since #231 the fix lives in `OntologyEditor.renameVocabulary` (formerly
+> `updateAllConceptIRIs`). The regression test is
+> `OntologyEditorTest.Rename#aConceptWithAStaleSchemeIsPointedAtTheNewVocabulary` (formerly
+> `editOntology_ShouldRewriteConceptInScheme_WhenRenamed`).
+
 ## Summary
 
 An ontology rename updated each concept's IRI and the ontology graph name but **copied every

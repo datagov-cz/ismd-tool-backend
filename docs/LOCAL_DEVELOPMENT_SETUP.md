@@ -111,11 +111,13 @@ Start all services:
 docker-compose up -d
 ```
 
-This will start:
+This will start (all ports bound to `127.0.0.1`):
 - PostgreSQL on `localhost:5432`
 - Fuseki on `localhost:3030`
 - Keycloak on `localhost:8080`
-- Nginx mTLS proxy (for CAAIS integration)
+
+The Nginx mTLS proxy (CAAIS integration) starts only with `docker-compose --profile caais up -d`,
+and the backend container only with `--profile full-backend`.
 
 ### 5. Verify Services are Running
 
@@ -240,8 +242,8 @@ docker-compose up -d
 
 **Web Interface:**
 - **URL**: http://localhost:3030
-- **Username**: `admin`
-- **Password**: `admin123`
+- No login locally: the compose Fuseki runs without `FUSEKI_USERNAME`/`FUSEKI_PASSWORD`, so it stays
+  open. The `/$/` admin paths answer only from inside the container.
 
 **Dataset Information:**
 - **Dataset Name**: `ismd-tool-dataset`
@@ -250,8 +252,8 @@ docker-compose up -d
 - **Graph Store Protocol**: http://localhost:3030/ismd-tool-dataset/data
 
 **Data Storage:**
-- TDB2 data is persisted in `./data/tdb2/` directory
-- Data survives container restarts
+- TDB2 data is persisted in the `fuseki_tdb2` Docker volume (Lucene index in `fuseki_lucene`)
+- Data survives container restarts; `docker-compose down -v` deletes it
 
 **SPARQL Query Examples:**
 
@@ -289,11 +291,8 @@ WHERE {
 
 **Backup Fuseki Data:**
 ```bash
-# Create backup
-docker exec fuseki curl -X POST http://localhost:3030/$/backup/ismd-tool-dataset
-
-# Manual backup (Fuseki stopped)
-cp -r ./data/tdb2 ./backups/tdb2-$(date +%Y%m%d)
+# Create backup (admin paths are localhost-only, so run it inside the container)
+docker-compose exec fuseki curl -X POST 'http://localhost:3030/$/backup/ismd-tool-dataset'
 ```
 
 ---
@@ -307,8 +306,9 @@ cp -r ./data/tdb2 ./backups/tdb2-$(date +%Y%m%d)
 
 **Realm Information:**
 - **Realm Name**: `ismd`
-- **Client ID**: `ismd-app` (or configured in application.properties)
+- **Client ID**: `ismd-app` (`local` profile); `ismd-test-frontend` is a public client for browser login
 - **Issuer URI**: http://localhost:8080/realms/ismd
+- **Imported user**: `testuser` (realm role `user`)
 
 **Key Endpoints:**
 - **Authorization**: http://localhost:8080/realms/ismd/protocol/openid-connect/auth
@@ -318,6 +318,10 @@ cp -r ./data/tdb2 ./backups/tdb2-$(date +%Y%m%d)
 - **Logout**: http://localhost:8080/realms/ismd/protocol/openid-connect/logout
 
 **Create Test User:**
+
+The realm import already contains `testuser` (password in `docker/keycloak/ismd-realm.json`).
+The steps below create a user; with `testuser` already present, either pick another username or
+only set its password on the **Credentials** tab (the examples below use `password123`):
 
 1. Open Keycloak Admin Console: http://localhost:8080
 2. Login with admin credentials
@@ -340,9 +344,12 @@ cp -r ./data/tdb2 ./backups/tdb2-$(date +%Y%m%d)
 **Assign Admin Role (Optional):**
 
 1. Go to user's **Role Mappings** tab
-2. Under **Realm Roles**, assign `ROLE_ADMIN`
+2. Under **Realm Roles**, assign `admin` (the backend maps it to `ROLE_ADMIN`)
 
 **Get Access Token (for API testing):**
+
+The password grant below needs **Direct access grants** enabled on the `ismd-app` client
+(Clients → `ismd-app` → Settings); it is off in the imported realm.
 
 ```bash
 # Get token
@@ -456,8 +463,9 @@ Open Swagger UI: http://localhost:8081/popisujeme/swagger-ui.html
 curl -X GET http://localhost:8081/popisujeme/api/user/me \
   -H "Authorization: Bearer $TOKEN"
 
-# List ontologies
-curl -X GET http://localhost:8081/popisujeme/api/ontology/list
+# List ontologies (login required)
+curl -X GET http://localhost:8081/popisujeme/api/ontology/list \
+  -H "Authorization: Bearer $TOKEN"
 
 # Create ontology
 curl -X POST http://localhost:8081/popisujeme/api/ontology/create \
@@ -493,8 +501,7 @@ docker-compose logs -f keycloak
 ```
 
 **Log Levels (configured in `application-local.properties`):**
-- `DEBUG` - Spring Web, Hibernate SQL, custom services
-- `TRACE` - Hibernate parameter binding
+- `INFO` for Spring Web, Hibernate SQL and the application packages; `WARN` for the outbox
 
 ### 7. Debug Application
 
@@ -515,11 +522,12 @@ mvn spring-boot:run -Dspring-boot.run.jvmArguments="-Xdebug -Xrunjdwp:transport=
 
 ### 8. Database Migrations
 
-The application uses Hibernate's `ddl-auto=update` for automatic schema updates.
+The schema is managed by Liquibase (`src/main/resources/db/changelog/`), applied at startup.
+Hibernate runs with `ddl-auto=validate`, so an entity that doesn't match the schema fails startup.
+RDF migrations run at startup from `db/rdf-changelog/`.
 
 **View Generated SQL:**
-- Check logs when application starts
-- `spring.jpa.show-sql=true` outputs SQL statements
+- Set `spring.jpa.show-sql=true` (off in the `local` profile)
 - `spring.jpa.properties.hibernate.format_sql=true` formats SQL
 
 **Manual Schema Inspection:**
@@ -567,7 +575,7 @@ around HTTP clients, the shared Postgres container) and how to reproduce CI loca
 
 **Integration Tests:**
 - Test service integration with repositories
-- Use in-memory H2 database
+- Use in-memory H2, or a real PostgreSQL through Testcontainers (needs a running Docker)
 
 **API Tests:**
 - Test REST endpoints
@@ -575,12 +583,12 @@ around HTTP clients, the shared Postgres container) and how to reproduce CI loca
 
 ### Test Database
 
-Tests use **H2 in-memory database** (configured in test dependencies).
+Most tests use an **H2 in-memory database**; JPA/Liquibase integration tests start a
+**PostgreSQL Testcontainer** (Docker must be running).
 
 **Configuration:**
 - Automatically configured for tests
-- No manual setup required
-- Database is created and destroyed for each test run
+- No manual setup beyond Docker
 
 ---
 
@@ -658,8 +666,8 @@ lsof -i :8080  # Keycloak
 **Problem**: Volume permission errors
 
 ```bash
-# Fix ownership (Linux/macOS)
-sudo chown -R $USER:$USER ./data/tdb2
+# Fuseki data lives in named volumes; recreate them if they are corrupt (deletes data)
+docker-compose down -v
 
 # On Windows, ensure Docker has access to the drive
 ```
@@ -714,8 +722,8 @@ mvn clean install -U
 **Error**: `JWT issuer validation failed`
 - **Solution**: Check Keycloak is running and issuer URI is correct
 
-**Error**: `Table "ontologies" doesn't exist`
-- **Solution**: Schema not created, check `spring.jpa.hibernate.ddl-auto=update` is set
+**Error**: `Table "ontologies" doesn't exist` / schema validation fails
+- **Solution**: Liquibase did not run or failed; check the startup log for the changelog error
 
 **Error**: `Access denied for user 'ismd_user'`
 - **Solution**: Check database credentials in `application-local.properties`
@@ -814,11 +822,11 @@ ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC;"
 ### Fuseki Commands
 
 ```bash
-# Backup dataset
-curl -X POST http://localhost:3030/$/backup/ismd-tool-dataset
+# Backup dataset (admin paths answer only from inside the container)
+docker-compose exec fuseki curl -X POST 'http://localhost:3030/$/backup/ismd-tool-dataset'
 
 # View statistics
-curl http://localhost:3030/$/stats/ismd-tool-dataset
+docker-compose exec fuseki curl 'http://localhost:3030/$/stats/ismd-tool-dataset'
 
 # Clear dataset (delete all data)
 curl -X POST http://localhost:3030/ismd-tool-dataset/update \
@@ -991,6 +999,6 @@ For issues and questions:
 ---
 
 **Document Version**: 1.1
-**Last Updated**: 2026-06-02
+**Last Updated**: 2026-12-18
 **Author**: Richard Koubek
 **Project**: ISMD Tool Backend

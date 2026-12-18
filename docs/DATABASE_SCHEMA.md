@@ -9,11 +9,10 @@
 **Application**: ISMD Tool Backend - Ontology and Semantic Data Management System
 
 > **Coverage note.** The table definitions below cover `ontologies`, `concepts`, `comments`,
-> `validation_reports` and the three diagram tables. `outbox_entry` and `nkd_concept_snapshots` are
-> **not yet documented here** — see [`PG_TDB2_CONSISTENCY.md`](./PG_TDB2_CONSISTENCY.md) and
-> [`NKD_LOCAL_COPY_SNAPSHOT.md`](./NKD_LOCAL_COPY_SNAPSHOT.md) for those. The `comments` entry below
-> also predates changeset `010`, which replaced its `ontology_iri`/`concept_iri` string locators with
-> FK columns.
+> `validation_reports`, the four diagram tables, `rename_event`, `delete_audit`, `publication`,
+> `publication_file` and `rdf_migration_log`. `outbox_entry` and `nkd_concept_snapshots` are
+> documented in [`PG_TDB2_CONSISTENCY.md`](./PG_TDB2_CONSISTENCY.md) and
+> [`NKD_LOCAL_COPY_SNAPSHOT.md`](./NKD_LOCAL_COPY_SNAPSHOT.md).
 
 ---
 
@@ -25,9 +24,11 @@
 ├─────────────────────────┤
 │ PK id (BIGINT)          │
 │ UK slug (VARCHAR)       │
-│    graph_name           │
+│ UK graph_name           │
 │    user_id              │
 │    is_published         │
+│    last_validation_*    │
+│    revision             │
 │    created_at           │
 │    updated_at           │
 └──────────┬──────────────┘
@@ -46,7 +47,8 @@
 │    graph_name               │
 │    user_id                  │
 │    is_published             │
-│    in_tezaurus              │
+│    in_tezaurus (DEPRECATED) │
+│    revision                 │
 │ FK ontology_metadata_id     │
 │    created_at               │
 │    updated_at               │
@@ -58,8 +60,8 @@
 │ PK id (BIGINT)          │        │ PK id (BIGINT)               │
 │    comment              │        │    user_id                   │
 │    user_id              │        │    ontology_metadata_id      │
-│    ontology_iri         │        │    timestamp                 │
-│    concept_iri          │        │    results_json (TEXT)       │
+│ FK ontology_metadata_id │        │    timestamp                 │
+│ FK concept_metadata_id  │        │    results_json (TEXT)       │
 │    posted_time          │        │    ontology_iri (TEXT)       │
 └─────────────────────────┘        └──────────────────────────────┘
 ```
@@ -77,30 +79,34 @@
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
-| `slug` | VARCHAR | NOT NULL, UNIQUE | URL-friendly identifier |
-| `graph_name` | VARCHAR | | RDF graph IRI |
-| `user_id` | VARCHAR | | Owner's user ID |
+| `slug` | VARCHAR(255) | NOT NULL, UNIQUE | URL-friendly identifier |
+| `graph_name` | VARCHAR(255) | UNIQUE (`uq_ontologies_graph_name`) | RDF graph IRI; one vocabulary per graph |
+| `user_id` | VARCHAR(255) | | Owner's user ID |
 | `is_published` | BOOLEAN | | Publication status |
+| `last_validation_status` | VARCHAR(50) | | `VALIDATED` / `SKIPPED_UNAVAILABLE` / `FAILED` (`OntologyValidationStatus`) |
+| `last_validation_at` | TIMESTAMP WITH TIME ZONE | | When the last validation ran |
+| `revision` | BIGINT | NOT NULL, DEFAULT 0 | Edit revision; raised only by `incrementRevision`, never by a save. An edit sent with an older revision is refused (409) |
 | `created_at` | TIMESTAMP | NOT NULL, NOT UPDATABLE | Creation timestamp (auto-managed) |
 | `updated_at` | TIMESTAMP | | Last modification timestamp (auto-managed) |
 
 **Indexes**:
 - Primary key on `id`
 - Unique index on `slug`
+- `uq_ontologies_graph_name` UNIQUE on `graph_name` (changeset `029`; its index replaces `idx_ontologies_graph_name` from `011`)
 
 **Relationships**:
 - **One-to-Many** with `concepts` (CASCADE ALL, orphan removal enabled)
 
 **Repository**: `OntologyMetadataRepository`
 
-**Query Methods**:
-- `findByGraphName(String graphName)`
-- `findByGraphNameAndUserId(String graphName, String userId)`
-- `findAllByUserId(String userId)`
-- `findAllByIsPublished(Boolean isPublished)`
-- `findAllByUserIdAndIsPublished(String userId, Boolean isPublished)`
+**Query Methods** (main ones):
 - `findBySlug(String slug)`
-- `findBySlugIn(List<String> slugs)`
+- `findByGraphName(String graphName)`, `findAllByGraphNameIn(List<String> graphNames)`, `findAllGraphNames()`
+- `findForList(...)`, `findForListByUpdated(...)` — vocabulary list
+- `searchByText(...)`, `searchByTextUnpublished(...)` and their `count…` variants — native full-text search
+- `findWithLockById(Long id)` — `SELECT … FOR UPDATE`
+- `findRevisionById(Long id)`, `incrementRevision(Long id)`
+- `existsByIdAndGraphName(Long id, String graphName)`
 
 ---
 
@@ -113,14 +119,15 @@
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
-| `slug` | VARCHAR | NOT NULL, UNIQUE | URL-friendly identifier |
-| `concept_iri` | VARCHAR | UNIQUE | Full IRI of the concept |
-| `concept_name` | VARCHAR | | Human-readable name |
-| `concept_type` | VARCHAR(ENUM) | | Type: TRIDA/VLASTNOST/VZTAH |
-| `graph_name` | VARCHAR | | RDF graph IRI |
-| `user_id` | VARCHAR | | Owner's user ID |
-| `is_published` | BOOLEAN | | Publication status |
-| `in_tezaurus` | BOOLEAN | | Whether included in thesaurus |
+| `slug` | VARCHAR(255) | NOT NULL, UNIQUE | URL-friendly identifier |
+| `concept_iri` | VARCHAR(255) | UNIQUE | Full IRI of the concept |
+| `concept_name` | VARCHAR(255) | | Human-readable name |
+| `concept_type` | VARCHAR(50) (ENUM) | | Type: TRIDA/VLASTNOST/VZTAH/KONCEPT |
+| `graph_name` | VARCHAR(255) | | RDF graph IRI |
+| `user_id` | VARCHAR(255) | | Owner's user ID |
+| `is_published` | BOOLEAN | | The concept's own IRI exists in NKD (set at upload), i.e. it is a working copy of a published NKD resource; drives visibility/search and the working-copy deviation check |
+| `in_tezaurus` | BOOLEAN | | **DEPRECATED** (changeset `033` remark): not mapped by the entity, never read or written; kept so the previous app version runs, to be dropped. Tezaurus is the vocabulary's OFN type in RDF |
+| `revision` | BIGINT | NOT NULL, DEFAULT 0 | Edit revision; raised only by `incrementRevision`, never by a save. An edit sent with an older revision is refused (409) |
 | `ontology_metadata_id` | BIGINT | FK, NOT NULL | Reference to parent ontology |
 | `created_at` | TIMESTAMP | NOT NULL, NOT UPDATABLE | Creation timestamp (auto-managed) |
 | `updated_at` | TIMESTAMP | | Last modification timestamp (auto-managed) |
@@ -128,25 +135,30 @@
 **Indexes**:
 - Primary key on `id`
 - Unique indexes on `slug` and `concept_iri`
+- `idx_concepts_graph_name` on `graph_name` (changeset `011`)
+- `idx_concepts_ontology_metadata_id` on `ontology_metadata_id` (changeset `026`)
 
 **Foreign Keys**:
-- `ontology_metadata_id` → `ontologies(id)` (NOT NULL, LAZY fetch)
+- `fk_concepts_ontology_metadata`: `ontology_metadata_id` → `ontologies(id)` (NOT NULL, LAZY fetch)
 
 **Enum Values** (`concept_type`):
 - `TRIDA` - Class/Entity type (Czech: "třída")
 - `VLASTNOST` - Property/Attribute type (Czech: "vlastnost")
 - `VZTAH` - Relationship type (Czech: "vztah")
+- `KONCEPT` - Plain concept with no OFN role (Czech: "koncept")
 
 **Repository**: `ConceptMetadataRepository`
 
-**Query Methods**:
-- `findByConceptIri(String conceptIri)`
+**Query Methods** (main ones):
+- `findByConceptIri(String conceptIri)`, `findByConceptIriIn(List<String> conceptIris)`
+- `findByGraphNameAndConceptIriIn(String graphName, List<String> conceptIris)`
 - `findBySlug(String slug)`
-- `findByGraphName(String graphName)`
+- `findByGraphName(String graphName)`, `countByGraphName(String graphName)`
 - `findByOntologyMetadataId(Long ontologyMetadataId)`
-- `findAllByUserIdAndIsPublished(String userId, Boolean isPublished)`
-- `findAllByUserId(String userId)`
-- `findAllByIsPublished(Boolean isPublished)`
+- `findStoredUpdatedAt(Long ontologyId)`
+- `searchByText(...)`, `searchByTextUnpublished(...)` and their `count…` variants — native full-text search
+- `findWithLockById(Long id)` — `SELECT … FOR UPDATE`
+- `findRevisionById(Long id)`, `incrementRevision(Long id)`
 
 ---
 
@@ -159,22 +171,23 @@
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
-| `comment` | VARCHAR/TEXT | | Comment content |
-| `user_id` | VARCHAR | | Author's user ID |
-| `ontology_iri` | VARCHAR | | IRI of commented ontology (optional) |
-| `concept_iri` | VARCHAR | | IRI of commented concept (optional) |
+| `comment` | VARCHAR(255) | | Comment content |
+| `user_id` | VARCHAR(255) | | Author's user ID |
+| `ontology_metadata_id` | BIGINT | FK → `ontologies(id)` ON DELETE CASCADE | Commented ontology |
+| `concept_metadata_id` | BIGINT | FK → `concepts(id)` ON DELETE CASCADE | Commented concept |
 | `posted_time` | TIMESTAMP | | When comment was posted |
 
 **Indexes**:
 - Primary key on `id`
+- `idx_comments_ontology_metadata_id`, `idx_comments_concept_metadata_id`
 
-**Note**: Uses IRI-based soft references (no FK constraints to allow flexibility)
+**Note**: Exactly one of `ontology_metadata_id` / `concept_metadata_id` is set (enforced at post time). Linking by the metadata row's stable id (changeset `010`) means a deleted ontology's or concept's comments are purged by the FK cascade, and survive a concept IRI change on rename.
 
 **Repository**: `CommentRepository`
 
 **Query Methods**:
-- `findByOntologyIRI(String ontologyIRI)`
-- `findByConceptIRI(String conceptIRI)`
+- `findByOntologyMetadataId(Long ontologyMetadataId)`, `countByOntologyMetadataId(Long ontologyMetadataId)`
+- `findByConceptMetadataId(Long conceptMetadataId)`
 
 ---
 
@@ -189,7 +202,7 @@
 | `id` | BIGINT | PK (manual) | Report identifier |
 | `user_id` | VARCHAR | | User who requested validation |
 | `ontology_metadata_id` | BIGINT | | Reference to ontology (soft) |
-| `timestamp` | TIMESTAMP | | When validation was performed |
+| `timestamp` | TIMESTAMP WITH TIME ZONE | | When validation was performed |
 | `results_json` | TEXT | | JSON-serialized validation results |
 | `ontology_iri` | TEXT | | IRI of validated ontology |
 
@@ -219,6 +232,7 @@
 | `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
 | `ontology_metadata_id` | BIGINT | NOT NULL, FK → `ontologies(id)` ON DELETE CASCADE | The ontology this canvas visualizes — also its **only ownership record** |
 | `name` | VARCHAR(255) | NOT NULL | User-facing name; unique within the ontology |
+| `iri_id` | UUID | NOT NULL, UNIQUE (`uq_diagrams_iri_id`), DEFAULT `gen_random_uuid()`, not updatable | Stable id for the diagram's published IRI; survives diagram and ontology renames (changeset `027`) |
 | `viewport_x` | DOUBLE PRECISION | | Saved pan X; null until first save |
 | `viewport_y` | DOUBLE PRECISION | | Saved pan Y |
 | `viewport_zoom` | DOUBLE PRECISION | | Saved zoom |
@@ -230,10 +244,10 @@
 - Primary key on `id`
 - `uq_diagrams_ontology_name` UNIQUE on `(ontology_metadata_id, name)` — names identify a canvas to the user, so they must be distinguishable within an ontology (but two ontologies may each have a "Hlavní diagram")
 - `idx_diagrams_ontology_metadata` on `ontology_metadata_id`
-- ⚠ `uq_diagrams_ontology_metadata` (UNIQUE on `ontology_metadata_id`) was **dropped** by changeset `020` — that constraint *was* the one-diagram-per-ontology rule
+- ⚠ `uq_diagrams_ontology_metadata` (UNIQUE on `ontology_metadata_id`) was **dropped** by changeset `021` — that constraint *was* the one-diagram-per-ontology rule
 
 **Notes**:
-- **No owner column.** A diagram belongs to whoever owns its ontology, reached through the NOT NULL FK; write paths authorize with `belongsToUserBySlug` against the ontology. A denormalized `user_id` existed until changeset `014` dropped it as unused.
+- **No owner column.** A diagram belongs to whoever owns its ontology, reached through the NOT NULL FK; write paths authorize with `belongsToUserBySlug` against the ontology. A denormalized `user_id` existed until changeset `015` dropped it as unused.
 - The row is created **only by an explicit `POST …/create`**, never by a read. Both read paths (`GET …/list`, `GET …/{id}/detail`) are strictly read-only, so a non-owner opening someone else's ontology cannot bring one into existence.
 - `@Version` only bumps when a `diagrams` column changes, so the save path must call `touch()` (or take `OPTIMISTIC_FORCE_INCREMENT`) when only child nodes/edges changed.
 
@@ -263,11 +277,12 @@
 **Indexes / Constraints**:
 - Primary key on `id`
 - `idx_diagram_nodes_diagram_id` on `diagram_id`
-- `uq_diagram_nodes_diagram_concept` UNIQUE on (`diagram_id`, `concept_iri`) — plain, not partial (changeset `013`)
+- `uq_diagram_nodes_diagram_concept` UNIQUE on (`diagram_id`, `concept_iri`) — plain, not partial (changeset `014`)
+- `idx_diagram_nodes_concept_iri` on `concept_iri` — the concept→diagrams usage lookup (changeset `022`)
 - `ck_diagram_nodes_backing_content` CHECK — `backing = 'ISMD_CONCEPT' AND concept_iri IS NOT NULL`
 
 **Notes**:
-- `hidden` was dropped by changeset `015`; `pending_edit_json` by changeset `019` (its contents moved to `diagram_pending_edits`, §8).
+- `hidden` was dropped by changeset `016`; `pending_edit_json` by changeset `020` (its contents moved to `diagram_pending_edits`, §8).
 
 **Repository**: `DiagramNodeRepository`
 
@@ -283,12 +298,15 @@
 |--------|------|-------------|-------------|
 | `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
 | `diagram_id` | BIGINT | NOT NULL, FK → `diagrams(id)` ON DELETE CASCADE | Owning diagram |
-| `edge_key` | VARCHAR(1024) | NOT NULL, UNIQUE with `diagram_id` | Projected edge id these waypoints belong to: a VZTAH's concept IRI, or `edge\|KIND\|source\|target` for a hierarchy/equivalence link |
+| `edge_key` | TEXT (Postgres; VARCHAR(2048) on H2) | NOT NULL, UNIQUE with `diagram_id` | Projected edge id these waypoints belong to: a VZTAH's concept IRI, or `edge\|KIND\|source\|target` for a hierarchy/equivalence link |
 | `segments_json` | TEXT | | Serialized waypoint list; null when the edge uses default routing |
+| `last_known_source` / `last_known_target` | VARCHAR(1024) | | Endpoint IRIs as last projected; read only when the backing concept is deleted, so a deleted relationship still has two ends to render between (changeset `023`) |
 
 **Indexes**:
 - Primary key on `id`
-- `idx_diagram_edges_diagram_id`, `uq_diagram_edges_diagram_edge_key` (unique)
+- `idx_diagram_edges_diagram_id`
+- `uq_diagram_edges_diagram_edge_key` UNIQUE on `(diagram_id, md5(edge_key))` — hashed because two full IRIs can exceed the btree size limit (plain `(diagram_id, edge_key)` on H2)
+- `idx_diagram_edges_edge_key` on `md5(edge_key)` — the usage lookup; `DiagramRepository.findConceptUsage` repeats `md5(edge_key) = md5(:iri)` to hit it (changeset `022`, Postgres only)
 
 **Orphan rows are harmless by design.** Deleting a node does not cascade to waypoints — there are no endpoint FKs to match on. A row whose edge no longer projects simply finds no match on read and is cleared by the next Save, which full-replaces the set.
 
@@ -298,7 +316,7 @@
 
 ### 8. `diagram_pending_edits`
 
-**Purpose**: One staged, uncommitted structural edit to a real concept — **staged RDF intent, nothing visual**. Applied to RDF by Převzít, which then deletes the row. Split out of `diagram_nodes` by changeset `019` so that staging an edit no longer pins its concept to the canvas.
+**Purpose**: One staged, uncommitted structural edit to a real concept — **staged RDF intent, nothing visual**. Applied to RDF by Převzít, which then deletes the row. Split out of `diagram_nodes` by changeset `020` so that staging an edit no longer pins its concept to the canvas.
 
 **Entity Class**: `com.dia.ismdtoolbackend.entity.DiagramPendingEditEntity`
 
@@ -319,7 +337,7 @@
 - `idx_diagram_pending_edits_ontology`, `idx_diagram_pending_edits_diagram`
 
 **Notes**:
-- **Scoped to the diagram, not the ontology.** Each canvas stages independently, so two diagrams of one ontology may hold competing edits on the same concept — the state cross-diagram conflict detection reports at Převzít. An ontology-scoped key (changeset `019`, superseded by `020`) made that collision unrepresentable: the two shared a row and one save silently overwrote the other.
+- **Scoped to the diagram, not the ontology.** Each canvas stages independently, so two diagrams of one ontology may hold competing edits on the same concept — the state cross-diagram conflict detection reports at Převzít. An ontology-scoped key (changeset `020`, superseded by `021`) made that collision unrepresentable: the two shared a row and one save silently overwrote the other.
 - **No position columns.** A staged edit is independent of canvas membership; the concept it targets need never be drawn.
 
 **Repository**: `DiagramPendingEditRepository`
@@ -328,11 +346,116 @@
 
 ---
 
+### 9. `rename_event`
+
+**Purpose**: Append-only record of IRI changes made by a rename, written in the rename's transaction. One row per IRI a rename changed: a vocabulary rename writes one for the vocabulary and one per moved concept. No foreign keys — the rows outlive what they describe.
+
+**Entity Class**: `com.dia.ismdtoolbackend.rename.RenameEvent`
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
+| `renamed_at` | TIMESTAMP WITH TIME ZONE | NOT NULL | When the rename happened |
+| `actor_id` | VARCHAR(255) | NOT NULL | Keycloak `sub` of the user who renamed |
+| `cause` | VARCHAR(32) | NOT NULL | `CONCEPT_RENAME` / `VOCABULARY_RENAME` |
+| `entity_type` | VARCHAR(32) | NOT NULL | `VOCABULARY` / `CONCEPT` |
+| `old_iri` / `new_iri` | VARCHAR(1024) | NOT NULL | IRI before and after |
+| `old_name` / `new_name` | VARCHAR(1024) | | Czech name before and after |
+| `ontology_id` | BIGINT | NOT NULL | Vocabulary the renamed entity belongs to (soft reference) |
+| `graph_name` | VARCHAR(1024) | NOT NULL | Vocabulary graph after the rename |
+
+**Indexes**: `idx_rename_event_old_iri`, `idx_rename_event_new_iri`, `idx_rename_event_renamed_at` (changeset `030`)
+
+**Repository**: `RenameEventRepository`
+
+---
+
+### 10. `delete_audit`
+
+**Purpose**: Append-only record of user deletes, written by `DeleteAuditWriter` in each delete's transaction. No foreign keys — the rows outlive what they describe.
+
+**Entity Class**: `com.dia.ismdtoolbackend.audit.DeleteAuditEntry`
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
+| `deleted_at` | TIMESTAMP WITH TIME ZONE | NOT NULL | When the delete happened |
+| `actor_id` | VARCHAR(255) | NOT NULL | Keycloak `sub` of the user who deleted |
+| `actor_admin` | BOOLEAN | NOT NULL | Whether the actor deleted as admin |
+| `entity_type` | VARCHAR(32) | NOT NULL | `ONTOLOGY` / `CONCEPT` / `LOCAL_COPY` / `COMMENT` / `DIAGRAM` |
+| `entity_id` | BIGINT | NOT NULL | Id of the deleted row |
+| `entity_iri` | VARCHAR(1024) | | Ontology graph, concept IRI or NKD IRI of a local copy; null for comments and diagrams |
+| `entity_slug` | VARCHAR(255) | | |
+| `entity_name` | VARCHAR(1024) | | |
+| `graph_name` | VARCHAR(1024) | | Ontology graph the deleted entity belonged to |
+| `parent_iri` | VARCHAR(1024) | | Concept owning a local copy, or concept a comment was on |
+| `details` | TEXT | | JSON of what went with the delete (cascaded concepts, child counts) |
+
+**Indexes**: `idx_delete_audit_deleted_at`, `idx_delete_audit_actor` (changeset `028`)
+
+**Repository**: `DeleteAuditRepository`
+
+---
+
+### 11. `publication` / `publication_file`
+
+**Purpose**: Audit trail and backup of the open-data publications (see [`DATA_EXPORT.md`](./DATA_EXPORT.md)). A publication row and its file rows are kept forever; file content only for the last `ismd.publication.retain-files` runs (default 30).
+
+**Entity Classes**: `com.dia.ismdtoolbackend.publication.archive.PublicationEntity`, `PublicationFileEntity`
+
+`publication`:
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
+| `published_at` | TIMESTAMP WITH TIME ZONE | NOT NULL | Start of the run |
+| `triggered_by` | VARCHAR(255) | NOT NULL | Who started it |
+| `include_drafts` | BOOLEAN | NOT NULL | Whether drafts were included |
+| `complete` | BOOLEAN | NOT NULL | |
+| `vocabularies` / `diagrams` | INT | NOT NULL | Counts published |
+| `context_url` | VARCHAR(1024) | NOT NULL | JSON-LD context URL |
+| `status` | VARCHAR(16) | NOT NULL, DEFAULT `STORED` | `RUNNING` / `STORED` / `FAILED` (changeset `026`) |
+| `error` | VARCHAR(1024) | | Why a FAILED run failed |
+
+`publication_file`:
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | BIGINT | PK, AUTO_INCREMENT | Unique identifier |
+| `publication_id` | BIGINT | NOT NULL, FK → `publication(id)` ON DELETE CASCADE | Owning run |
+| `name` | VARCHAR(64) | NOT NULL, UNIQUE with `publication_id` | File name |
+| `size` | BIGINT | NOT NULL | |
+| `etag` | VARCHAR(80) | NOT NULL | |
+| `content_gzip` | BYTEA | | gzip of the served file; null once the run is older than the retention |
+
+**Repositories**: `PublicationRepository`, `PublicationFileRepository`
+
+---
+
+### 12. `rdf_migration_log`
+
+**Purpose**: RDF (TDB2) changesets applied to every ISMD vocabulary graph, written by `RdfMigrationRunner` at startup. See `src/main/resources/db/rdf-changelog/README.md`.
+
+**Entity Class**: `com.dia.ismdtoolbackend.rdfmigration.RdfMigrationEntity`
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | VARCHAR(255) | PK | Changeset file name without `.ru` |
+| `checksum` | VARCHAR(64) | NOT NULL | SHA-256 of the changeset text; a changed applied file fails startup |
+| `description` | VARCHAR(1024) | | |
+| `applied_at` | TIMESTAMP | NOT NULL | |
+| `graphs_processed` | INT | NOT NULL | |
+| `execution_ms` | BIGINT | NOT NULL | |
+
+**Repository**: `RdfMigrationRepository`
+
+---
+
 ## Key Database Features
 
 ### Auditing
 
-**Enabled on**: `ontologies`, `concepts`
+**Enabled on**: `ontologies`, `concepts`, `diagrams`, `diagram_pending_edits`, `nkd_concept_snapshots`
 
 Auto-managed timestamp fields:
 - `created_at` - Set once on creation (immutable via `@CreatedDate`)
@@ -358,8 +481,8 @@ Auto-managed timestamp fields:
   - Examples: `ontologies`, `concepts`, `comments`, `validation_reports`
 - **Columns**: Snake_case with descriptive names
   - Examples: `graph_name`, `user_id`, `is_published`, `created_at`
-- **Booleans**: Prefixed with `is_` or `in_`
-  - Examples: `is_published`, `is_public`, `in_tezaurus`
+- **Booleans**: Prefixed with `is_`
+  - Examples: `is_published`, `is_foreign`
 - **IDs**: Suffixed with `_id`
   - Examples: `user_id`, `ontology_metadata_id`
 
@@ -374,18 +497,16 @@ This enables:
 
 ### Soft vs Hard References
 
-**Hard References** (Enforced FK constraints):
-- `concepts.ontology_metadata_id` → `ontologies.id`
+**Hard References** (Enforced FK constraints): see the Foreign Keys table below.
 
 **Soft References** (No FK constraints):
-- `comments.ontology_iri` - References ontologies by IRI string
-- `comments.concept_iri` - References concepts by IRI string
 - `validation_reports.ontology_metadata_id` - References ontologies by ID
 - `validation_reports.ontology_iri` - References ontologies by IRI
+- `rename_event.ontology_id`, `delete_audit.entity_id` - Audit rows that outlive what they describe
 
 **Rationale**: Soft references provide flexibility for:
 - Cross-system references (RDF IRIs may exist outside this database)
-- Historical data preservation (comments can remain even if ontology is deleted)
+- Historical data preservation (audit rows remain after the entity is deleted)
 - External validation services
 
 ---
@@ -396,6 +517,7 @@ This enables:
 
 All entities use auto-generated identity strategy except:
 - `validation_reports` - Manual ID assignment
+- `rdf_migration_log` - String ID (changeset name)
 
 **Strategy**: `@GeneratedValue(strategy = GenerationType.IDENTITY)`
 
@@ -404,21 +526,37 @@ All entities use auto-generated identity strategy except:
 | Table | Column | Purpose |
 |-------|--------|---------|
 | `ontologies` | `slug` | URL-friendly unique identifier |
+| `ontologies` | `graph_name` | One vocabulary per graph |
 | `concepts` | `slug` | URL-friendly unique identifier |
 | `concepts` | `concept_iri` | RDF IRI must be unique |
+| `diagrams` | `(ontology_metadata_id, name)` | Distinguishable names within an ontology |
+| `diagrams` | `iri_id` | Stable published-IRI id |
+| `diagram_nodes` | `(diagram_id, concept_iri)` | One node per concept per diagram |
+| `diagram_edges` | `(diagram_id, md5(edge_key))` | One waypoint row per edge per diagram |
+| `diagram_pending_edits` | `(diagram_id, concept_iri)` | One staged edit per concept per diagram |
+| `publication_file` | `(publication_id, name)` | One file per name per run |
 
 ### Foreign Keys
 
 | Child Table | Column | Parent Table | Parent Column | Constraints |
 |-------------|--------|--------------|---------------|-------------|
-| `concepts` | `ontology_metadata_id` | `ontologies` | `id` | NOT NULL, CASCADE ALL, LAZY |
+| `concepts` | `ontology_metadata_id` | `ontologies` | `id` | NOT NULL, CASCADE ALL (JPA), LAZY |
+| `comments` | `ontology_metadata_id` | `ontologies` | `id` | ON DELETE CASCADE |
+| `comments` | `concept_metadata_id` | `concepts` | `id` | ON DELETE CASCADE |
+| `diagrams` | `ontology_metadata_id` | `ontologies` | `id` | NOT NULL, ON DELETE CASCADE |
+| `diagram_nodes` | `diagram_id` | `diagrams` | `id` | NOT NULL, ON DELETE CASCADE |
+| `diagram_edges` | `diagram_id` | `diagrams` | `id` | NOT NULL, ON DELETE CASCADE |
+| `diagram_pending_edits` | `diagram_id` | `diagrams` | `id` | NOT NULL, ON DELETE CASCADE |
+| `diagram_pending_edits` | `ontology_metadata_id` | `ontologies` | `id` | NOT NULL, ON DELETE CASCADE |
+| `nkd_concept_snapshots` | `owning_concept_id` | `concepts` | `id` | NOT NULL |
+| `publication_file` | `publication_id` | `publication` | `id` | NOT NULL, ON DELETE CASCADE |
 
 ### Not Null Constraints
 
 | Table | Columns |
 |-------|---------|
-| `ontologies` | `slug`, `created_at` |
-| `concepts` | `slug`, `ontology_metadata_id`, `created_at` |
+| `ontologies` | `slug`, `revision`, `created_at` |
+| `concepts` | `slug`, `ontology_metadata_id`, `revision`, `created_at` |
 
 ---
 
@@ -478,7 +616,7 @@ The application uses a **hybrid storage approach** combining relational and sema
 
 ### JPA Repositories
 
-All repositories extend `JpaRepository<Entity, Long>` providing:
+Repositories extend `JpaRepository<Entity, ID>` (the append-only `DeleteAuditRepository` and `RenameEventRepository` extend the narrower `Repository<Entity, Long>`) providing:
 - Standard CRUD operations
 - Pagination and sorting
 - Custom query methods using Spring Data JPA naming conventions
@@ -496,10 +634,10 @@ Query methods follow Spring Data JPA conventions:
 findBySlug(String slug)
 
 // Find with multiple filters
-findAllByUserIdAndIsPublished(String userId, Boolean isPublished)
+findByGraphNameAndConceptIriIn(String graphName, List<String> conceptIris)
 
 // Find by collection
-findBySlugIn(List<String> slugs)
+findAllByGraphNameIn(List<String> graphNames)
 ```
 
 ---
@@ -510,18 +648,20 @@ findBySlugIn(List<String> slugs)
 
 **Configuration Source**: `application.properties` / `application-{profile}.properties`
 
-**Key Properties**:
+**Key Properties** (deployed profiles; `application-local.properties` uses `jdbc:postgresql://localhost:5432/ismd_tool_db` with fixed local credentials):
 ```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/ismd_db
-spring.datasource.username=${DB_USERNAME}
-spring.datasource.password=${DB_PASSWORD}
-spring.jpa.hibernate.ddl-auto=update
+spring.datasource.url=${POSTGRES_URL}
+spring.datasource.username=${POSTGRES_USER}
+spring.datasource.password=${POSTGRES_PASSWORD}
+spring.jpa.hibernate.ddl-auto=validate
 spring.jpa.properties.hibernate.default_schema=ismd_schema
+spring.liquibase.change-log=classpath:db/changelog/db.changelog-master.yaml
+spring.liquibase.default-schema=ismd_schema
 ```
 
 ### Hibernate Configuration
 
-**DDL Auto**: `update` (auto-creates/updates schema based on entities)
+**DDL Auto**: `validate` on every profile — Hibernate never alters the schema; a mismatch with the entities fails startup
 
 **Dialect**: PostgreSQL dialect (auto-detected)
 
@@ -531,31 +671,13 @@ spring.jpa.properties.hibernate.default_schema=ismd_schema
 
 ## Migration Strategy
 
-### Current Approach
+**Tool**: Liquibase (`spring-boot-starter-liquibase`), run in-process at application startup.
 
-**Tool**: None (Hibernate auto-update)
+- Changelogs live in `src/main/resources/db/changelog/v1/` (`001`–`034`) and run in the order of the explicit `include:` list in `db.changelog-master.yaml`. A file missing from that list never runs; add new changelogs to the end.
+- Never rename an applied changelog: Liquibase identifies a changeset by `id` + `author` + filename.
+- RDF (TDB2) changes have their own startup runner and log table (`rdf_migration_log`, §12).
 
-**Pros**:
-- No manual migration scripts needed
-- Schema automatically syncs with entity definitions
-- Faster development iteration
-
-**Cons**:
-- Less control over schema changes
-- Risky for production environments
-- No versioned migration history
-
-### Recommended for Production
-
-Consider migration tools for production:
-- **Flyway** - Version-based SQL migrations
-- **Liquibase** - XML/YAML-based database changesets
-
-**Benefits**:
-- Version-controlled schema changes
-- Rollback capabilities
-- Safer production deployments
-- Migration history tracking
+Reversibility, the expand/contract rule and the CI gate (`.github/scripts/check-migration-compat.sh`) are documented in [`MIGRATION_ROLLBACK_AUDIT.md`](./MIGRATION_ROLLBACK_AUDIT.md).
 
 ---
 
@@ -574,8 +696,9 @@ All relationships use `FetchType.LAZY`:
 
 **Current Indexes**:
 - Primary keys on all `id` columns
-- Unique indexes on `slug` fields
-- Unique index on `concept_iri`
+- Unique indexes on `slug` fields, `concept_iri` and `ontologies.graph_name`
+- `concepts`: `graph_name`, `ontology_metadata_id`
+- Diagram, comment, audit and outbox indexes as listed in each table section above
 
 ### Query Optimization
 
@@ -599,9 +722,11 @@ All relationships use `FetchType.LAZY`:
 ### Authorization Checks
 
 **Service Layer**: `OntologySecurityService` provides methods:
-- `canModify(ontologyId)` - Checks if user owns ontology or is admin
+- `canModify(ontologyId)` / `canModify(ontologyIri)` - Checks if user owns ontology or is admin
 - `canModifyConcept(conceptId)` - Checks if user owns concept's ontology or is admin
 - `canModifyComment(commentId)` - Checks if user owns comment or is admin
+- `belongsToUserBySlug(slug)` - Ownership check used by the diagram write paths
+- `canSeePendingEdits(ontologySlug)` - Visibility of staged diagram edits
 
 **Annotations**: `@PreAuthorize` on controller methods enforces access control
 
@@ -643,6 +768,12 @@ All relationships use `FetchType.LAZY`:
 | `ConceptMetadataEntity` | `src/main/java/com/dia/ismdtoolbackend/entity/ConceptMetadataEntity.java` |
 | `CommentEntity` | `src/main/java/com/dia/ismdtoolbackend/entity/CommentEntity.java` |
 | `ValidationReportEntity` | `src/main/java/com/dia/ismdtoolbackend/entity/ValidationReportEntity.java` |
+| `Diagram*Entity`, `NkdConceptSnapshotEntity` | `src/main/java/com/dia/ismdtoolbackend/entity/` |
+| `OutboxEntry` | `src/main/java/com/dia/ismdtoolbackend/outbox/OutboxEntry.java` |
+| `RenameEvent` | `src/main/java/com/dia/ismdtoolbackend/rename/RenameEvent.java` |
+| `DeleteAuditEntry` | `src/main/java/com/dia/ismdtoolbackend/audit/DeleteAuditEntry.java` |
+| `PublicationEntity`, `PublicationFileEntity` | `src/main/java/com/dia/ismdtoolbackend/publication/archive/` |
+| `RdfMigrationEntity` | `src/main/java/com/dia/ismdtoolbackend/rdfmigration/RdfMigrationEntity.java` |
 
 ### Repository Class Locations
 
@@ -652,6 +783,12 @@ All relationships use `FetchType.LAZY`:
 | `ConceptMetadataRepository` | `src/main/java/com/dia/ismdtoolbackend/repository/ConceptMetadataRepository.java` |
 | `CommentRepository` | `src/main/java/com/dia/ismdtoolbackend/repository/CommentRepository.java` |
 | `ValidationReportRepository` | `src/main/java/com/dia/ismdtoolbackend/repository/ValidationReportRepository.java` |
+| `Diagram*Repository`, `NkdConceptSnapshotRepository` | `src/main/java/com/dia/ismdtoolbackend/repository/` |
+| `OutboxEntryRepository` | `src/main/java/com/dia/ismdtoolbackend/outbox/` |
+| `RenameEventRepository` | `src/main/java/com/dia/ismdtoolbackend/rename/` |
+| `DeleteAuditRepository` | `src/main/java/com/dia/ismdtoolbackend/audit/` |
+| `PublicationRepository`, `PublicationFileRepository` | `src/main/java/com/dia/ismdtoolbackend/publication/archive/` |
+| `RdfMigrationRepository` | `src/main/java/com/dia/ismdtoolbackend/rdfmigration/` |
 
 ### Configuration Class Locations
 
@@ -659,10 +796,11 @@ All relationships use `FetchType.LAZY`:
 |---------------|-----------|
 | `JpaAuditingConfig` | `src/main/java/com/dia/ismdtoolbackend/config/JpaAuditingConfig.java` |
 | Database Properties | `src/main/resources/application.properties` |
+| Liquibase changelogs | `src/main/resources/db/changelog/` |
 
 ---
 
-**Document Version**: 1.0
-**Last Updated**: 2025-12-31
+**Document Version**: 1.1
+**Last Updated**: 2026-12-18
 **Author**: Richard Koubek (generated)
 **Project**: ISMD Tool Backend

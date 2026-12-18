@@ -3,7 +3,7 @@
 ## Overview
 
 **RDF store**: Apache Jena Fuseki with a TDB2 dataset (`ismd-tool-dataset`), reached over HTTP
-**Jena version**: 5.4.0
+**Jena version**: 5.6.0
 **Layout**: one named graph per vocabulary; graph IRI = vocabulary IRI
 **Data standard**: OFN Slovníky 2026-02-26, variant *Konceptuální model* (`ofn/slovniky/kontext.jsonld`, `ofn/slovniky/schema.json`)
 
@@ -24,7 +24,7 @@ download is the OFN document read from those triples, with nothing added, rename
 │ - vocabulary + concept │    │ - one graph per vocabulary    │
 │   metadata (ownership, │    │ - owned concepts in OFN shape │
 │   publish state, slug) │    │ - link triples to NKD / other │
-│ - inTezaurus flag      │    │   vocabularies                │
+│ - edit revisions       │    │   vocabularies                │
 │ - NKD snapshot copies  │    │                               │
 │ - outbox, migration log│    │                               │
 └────────────────────────┘    └───────────────────────────────┘
@@ -134,22 +134,22 @@ Java constants for every IRI below: `com.dia.ismdtoolbackend.ofn.OfnIris`.
 Every owned concept carries `skos:Concept`, `slovníky:pojem`, `skos:inScheme <graph>`, a `skos:prefLabel` with a
 `cs` value, and **exactly one OWL kind**.
 
-### Kind and role marker
+### Kind
 
-| Kind | OWL type (the source of truth) | Role marker (derived) |
-|---|---|---|
-| Třída | `owl:Class` | `slovníky:třída` |
-| Vlastnost | `owl:DatatypeProperty` | `slovníky:vlastnost` |
-| Vztah | `owl:ObjectProperty` | `slovníky:vztah` |
+| Kind | OWL type |
+|---|---|
+| Třída | `owl:Class` |
+| Vlastnost | `owl:DatatypeProperty` |
+| Vztah | `owl:ObjectProperty` |
 
-The markers are not OFN terms. They are kept, also in exports, until the DIA data review, and are always derived
-from the OWL kind (`RoleMarkerDerivation`), never the other way round. The OFN gate tolerates exactly these three.
+The OWL type is the only kind marker. `slovníky:třída` / `slovníky:vlastnost` / `slovníky:vztah` are not OFN
+terms: nothing writes them, and the OFN gate refuses them like any other type outside the context.
 
 ### Třída
 
 ```turtle
 <https://slovník.gov.cz/doprava/pojem/osoba>
-    a skos:Concept, slovníky:pojem, owl:Class, slovníky:třída ;
+    a skos:Concept, slovníky:pojem, owl:Class ;
     a vsgov:typ-subjektu-práva ;                                  # or vsgov:typ-objektu-práva; optional
     skos:inScheme <https://slovník.gov.cz/doprava> ;
     skos:prefLabel "Osoba"@cs ;
@@ -163,7 +163,7 @@ A Číselník is an IRI node: `<codelist> a l111:číselník ; l111:má-v-nkod-z
 
 ```turtle
 <https://slovník.gov.cz/doprava/pojem/registrační-značka>
-    a skos:Concept, slovníky:pojem, owl:DatatypeProperty, slovníky:vlastnost ;
+    a skos:Concept, slovníky:pojem, owl:DatatypeProperty ;
     skos:inScheme <https://slovník.gov.cz/doprava> ;
     skos:prefLabel "Registrační značka"@cs ;
     rdfs:domain <https://slovník.gov.cz/doprava/pojem/vozidlo> ;
@@ -179,7 +179,7 @@ The range comes from `PropertyDataType.rangeIri` on create and edit: the FE send
 
 ```turtle
 <https://slovník.gov.cz/doprava/pojem/má-vlastníka>
-    a skos:Concept, slovníky:pojem, owl:ObjectProperty, slovníky:vztah ;
+    a skos:Concept, slovníky:pojem, owl:ObjectProperty ;
     skos:inScheme <https://slovník.gov.cz/doprava> ;
     skos:prefLabel "Má vlastníka"@cs ;
     rdfs:domain <https://slovník.gov.cz/doprava/pojem/vozidlo> ;
@@ -221,7 +221,8 @@ data that held them was wiped (2026-11).
 
 | Was stored | Now |
 |---|---|
-| `inTezaurus` flag | PostgreSQL `concepts.in_tezaurus` only |
+| `inTezaurus` flag | not stored; Tezaurus is the vocabulary's `skos:ConceptScheme` type (PostgreSQL `concepts.in_tezaurus` is deprecated and unused) |
+| role markers `slovníky:třída` / `slovníky:vlastnost` / `slovníky:vztah` | not written; refused as types outside the OFN context |
 | `<ns>nadřazená-třída` copy of `rdfs:subClassOf` | not written, not added in memory either; readers use `rdfs:subClassOf` |
 | `slovníky:typ-subjektu-práva` / `-objektu-práva` | `vsgov:` types |
 | provision under `l111:ustanovení-dokládající-neveřejnost-údaje` or a `<ns>` copy | `l111:je-vymezen-ustanovením-stanovujícím-jeho-neveřejnost` |
@@ -229,7 +230,7 @@ data that held them was wiped (2026-11).
 | PPDF as `"true"`/`"false"` string | `xsd:boolean` |
 | `<https://slovník.gov.cz/pojem>` (junk class from the common library base model) | not written |
 | named `<vocabulary>/casovy-okamzik-vytvoreni` node with a zone-less string | blank instant, `xsd:dateTimeStamp` |
-| Třída marked only by `slovníky:třída` | `owl:Class` + marker |
+| Třída marked only by `slovníky:třída` | `owl:Class` |
 | legal provisions under `dct:conformsTo` / `dct:relation` (older uploads) | `slovníky:definující-ustanovení` / `slovníky:související-ustanovení` |
 | misspelled `l111:je-vymezen-ustanovení-stanovujícím-jeho-neveřejnost` (ISMD export 2025-12 – 2026-07) | correct spelling `…ustanovením…` |
 | `rdfs:range` pointing to an empty blank node | an IRI, `rdfs:Literal` by default for a Vlastnost |
@@ -240,12 +241,12 @@ data that held them was wiped (2026-11).
 
 `com.dia.ismdtoolbackend.ofn`: `OfnRdfReader` reads RDF into an OFN document by the context (an unmappable
 triple is an issue, never repaired); `OfnConformanceGate` checks the document against the schema;
-`ConceptKindRule` checks the OWL kind and marker; `OfnWriteGate` combines them.
+`ConceptKindRule` checks the OWL kind; `OfnWriteGate` combines them.
 
 | Tier | Rule | Examples |
 |---|---|---|
-| T1 shape | every triple fits the context; schema rules other than T3, including what the schema requires of every concept | no Czech name, text without a language, `schema:url` as IRI, unknown predicate, two ranges |
-| T2 kind | exactly one OWL kind; marker matches | Třída without `owl:Class`, DTP + OP on one concept |
+| T1 shape | every triple fits the context; schema rules other than T3, including what the schema requires of every concept | no Czech name, text without a language, `schema:url` as IRI, unknown predicate or type (e.g. a role marker), two ranges |
+| T2 kind | exactly one OWL kind | concept with no OWL kind, DTP + OP on one concept |
 | T3 completeness | schema `required` of the concept's type | Vlastnost/Vztah without domain or range, Neveřejný údaj without a provision |
 
 | Write path | T1 / T2 | T3 |
@@ -320,12 +321,12 @@ JenaTDB2Repository.fetchGraph | NKD CONSTRUCT | upload input
 Two read paths by data owner:
 - **Stored ISMD data** is read as it is: the write gate keeps it OFN-shaped.
 - **Outside data** (NKD responses, upload input) goes through `OutsideDataNormalizer` first. It adds the
-  `skos:Concept`, role markers and `skos:prefLabel` that NKD often lacks, in memory only. NKD has no role
-  markers at all, and 4 of the 10 production vocabularies have no `skos:Concept` on their concepts.
+  `skos:Concept`, `slovníky:pojem` and `skos:prefLabel` that NKD often lacks, in memory only (for NKD also
+  `skos:inScheme`, derived from the concept IRI).
 
 Every reader takes a concept's kind from its OWL type (`owl:Class` / `owl:DatatypeProperty` /
-`owl:ObjectProperty`); the role markers are written (derived from the OWL kind) but not read. A single
-OFN reader for both paths, with an NKD adapter in front of `OfnRdfReader`, is a planned follow-up.
+`owl:ObjectProperty`). A single OFN reader for both paths, with an NKD adapter in front of `OfnRdfReader`, is a
+planned follow-up.
 
 ### Download
 
@@ -350,7 +351,7 @@ Both formats come from one document, so they are the same graph. The JSON-LD `@c
 | `utility/creator/ConceptCreator` (+ `ClassConceptWriter`, `PropertyConceptWriter`, `RelationshipConceptWriter`, …) | create-path RDF in OFN shape |
 | `utility/creator/OntologyModelFactory` | new vocabulary graph |
 | `utility/editor/ConceptEditor`, `OntologyEditor` | edit deltas in OFN shape |
-| `utility/upload/*` | upload steps: IRI normaliser, graph name, inScheme stamping, marker derivation, concept gate, pruning |
+| `utility/upload/*`, `service/impl/UploadConceptGate` | upload steps: IRI normaliser, graph name, inScheme stamping, pruning; concept gate |
 | `ofn/*` | reader, gate, exporter, dates, IRIs |
 | `rdfmigration/*` | changeset loader and startup runner |
 | `utility/detail/*`, `utility/exporter/json/ModelAnalyzer`, `ConceptJsonMapper` | detail read path |
@@ -364,8 +365,11 @@ Both formats come from one document, so they are the same graph. The JSON-LD `@c
 # Online backup (Fuseki running)
 curl -X POST http://localhost:3030/$/backup/ismd-tool-dataset
 # Offline backup (Fuseki stopped)
-cp -r /data/tdb2/production-dataset /backup/tdb2-$(date +%Y%m%d)
+cp -r /opt/fuseki/run/databases/tdb2/ismd-tool-dataset /backup/tdb2-$(date +%Y%m%d)
 ```
+
+The Lucene text index lives beside it in `/opt/fuseki/run/databases/lucene/ismd-tool-dataset`
+(`fuseki-config.ttl`); copy both.
 
 Restore: stop Fuseki, replace the dataset, start Fuseki. Back up PostgreSQL and TDB2 in the same window: they
 reference each other through `graph_name` and concept IRIs, and `rdf_migration_log` records which changesets
@@ -385,8 +389,8 @@ the TDB2 data has had. Take a TDB2 backup before a deploy that adds changesets.
 ## Monitoring and Maintenance
 
 - Fuseki: `$/ping`, `$/stats/{dataset}`, `$/server`.
-- Compaction (Fuseki stopped): `tdb2.tdbcompact --loc=/data/tdb2/production-dataset`.
-- Statistics: `tdb2.tdbstats --loc=/data/tdb2/production-dataset --graph=<graph-uri>`.
+- Compaction (Fuseki stopped): `tdb2.tdbcompact --loc=/opt/fuseki/run/databases/tdb2/ismd-tool-dataset`.
+- Statistics: `tdb2.tdbstats --loc=/opt/fuseki/run/databases/tdb2/ismd-tool-dataset --graph=<graph-uri>`.
 
 ---
 
@@ -409,4 +413,4 @@ the TDB2 data has had. Take a TDB2 backup before a deploy that adds changesets.
 
 ---
 
-**Last updated**: 2026-11-03
+**Last updated**: 2026-12-18

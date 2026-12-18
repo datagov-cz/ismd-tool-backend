@@ -1,7 +1,7 @@
 ---
 id: 0003
 title: Upload Excel, Archi and Enterprise Architect files through the validator's converter
-status: accepted
+status: applied
 date: 2026-12-11
 authors: Richard Koubek
 tags: [upload, validator, conversion, client-request]
@@ -174,8 +174,7 @@ validator `UploadConversionController`, `ConversionInput`, `DuplicateConceptName
 - **Still converted silently:** an unknown datatype becomes `rdfs:Literal`, and an invalid identifier is
   replaced by a generated IRI. Both are stored; the post-upload report is where the user sees them.
 - **Not stored:** the original source file is not kept, only the resulting vocabulary.
-- **Open:** a UI smoke test on a deployed environment, and a run with real client exports. The fixtures
-  are clean by design.
+- **Verified:** UI smoke test on a deployed environment passed; merged (#301) and deployed.
 
 ## References
 

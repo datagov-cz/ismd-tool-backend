@@ -1,172 +1,75 @@
-# ISMD Tool - Local Development Setup
+# ISMD Tool Backend
 
-## Prerequisites
+Backend of the ISMD tool ("popisujeme"): editing of vocabularies (slovníky)
+and their concepts according to OFN, diagrams, validation and publication of
+open data.
 
-- Docker and Docker Compose installed
-- Project cloned locally
+| Part | Technology |
+|---|---|
+| Application | Spring Boot 4, Java 17, served at `/popisujeme` |
+| Metadata, users, diagrams, outbox | PostgreSQL 17, Liquibase migrations |
+| RDF data | Apache Jena 5.6 / Fuseki (TDB2 + Lucene text index) |
+| Authentication | Keycloak (OAuth2 resource server); CAAIS as optional IdP |
+| External sources | NKD, NKOD, RPP (SPARQL), e-Sbírka (REST or SPARQL), ISMD validator, ISMD AI service |
 
-## Quick Start
+## Quick start (backend on the host)
 
-### 1. Start All Services
-
-Navigate to the project directory and run:
-
-```bash
-docker-compose up -d
-```
-
-This will start:
-- **PostgreSQL** database on port `5432`
-- **Apache Jena Fuseki** triplestore on port `3030`
-
-### 2. Verify Services are Running
-
-Check that both containers are healthy:
+Requires JDK 17+ and Docker.
 
 ```bash
-docker-compose ps
+docker compose up -d      # PostgreSQL :5432, Keycloak :8080, Fuseki :3030
+./mvnw spring-boot:run    # profile "local" by default
 ```
 
-You should see both `ismd-postgres-dev` and `fuseki` containers running.
+`spring-boot:run` also starts `docker-compose.yml` by itself (Spring Boot
+Docker Compose support), so the first command is optional.
 
-## Accessing PostgreSQL Database
+- API: http://localhost:8081/popisujeme
+- Swagger UI: http://localhost:8081/popisujeme/swagger-ui.html
+- Fuseki UI: http://localhost:3030 (no login in the local compose setup)
+- Keycloak admin: http://localhost:8080 (realm `ismd`)
 
-### Option 1: Using pgAdmin4
+All ports are bound to `127.0.0.1`. Local credentials are in
+`docker-compose.yml` and `application-local.properties`.
 
-1. Open pgAdmin4
-2. Add a new server with these settings:
-   - **Host**: `localhost`
-   - **Port**: `5432`
-   - **Database**: `ismd_tool_db`
-   - **Username**: `ismd_user`
-   - **Password**: `ismd_password`
-
-### Option 2: Using Command Line
-
-Connect directly via psql:
+To run the whole backend in Docker without a JDK (frontend developers), see
+[docker-instructions.md](docker-instructions.md).
 
 ```bash
-docker exec -it ismd-postgres-dev psql -U ismd_user -d ismd_tool_db
+./mvnw test      # unit + integration tests (Testcontainers needs Docker)
+./mvnw verify    # + JaCoCo coverage gate
 ```
 
-### Option 3: Using Database IDE
+## Documentation
 
-Connect using any PostgreSQL client (DBeaver, DataGrip, etc.) with:
-- **Host**: `localhost:5432`
-- **Database**: `ismd_tool_db`
-- **Username**: `ismd_user`
-- **Password**: `ismd_password`
+Setup and operations
+- [Local development setup](docs/LOCAL_DEVELOPMENT_SETUP.md)
+- [Running in Docker](docker-instructions.md)
+- [Environment variables](docs/ENVIRONMENT_VARIABLES.md)
+- [Keycloak setup](docs/KEYCLOAK_SETUP.md)
+- [Testing and CI pitfalls](docs/TESTING_CI_PITFALLS.md)
+- [Rate limiting handover](docs/RATE_LIMITING_HANDOVER.md) (built, not merged)
 
-## Accessing Apache Jena Fuseki
+Data and storage
+- [Database schema (PostgreSQL)](docs/DATABASE_SCHEMA.md)
+- [RDF schema in Jena TDB2](docs/JENA_TDB2_RDF_SCHEMA.md)
+- [PostgreSQL ↔ TDB2 consistency](docs/PG_TDB2_CONSISTENCY.md) ([CS](docs/PG_TDB2_CONSISTENCY_CS.md))
+- [Migration rollback audit](docs/MIGRATION_ROLLBACK_AUDIT.md)
 
-### Fuseki Web Interface
+Features
+- [Search](docs/SEARCH_FEATURE_ARCHITECTURE.md)
+- [e-Sbírka law search and versions](docs/ESBIRKA_LAW_SEARCH_AND_VERSIONS.md)
+- [NKD local copy (snapshot)](docs/NKD_LOCAL_COPY_SNAPSHOT.md)
+- [Diagram layer](docs/DIAGRAM_LAYER.md) ([CS](docs/DIAGRAM_LAYER_CS.md)), [API](docs/DIAGRAM_LAYER_API.md) ([CS](docs/DIAGRAM_LAYER_API_CS.md))
+- [Open data publication](docs/DATA_EXPORT.md) ([CS](docs/DATA_EXPORT_CS.md))
 
-1. Open your browser and go to: http://localhost:3030
-2. Login with:
-   - **Username**: `admin`
-   - **Password**: `admin123`
+Code and decisions
+- [Class structure rules](docs/CLASS_STRUCTURE.md)
+- [Decision records](docs/decision-records/README.md)
+- Workflow pages (`docs/workflows/*.html`): concept and vocabulary validation
+  paths, upload via validator conversion, working-copy sync, delete/rename
+  cascades, RDF writes without user input
 
-### Dataset Information
+## License
 
-- **Dataset Name**: `ismd-tool-dataset`
-- **SPARQL Query Endpoint**: http://localhost:3030/ismd-tool-dataset/sparql
-- **SPARQL Update Endpoint**: http://localhost:3030/ismd-tool-dataset/update
-- **Graph Store Protocol**: http://localhost:3030/ismd-tool-dataset/data
-
-## Application Configuration
-
-Make sure your Spring Boot application is configured to connect to these services:
-
-### Database Configuration
-```yaml
-spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/ismd_tool_db
-    username: ismd_user
-    password: ismd_password
-```
-
-### Fuseki Configuration
-```yaml
-fuseki:
-  endpoint: http://localhost:3030/ismd-tool-dataset
-```
-
-## Managing Services
-
-### Stop Services
-```bash
-docker-compose down
-```
-
-### Stop and Remove All Data
-```bash
-docker-compose down -v
-```
-⚠️ **Warning**: This will delete all data in both PostgreSQL and Fuseki!
-
-### View Logs
-```bash
-# View all logs
-docker-compose logs
-
-# View specific service logs
-docker-compose logs postgres
-docker-compose logs fuseki
-```
-
-### Restart Services
-```bash
-docker-compose restart
-```
-
-## Troubleshooting
-
-### PostgreSQL Issues
-
-**Connection refused**: 
-- Check if port 5432 is already in use: `lsof -i :5432`
-- Wait for the health check to pass (may take 30-60 seconds on first start)
-
-**Permission denied**:
-- Check Docker has permission to create volumes
-- Try `docker-compose down -v` and `docker-compose up -d`
-
-### Fuseki Issues
-
-**Fuseki not accessible**:
-- Check if port 3030 is available: `lsof -i :3030`
-- Verify the configuration file `fuseki-config.ttl` exists
-- Check logs: `docker-compose logs fuseki`
-
-**Dataset not found**:
-- The dataset `ismd-tool-dataset` is automatically configured
-- Check the Fuseki admin interface at http://localhost:3030
-
-### General Issues
-
-**Services won't start**:
-```bash
-# Check Docker daemon is running
-docker --version
-
-# Check docker-compose file syntax
-docker-compose config
-
-# Check available resources
-docker system df
-```
-
-## Data Persistence
-
-- **PostgreSQL data** is persisted in the `postgres_data` Docker volume
-- **Fuseki/TDB2 data** is persisted in the `./data/tdb2` directory
-- Both will survive container restarts unless explicitly removed
-
-## Development Workflow
-
-1. Start services: `docker-compose up -d`
-2. Run your Spring Boot application
-3. Upload ontologies through your application
-4. Query data via Fuseki web interface or SPARQL endpoints
-5. View metadata in PostgreSQL via pgAdmin
+[EUPL 1.2](LICENSE.md)

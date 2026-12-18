@@ -7,7 +7,7 @@ This document lists all environment variables for running the ISMD Tool Backend 
 ### `SPRING_PROFILES_ACTIVE`
 - **Required**: No
 - **Description**: Active Spring profile(s)
-- **Default**: `default` (uses `application.properties`)
+- **Default**: `local` (`spring.profiles.default=local`; `application.properties` always applies underneath)
 - **Possible values**: `local`, `dev`, `test`, `production`
 - **Example**: `SPRING_PROFILES_ACTIVE=local`
 
@@ -55,30 +55,34 @@ az webapp config appsettings set \
 While Keycloak is primarily configured via `application-*.properties`, you can override settings via environment variables if needed:
 
 ### `KEYCLOAK_ISSUER_URI`
-- **Required**: No (configured in properties files)
-- **Description**: Keycloak realm issuer URI
+- **Required**: No
+- **Default**: `http://localhost:8080/realms/ismd`
+- **Description**: Keycloak realm issuer URI. The JWK Set URI is derived from it (`<issuer>/protocol/openid-connect/certs`).
 - **Example**: `https://keycloak.dia.gov.cz/realms/ismd`
 
-### `KEYCLOAK_JWK_SET_URI`
-- **Required**: No (configured in properties files)
-- **Description**: JWK Set URI for token validation
-- **Example**: `https://keycloak.dia.gov.cz/realms/ismd/protocol/openid-connect/certs`
+### `KEYCLOAK_CLIENT_ID` / `KEYCLOAK_CLIENT_SECRET`
+- **Required**: No (the local profile sets its own values)
+- **Default**: `ismd-backend` / none
+- **Description**: OAuth2 client registration used for the browser login flow
 
-**Note:** It's recommended to configure Keycloak URLs in `application-*.properties` files rather than environment variables for better version control and consistency across environments.
+## Database Configuration
 
-## Database Configuration (Optional Override)
+The `dev`, `test` and `production` profiles read the datasource from environment variables; the
+`local` profile uses `jdbc:postgresql://localhost:5432/ismd_tool_db` with the compose credentials.
 
-### `DB_URL`
-- **Description**: PostgreSQL database URL
-- **Example**: `jdbc:postgresql://db-server:5432/ismd_tool_db`
+| Variable | Description |
+|----------|-------------|
+| `POSTGRES_URL` | JDBC URL, e.g. `jdbc:postgresql://db-server:5432/ismd_tool_db` |
+| `POSTGRES_USER` | Database username |
+| `POSTGRES_PASSWORD` | Database password |
 
-### `DB_USERNAME`
-- **Description**: Database username
-- **Example**: `ismd_user`
+## Fuseki Connection
 
-### `DB_PASSWORD`
-- **Description**: Database password
-- **Example**: `secure_password_here`
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FUSEKI_URL` | none (`local`: `http://localhost:3030/ismd-tool-dataset`) | Dataset URL; required by `dev`, `test`, `production`. |
+| `FUSEKI_REQUEST_TIMEOUT_MS` | `30000` | Longest wait for response headers. |
+| `FUSEKI_BODY_IDLE_TIMEOUT_MS` | `30000` | Longest silence while a response body streams. |
 
 ## Fuseki Authentication (Optional)
 
@@ -104,6 +108,10 @@ The Fuseki image (`docker/fuseki/`) reads the same variable names through
 |----------|---------|-------------|
 | `FUSEKI_USERNAME` / `FUSEKI_PASSWORD` | empty | Set both to enforce Basic auth on everything except `/$/ping`. Allowed characters: `A-Z a-z 0-9 _ -`. |
 | `FUSEKI_AUTH_REQUIRED` | `false` | `true` makes the container refuse to start without credentials. Deployed environments set it, so a missing secret fails closed. |
+| `FUSEKI_LOCK_WAIT_SECONDS` | `600` | How long `fuseki-supervise.sh` keeps retrying while the previous revision still holds the TDB2 lock. |
+| `FUSEKI_LOCK_RETRY_SECONDS` | `10` | Delay between those retries. |
+| `FUSEKI_START_WAIT_SECONDS` | `1800` | Longest wait for the dataset to come up once the lock is taken. |
+| `FUSEKI_HEALTH_PORT` | `3031` | Port of the readiness endpoint served by `fuseki-health.sh`. |
 
 Neither set (local compose) keeps Fuseki open, as before. `/$/` admin paths stay localhost-only.
 
@@ -111,8 +119,8 @@ Neither set (local compose) keeps Fuseki open, as before. `/$/` admin paths stay
 
 Two opt-in mechanisms keep the Postgres metadata and the TDB2/Fuseki RDF in sync. Both are
 **disabled by default**, so these variables only matter once you enable them per environment. Full
-documentation: [`docs/pg-tdb2-consistency.md`](PG_TDB2_CONSISTENCY) (Czech:
-[`docs/pg-tdb2-consistency.cs.md`](PG_TDB2_CONSISTENCY_CS)).
+documentation: [`PG_TDB2_CONSISTENCY.md`](./PG_TDB2_CONSISTENCY.md) (Czech:
+[`PG_TDB2_CONSISTENCY_CS.md`](./PG_TDB2_CONSISTENCY_CS.md)).
 
 ### Outbox (write-path durability)
 
@@ -142,7 +150,67 @@ documentation: [`docs/pg-tdb2-consistency.md`](PG_TDB2_CONSISTENCY) (Czech:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `ISMD_AI_SERVICE_URL` | `http://ismd-ai:8080` | Suggestion service base URL. |
+| `ISMD_AI_SUGGESTION_COUNT` | `5` | Suggestions requested per job. |
 | `ISMD_AI_MAX_JOB_IDS` | `100` | Maximum number of `jobIds` accepted in one suggestion-jobs request. |
+| `ISMD_AI_MAX_KNOWN_CONCEPTUAL_MODEL_SLUGS` | `10` | Maximum known conceptual-model slugs sent per request. |
+| `ISMD_AI_CONNECT_TIMEOUT` / `ISMD_AI_READ_TIMEOUT` | `5s` / `15s` | HTTP timeouts. |
+
+## External Services
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VALIDATION_SERVICE_URL` | `http://ismd-validator-backend:8080/validujeme` (`local`: `http://localhost:8082/validujeme`) | Validator backend. |
+| `NKD_SPARQL_ENDPOINT` | `https://data.gov.cz/slovn%C3%ADky/sparql` (`local`: pod-develop) | NKD vocabularies endpoint. |
+| `NKD_MAX_CONCURRENT_REQUESTS` | `12` | Bulkhead on in-flight NKD queries. |
+| `NKOD_SPARQL_ENDPOINT` | `https://data.gov.cz/sparql` (`local`/`dev`: pod-develop, `test`: pod-test) | NKOD catalogue endpoint — a different dataset from NKD. |
+| `NKOD_MAX_CONCURRENT_REQUESTS` | `4` | Bulkhead on in-flight NKOD queries. |
+
+### e-Sbírka (ELI)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ESBIRKA_PROVIDER` | `rest` (`local`: `sparql`) | `rest` uses the e-Sbírka REST API, `sparql` the open-data SPARQL endpoint. Local defaults to `sparql`: the only REST key is the production one and every environment shares its rate limit. |
+| `ESBIRKA_API_KEY` | empty | Sent as `esel-api-access-key`. Blank with `rest`: startup WARN and `/api/eli/*` answers 503. |
+| `ESBIRKA_API_BASE_URL` | `https://api.e-sbirka.gov.cz` | REST API base URL. |
+| `ESBIRKA_MIN_SPACING_MS` | `40` | Minimum spacing between REST calls (the upstream edge rejects bursts). |
+| `ESBIRKA_MAX_IN_FLIGHT` | `4` | Concurrent REST calls. |
+| `ESBIRKA_MAX_SLOT_WAIT_MS` | `30000` | Longest wait for a free call slot. |
+| `ESBIRKA_CACHE_BUDGET_MB` | `64` | Heap budget of the whole-version content caches. |
+| `ESBIRKA_SUBTREE_CACHE_BUDGET_MB` | `32` | Heap budget of the subtree HTML cache behind `/resolve`. |
+| `ESBIRKA_MAX_CONCURRENT_REQUESTS` | `8` | Bulkhead on in-flight SPARQL queries (`sparql` provider). |
+
+## Search
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SEARCH_MIN_QUERY_LENGTH` | `3` | Shortest accepted query. |
+| `SEARCH_MAX_LIMIT` | `100` | Largest accepted `limit`. |
+| `SEARCH_SOURCE_TIMEOUT_MS` | `10000` | Per-source timeout. |
+| `SEARCH_FUSEKI_TIMEOUT_MS` | `10000` | Fuseki search timeout. |
+
+## Open-Data Publication
+
+See [`DATA_EXPORT.md`](./DATA_EXPORT.md).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PUBLICATION_INCLUDE_DRAFTS` | `true` | Include draft vocabularies. |
+| `PUBLICATION_RETAIN_FILES` | `30` | Newest publications that keep their file content (at least 1). |
+| `PUBLICATION_DOWNLOAD_PARALLELISM` | `4` | Vocabularies downloaded at once (at least 1). |
+| `PUBLICATION_IRI_BASE` | `https://data.dia.gov.cz/zdroj/ismd/` | Base for minted IRIs; fixed once published. |
+| `PUBLICATION_CONTEXT_URL` | GitHub Pages draft context (`local`/`dev`/`test`: jsDelivr, pinned commit) | JSON-LD context URL; blank fails the run. |
+
+## Other
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CORS_ALLOWED_ORIGINS` | empty | Comma-separated allowed origins; the `local` profile adds the developer-machine origins. |
+| `SERVER_SERVLET_CONTEXT_PATH` | `/popisujeme` | Servlet context path. |
+| `MAX_UPLOAD_SIZE` | `10MB` | Multipart file and request size limit. |
+| `SCHEDULING_POOL_SIZE` | `4` | Threads shared by `@Scheduled` jobs. |
+| `RDF_MIGRATION_ENABLED` | `true` | Applies `db/rdf-changelog` migrations at startup; a failure fails startup. |
+| `RDF_MIGRATION_UPDATE_TIMEOUT` | `PT30M` | Timeout of one RDF migration update. |
 
 ## Security Best Practices
 

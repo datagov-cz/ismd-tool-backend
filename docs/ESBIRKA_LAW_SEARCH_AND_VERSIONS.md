@@ -18,12 +18,50 @@ Three problems shaped the current design:
    with recent years and pushed the wanted law off the page.
 ---
 
-## 2. Data Model (e-Sbírka SPARQL)
+## 2. Data Sources — two providers
+
+`esbirka.provider` selects the `EsbirkaClient` implementation behind the same `/api/eli/*`
+contract:
+
+| Provider | Client | Default in |
+|---|---|---|
+| `rest` | `EsbirkaRestClient` — e-Sbírka REST API (`esbirka.rest.base-url`, default `https://api.e-sbirka.gov.cz`) | `application.properties`, `-dev`, `-test`, `-production` |
+| `sparql` | `EsbirkaSparqlClient` — Virtuoso SPARQL endpoint (`esbirka.sparql.endpoint`) | `application-local.properties`, `docker-compose.yml` |
+
+Local runs default to `sparql` on purpose. e-Sbírka issues one REST API key, for production, and offers
+no test environment for the REST API; every deployed environment uses that key and shares its rate
+limit. Use `rest` locally only to test the REST client itself, with the key set in `.env`.
+
+Both providers return IRIs in the canonical form
+`https://opendata.eselpoint.gov.cz/esel-esb/eli/cz/...` and report a missing law, version or
+fragment as an empty result, so the service layer is provider-agnostic. The REST provider needs
+an API key (`esbirka.rest.api-key` / `ESBIRKA_API_KEY`, sent as header `esel-api-access-key`);
+with a blank key the backend logs a startup WARN and `/api/eli/*` answers 503.
+
+### 2a. REST API (provider `rest`)
+
+| Operation | Upstream call |
+|---|---|
+| Number search | `POST /rozsirena-vyhledavani` — one call (§7) |
+| Name search | `GET /jednoducha-vyhledavani/nabidka` + `POST /rozsirena-vyhledavani` (`NAZEV_PRAVNIHO_AKTU OBSAHUJE`, in-force acts), in parallel; merged by `EsbirkaLawNameRanking` |
+| Law lookup | `GET /dokumenty-sbirky/{staleUrl}` |
+| Versions | `GET /dokumenty-sbirky/{staleUrl}/historie` |
+| Version content | `GET /dokumenty-sbirky/{staleUrl}/fragmenty?cisloStranky=N` — page 0 carries `pocetStranek`, the rest are fetched in parallel |
+| `/resolve` | read from the whole cached version — the API has no single-fragment text endpoint |
+
+A **staleUrl** is the ELI path without `/eli/cz` (`/sb/1997/49/2025-11-01`); in a request path
+it is one fully percent-encoded segment (`%2Fsb%2F1997%2F49`) — raw slashes 404 (`StaleUrls`).
+
+`latest` on REST marks the newest version whose `typZneni` is in force today (`AKTUALNI`,
+`AKTUALNI_NEUCINNE`, `AKTUALNI_CASTECNE_UCINNE`); a repealed law falls back to its newest
+version. `BUDOUCI` (published, not yet in force) is never `latest` (`EsbirkaRestMapper.toVersions`).
+
+### 2b. SPARQL data model (provider `sparql`)
 
 Namespace: `https://slovník.gov.cz/datový/sbírka/pojem/` (`sb:` below).
 Endpoint: `https://opendata.eselpoint.gov.cz/sparql` (Virtuoso).
 
-### Three levels, all ELI-IRI addressed
+#### Three levels, all ELI-IRI addressed
 
 ```
 právní-akt  (law)          …/esel-esb/eli/cz/{sb|ul0|ul1|sm}/{rok}/{číslo}
@@ -37,7 +75,7 @@ znění-právního-aktu  (version)  …/{rok}/{číslo}/{účinnost-od}
 označení-fragmentu-…  (fragment)  …/{version}/dokument/norma/cast_5/…/pism_g
 ```
 
-### Predicates by level
+#### Predicates by level
 
 | Level | Predicate | Notes |
 |---|---|---|
@@ -65,10 +103,16 @@ označení-fragmentu-…  (fragment)  …/{version}/dokument/norma/cast_5/…/pi
 | `GET /api/eli/law/content` | Whole znění: header + version list + tree + HTML | `esbirkaLawContent`, 24 h |
 | `GET /api/eli/resolve` | ELI URL → display object | `esbirkaFragmentResolution`, 24 h |
 
+The REST provider adds client-side caches under these: `esbirkaVersionContent` (a version's
+fragments, all pages, 24 h; splits the `esbirka.cache-budget-mb` weight budget with
+`esbirkaLawContent`) and `esbirkaRestVersions` (`historie`, 5 min — dedups calls within one
+content load or a burst of `/resolve`). `esbirkaVersionSubtreeBodies` (weight budget
+`esbirka.subtree-cache-budget-mb`) backs the `/resolve` body of structural fragments.
+
 **`/law/search/grouped` accepts every input shape; `/law/content` is strict — see §4.**
 
-The flat `/law/search` and the bodiless `/law/fragments` were removed (2026-10, e-Sbírka REST
-migration): neither had an FE caller, and the navigation tree comes from `/law/content`.
+There is no flat `/law/search` and no bodiless `/law/fragments`; the navigation tree comes from
+`/law/content`.
 
 All are on the **public** security chain (`SecurityConfig.publicSecurityFilterChain`).
 `SecurityConfig` uses an explicit allowlist with `anyRequest().denyAll()`, and the matchers are
@@ -89,8 +133,10 @@ verified live 2026-08-27.
 | `49/19` (partial year) | ✅ narrowed to the 1900s | ❌ HTTP 400 |
 | `49/1997` (číslo/rok) | ✅ 1 group, `ambiguous: false` | ✅ **the intended endpoint** |
 | `49/1997 Sb.` | ✅ (suffix stripped) | ✅ (suffix stripped) |
-| `` (empty) | ✅ lowest čísla | ❌ HTTP 400 |
-| `abc` (nonsense) | ✅ 0 groups | ❌ HTTP 400 |
+| ELI IRI of the act, a znění or a fragment | — | ✅ (a version/fragment IRI also selects the znění) |
+| `` (empty) | ✅ unfiltered groups | ❌ HTTP 400 |
+| `civilním letectví` (starts with a letter) | ✅ **name mode**: one group per act, best first (REST only; SPARQL returns 0 groups) | ❌ HTTP 400 |
+| `ab` (fewer than 3 letters) | ✅ 0 groups | ❌ HTTP 400 |
 
 ### FE routing: one box, one endpoint
 
@@ -102,6 +148,7 @@ The needle is split on `/` into a **číslo prefix** and a **rok prefix**, and b
 prefix-matched, so results narrow monotonically as the user types and never blank mid-word:
 
 ```
+(counts measured on the SPARQL provider)
 q=49        → 11 groups, 323 acts, ambiguous
 q=49/       → 11 groups, 323 acts   (a trailing slash carries no year)
 q=49/19     → 11 groups, 163 acts
@@ -119,18 +166,21 @@ prompt can be skipped.
   intermediate state.
 - **Both query steps apply the year filter.** Step 1's `count` is year-scoped; if step 2 fetched
   every act of that číslo, a group would display 8 acts while claiming a count of 1.
-- **`exactNumberMatch` compares the číslo half**, not the raw needle, so it is now meaningful for
-  qualified queries (it was permanently `false` for anything containing `/`).
+- **`exactNumberMatch` compares the číslo half**, not the raw needle, so it is meaningful for
+  qualified queries like `49/1997`.
 - **A non-numeric year half is ignored rather than applied.** `49/abc` still returns the
   číslo-49 groups; filtering on an unmatchable year would blank results the user can still use.
-- **`/law/content` is unchanged** and still requires a complete `číslo/rok` — see below.
-
-Implemented as option (a) of the three sketched here previously, at the FE's request. Options
-(b) "reject `/` with 400" and (c) "leave the split to the FE" are no longer on the table.
+- **A query starting with a letter is a name query** (`EsbirkaNameSearchResult`): it needs at
+  least 3 letters (`MIN_LETTERS`), returns one group per act (`count: 1`) in rank order, and sets
+  `truncated` when the result fills `limit`. A query starting with a digit stays in number mode,
+  so `49/1997 Sb.` and `49 letectví` never reach name search.
+- **`/law/content` requires a complete `číslo/rok` or an ELI IRI** — see below.
 
 ### Other input notes
 
-- **`/law/content?law=` is strict.** It requires exactly `číslo/rok`; a bare `49` is 400
+- **`/law/content?law=` is strict.** It requires `číslo/rok` or an e-Sbírka ELI IRI at act,
+  version or fragment level; a version/fragment IRI also selects the znění, and an explicit
+  `versionIri` wins over it. A bare `49` is 400
   (`"Referenci zadejte ve tvaru číslo/rok…"`), by design — partial input is the FE's cue to use
   a search endpoint. A trailing `" Sb."` is stripped, and surrounding whitespace trimmed.
 - **A missing act is also 400**, not 404 (`"Právní akt č. 999999/1997 nebyl nalezen."`).
@@ -145,13 +195,12 @@ Implemented as option (a) of the three sketched here previously, at the FE's req
   Note the same message is returned for a *non-existent* version of the right law (e.g.
   `…/1997/49/2020-01-01`, a date with no znění) — membership is the only check, so "wrong act"
   and "no such znění" are not distinguished.
-- **Legacy-host IRIs are accepted everywhere.** `opendata.eselpoint.cz` and bare
-  `eselpoint.cz` are rewritten to `opendata.eselpoint.gov.cz` on every e-Sbírka endpoint, matching
-  what `/resolve` and the concept write paths have always done. Responses always echo the
-  **canonical** IRI, so a legacy value replayed from storage renders normally instead of 400ing.
-  Verified live 2026-08-27: all three spellings of 49/1997 return the same 35 versions.
-  Note the bare host carries **no `/esel-esb/` segment** — `https://eselpoint.cz/eli/cz/...` is
-  the legacy shape, and canonicalisation inserts the segment.
+- **Any host spelling is accepted everywhere.** `EsbirkaEliParser.canonicalizeHost` rewrites
+  everything before `/eli/cz/` — any host, with or without `/esel-esb/` — and a relative
+  `eli/cz/...` to `https://opendata.eselpoint.gov.cz/esel-esb`, on every e-Sbírka endpoint and the
+  concept write paths. Responses always echo the **canonical** IRI, so a legacy value
+  (`opendata.eselpoint.cz`, bare `eselpoint.cz/eli/cz/...`) replayed from storage renders normally
+  instead of 400ing.
 
 ---
 
@@ -160,26 +209,30 @@ Implemented as option (a) of the three sketched here previously, at the FE's req
 ### Contract
 
 ```
-GET /api/eli/law/content?law=49/1997                 → latest znění (unchanged behaviour)
+GET /api/eli/law/content?law=49/1997                 → latest znění
 GET /api/eli/law/content?law=49/1997&versionIri=…    → that znění
+GET /api/eli/law/content?law=<version or fragment IRI> → that znění
 ```
 
-`versionIri` is optional and backward-compatible: omitting it reproduces the previous
-behaviour exactly.
+`versionIri` is optional: omitting it (or sending blank) renders the znění carried by a
+version/fragment-level `law` IRI, else the latest.
 
 ### Resolution chain
 
 ```
 law="49/1997"
    │
-   ├─ parseNumberYear            → ("49", 1997)          [rejects partial input like "49"]
+   ├─ parseNumberYear            → ("sb", "49", 1997)    [rejects partial input like "49";
+   │                               an IRI supplies its own collection]
+   ├─ resolveContentVersionIri   → explicit versionIri, else the IRI's version, else "" (latest)
    ├─ client.findLaw(sbirka, …)  → exact law lookup       [NOT a citation substring match]
    ├─ versionsReader.getVersions(lawIri) → all znění — a separate cached bean, so the
    │                               esbirkaLawVersions cache is shared with /law/versions
    ├─ selectVersion(versions, versionIri, ny)
-   │     ├─ versionIri null/blank → pickLatest()  (má-poslední-znění, falls back to newest)
+   │     ├─ versionIri null/blank → pickLatest()  (the `latest` flag, falls back to newest)
    │     └─ versionIri supplied   → isEsbirkaEliIri() AND membership in `versions`
-   ├─ client.fetchVersionContent → tree + HTML bodies, ONE round-trip
+   ├─ client.fetchVersionContent → flat fragments + HTML bodies (SPARQL: one query;
+   │                               REST: all /fragmenty pages, cached in esbirkaVersionContent)
    └─ assembleTree + renderBodyHtml
 ```
 
@@ -195,7 +248,7 @@ fetched. It rejects *before* spending the ~2 MB content fetch.
 against `v.getIri()`, which comes from e-Sbírka and is therefore always canonical. A legacy-host
 IRI that is only canonicalised for the *validity* check still fails membership — and reports
 `"Znění … nepatří k právnímu aktu"`, a wrong-act error for a right-act request. Guarded by
-`EsbirkaServiceImplTest.getLawContentAcceptsALegacyHostVersionIriAsAMember`.
+`EsbirkaServiceImplTest` (`acceptsALegacyHostVersionIriAsAMember`).
 
 The version list is fetched via `EsbirkaLawVersionsReader.getVersions(...)`, not `client.fetchVersions(...)`, so it
 shares the `esbirkaLawVersions` cache. This matters for the switcher: because the content cache
@@ -204,14 +257,16 @@ and a direct client call would re-issue the identical version-list query on ever
 
 ```java
 key = "#root.target.normalizeLawRef(#lawRef) + '@' "
-    + "+ (#versionIri == null ? '' : #root.target.canonicalizeEsbirkaIri(#versionIri))"
+    + "+ #root.target.resolveContentVersionIri(#lawRef, #versionIri)"
 ```
 
-`normalizeLawRef` still collapses `"49/1997"`, `" 49/1997 "` and `"49/1997 Sb."` to one key.
-Both cache keys run their input through a normaliser — `esbirkaLawVersions` is keyed on
+`normalizeLawRef` collapses `"49/1997"`, `" 49/1997 "`, `"49/1997 Sb."` and the act's IRI to
+one key; a collection other than `sb` prefixes the key (`sm:1/2020`), since a číslo/rok can exist
+in several collections. `resolveContentVersionIri` keys a version IRI passed as `law` under its
+own znění instead of colliding with the latest. Both cache keys run their input through a normaliser — `esbirkaLawVersions` is keyed on
 `canonicalizeEsbirkaIri(#lawIri)` for the same reason: a legacy-host IRI is the same resource,
 so keying on the raw string would issue the identical query twice and hold two copies of a
-~2 MB result. Both normalisers are `public` because SpEL calls them reflectively.
+~2 MB result. The key helpers are `public` because SpEL calls them reflectively.
 
 ### Response header reflects what was rendered
 
@@ -222,8 +277,7 @@ actually in `fragments` — never the latest, unless the latest is what was rend
 
 ## 6. Flow B — Flat Search Ranking (removed)
 
-`/law/search` and its in-query rank tiers were removed in the e-Sbírka REST migration; it had
-no FE caller. Grouped search (§7) answers every input shape.
+There is no flat `/law/search`. Grouped search (§7) answers every input shape.
 
 ---
 
@@ -236,9 +290,28 @@ unbounded for short needles (§2 scale table): `q=1` prefix-matches 12 037 acts.
 slices a group in half and recreates the original bug — a window full of one number's recent
 years while the wanted law falls off the end.
 
-So the cap moved into SPARQL, and applies to **groups**, not rows.
+So the cap applies to **groups**, not rows. `EsbirkaLawSearch.searchLawsGrouped` splits the
+needle (`splitGroupedNeedle`), calls `EsbirkaClient.searchLawsByNumber(cislo, rok, limit)`, then
+orders groups, caps them at `limit` and each group's list at `MAX_LAWS_PER_GROUP = 60`.
 
-### Two-step query
+### REST provider: one call
+
+`EsbirkaRestNumberSearch` issues one `POST /rozsirena-vyhledavani` for up to `ROW_LIMIT = 600`
+rows:
+
+- číslo: `CISLO_PRAVNIHO_AKTU ZACINA <prefix>` — `ROVNO` always returns nothing upstream.
+- year: `ROK_VYHLASENI` rejects `ZACINA`, so a year prefix becomes a range
+  (`19` → `VETSI_ROVNO_NEZ 1900` + `MENSI_ROVNO_NEZ 1999`).
+- order `+kodDokumentuSbirky`: string order of the code puts every act numbered exactly `1` ahead
+  of `10…`, so the exact-number group arrives complete. An empty needle orders `-datumVyhlaseni`.
+- Rows are grouped by číslo client-side; when the match exceeds the fetched rows (`pocetCelkem`),
+  the last fetched group may be partial and is dropped, and the result is `truncated`.
+- A non-digit číslo or year prefix matches nothing and makes no upstream call.
+
+On REST, a group's `count` is the number of acts fetched for that číslo (complete, since a
+partial last group is dropped), not a separate aggregate.
+
+### SPARQL provider: two-step query
 
 ```
 Step 0  splitGroupedNeedle(q)                   → EsbirkaLawSearch
@@ -278,7 +351,7 @@ Cost now tracks the size of the *answer*, not the *noise*: **~0.4 s even for `q=
 
 **The group cap alone does not bound the response.** Group size is itself unbounded (~120 acts
 per low číslo), so 50 groups would stream ~6 000 rows. Step 2 therefore carries a row cap
-(`GROUPED_ROW_LIMIT = 600`) and the service caps each group's displayed list
+(`EsbirkaSparqlClient.GROUPED_ROW_LIMIT = 600`) and the service caps each group's displayed list
 (`MAX_LAWS_PER_GROUP = 60`). Neither loses information: `count` is the dataset-wide total from
 step 1's aggregate, independent of how many acts are fetched for display.
 
@@ -312,7 +385,7 @@ semantic and the cheaper one.
 | `ambiguous` | The user still has a choice: >1 group, or one group with >1 act. **False on zero matches** — that is "not found", not "pick a year". The FE's cue to prompt for a year instead of auto-selecting. |
 | `totalMatches` | Acts across the returned groups, summed from the aggregate. |
 | `truncated` | The group cap was filled, so more numbers match than were returned. FE should say "refine your search". |
-| `count` | Dataset-wide total for that číslo, from `COUNT(DISTINCT ?akt)` — **not** the length of `laws`, which is what was fetched for display. Scoped to the year when the needle carried one. |
+| `count` | Total for that číslo — **not** the length of `laws`, which is capped for display. SPARQL: dataset-wide `COUNT(DISTINCT ?akt)`; REST: acts fetched in that group. Scoped to the year when the needle carried one. In name mode always 1. |
 | `exactNumberMatch` | The group's číslo equals the needle's **číslo half** — true for `49` and for `49/1997` alike. |
 
 ### Group ordering
@@ -326,9 +399,31 @@ the user typed.
 
 ---
 
-## 8. Virtuoso Quirks (hard-won)
+## 8. Upstream Behaviour (hard-won)
 
-### `VALUES` on `číslo-předpisu` silently returns ZERO rows
+### REST API
+
+- **Not-found is HTTP 400**, not 404. `EsbirkaRestErrors` classifies by the `chyby[].kod` of the
+  API's `Chyby` body, never by status: `DOKUMENT_NENALEZEN`, `FRAGMENT_NENALEZEN`,
+  `NEPLATNE_STALE_URL`, `ZAZNAM_NENALEZEN` → `EsbirkaDocumentNotFoundException` → empty result.
+  `NEPLATNY_API_KLIC` and our own request errors are 503 without counting toward the breaker.
+- **The edge allows no burst.** Requests arriving less than ~20 ms apart are rejected.
+  `EsbirkaRateGate` is a process-wide token bucket of capacity 1: departures at least
+  `esbirka.rest.min-request-spacing-ms` (40) apart, at most `esbirka.rest.max-in-flight` (4)
+  calls at once, a slot wait capped by `esbirka.rest.max-slot-wait-ms` (30 s). In-process state
+  is valid because the backend runs as a single instance.
+- **One deadline per `/api/eli` request.** `EsbirkaDeadlineFilter` gives each request
+  `esbirka.rest.request-deadline-ms` (60 s), shared by rate-gate waits, calls and retries; each
+  call's read timeout is cut to what remains (`esbirka.rest.timeout`, 20 s, per call).
+- **Retries** (`esbirka.rest.retry.*`, 4 attempts) cover 429, non-JSON (edge HTML) responses and
+  connection failures; each attempt passes the rate gate again.
+- **Circuit breaker** (`esbirka.rest.circuit-breaker.*`) counts 5xx, call timeouts and connection
+  failures — never not-found, 429, a bad API key or an exhausted deadline.
+- The API key is sent only as a header and appears in no log line or exception message.
+
+### SPARQL (Virtuoso)
+
+#### `VALUES` on `číslo-předpisu` silently returns ZERO rows
 
 e-Sbírka stores the number as an **explicitly typed** literal:
 
@@ -351,23 +446,21 @@ Suspect this for **any** equality/`VALUES` against an e-Sbírka string predicate
 silent, so it reads as "no data" rather than a query bug. `STRSTARTS`/`CONTAINS` wrapped in
 `STR()` are unaffected.
 
-### Boolean projections come back as `xsd:integer`
+#### Boolean projections come back as `xsd:integer`
 
 A projected comparison — `((?zneni = ?posledniZneni) AS ?isLatest)` — is returned as
-`"1"^^xsd:integer`, **not** `"true"^^xsd:boolean`. `Literal.getBoolean()` throws on that, and
-`SparqlSolutions.literalBool` swallowed the exception as `false` — so **`latest` was false for
-every version of every law**, silently, since the feature shipped. The original probe recorded
-`isLatest=1` correctly; nobody noticed Java could not read it.
+`"1"^^xsd:integer`, **not** `"true"^^xsd:boolean`. `Literal.getBoolean()` throws on that; a
+reader that maps the exception to `false` silently reports `latest: false` for every version.
 
-`literalBool` now falls back to a numeric read (non-zero = true), then to the lexical form.
+`SparqlSolutions.literalBool` falls back to a numeric read (non-zero = true), then to the lexical form.
 Guarded by `SparqlSolutionsBoolTest`. The helper is shared, so RPP/NKD/Fuseki mappers benefit too.
 
-### Never `COUNT(DISTINCT)` over version→fragment property paths
+#### Never `COUNT(DISTINCT)` over version→fragment property paths
 
 `FILTER NOT EXISTS { ?z má-fragment-znění/obsahuje-fragment/text-fragmentu ?t }` is fine, but
 the `COUNT(DISTINCT)` form across versions **times out at 60 s** (join blow-up). Use `EXISTS`.
 
-### The endpoint rate-limits aggressively
+#### The endpoint rate-limits aggressively
 
 Bursts — especially any dataset-wide scan — trigger an Azure Front Door WAF block:
 `HTTP 403, "The request is blocked."` It persists for minutes and is *not* a query error.
@@ -378,14 +471,23 @@ explicitly. Never wire a per-keystroke search directly to this endpoint without 
 
 ## 9. Fragment Tree Assembly
 
-`má-fragment-znění` returns a **flat** list; `EsbirkaFragmentTree.assembleTree` rebuilds the
-hierarchy. Two non-obvious behaviours:
+Both providers deliver a **flat** fragment list; `EsbirkaFragmentTree.assembleTree` rebuilds the
+hierarchy.
+
+- **REST:** `/fragmenty` pages are flat in document order. `EsbirkaRestMapper.toFragments`
+  derives each parent from a depth stack over `hloubka` (carried across pages), uses the list
+  index as the sort key, derives the citation from `zkracenaCitace` (`EsbirkaRestCitations`) and
+  sanitises each `xhtml` body (`EsbirkaHtmlSanitizer`) before anything caches it.
+- **SPARQL:** `má-fragment-znění` lists every fragment; the parent is `má-předka`, order is
+  `pořadí-fragmentu-…`.
+
+Two non-obvious behaviours of the tree assembly:
 
 **Three structural roots, not one.** Direct children of any `<versionIri>/dokument/<container>`
 are roots: `norma` (body), `poznamkypodcarou` (footnotes), `prilohy` (annexes). Detection is
 structural via `DOKUMENT_INFIX`, so new containers work automatically.
 
-**`frag_*` grouper nodes are never returned.** e-Sbírka nests text under intermediate
+**`frag_*` grouper nodes are never returned (SPARQL).** e-Sbírka nests text under intermediate
 `…/par_N/frag_NNNN` nodes that `má-fragment-znění` omits. A naive "parent not in result set →
 drop" rule lost 275/2499 rows (11 %, all text-bearing) on 262/2006. The fix is **path-walk
 re-parenting**: walk the parent IRI up by path segments to the nearest existing node. Safe
@@ -398,7 +500,7 @@ Depth is capped at `MAX_FRAGMENT_DEPTH = 12` (deepest observed is 11, e.g. 89/20
 
 ## 10. Known Traps
 
-1. **`citace` and `má-předka` MUST be OPTIONAL on fragment queries — FIXED.** Only `pořadí`
+1. **SPARQL: `citace` and `má-předka` MUST be OPTIONAL on fragment queries.** Only `pořadí`
    may be required. This was not a 13 % loss but a total outage: version
    `…/1997/49/2025-11-01` has **2 508 fragments and zero `citace` values**, so the required
    join returned 0 rows and *the entire law rendered blank* (`fragments: []`, empty
@@ -420,9 +522,10 @@ Depth is capped at `MAX_FRAGMENT_DEPTH = 12` (deepest observed is 11, e.g. 89/20
 3. **`latest: true` is not a has-fragments signal.** Multiple `latest=false` versions return
    full trees.
 4. **Never hard-code version dates.** The dataset advances continuously.
-5. **No law title exists as metadata.** The title (`ZÁKON / ze dne … / o civilním letectví`)
-   lives as `dokument/prefix` *body fragments* on a znění. See
-   `.planning/esbirka-law-title-resolution-FINDINGS.md` — parked for a standalone feature.
+5. **The SPARQL dataset has no law title as metadata.** The title
+   (`ZÁKON / ze dne … / o civilním letectví`) lives as `dokument/prefix` *body fragments* on a
+   znění. REST search rows carry `nazev`, which `EsbirkaLawTitle.displayName` turns into the
+   display name; without it the display name falls back to `"Zákon č. " + citace`.
 6. **The query-class comment listing dokument containers is incomplete** — it omits `prilohy`.
 
 ---
@@ -451,6 +554,13 @@ EsbirkaClient (interface)     esbirka.provider picks the implementation
         │       HttpSparqlExecutor       shared pooled HttpClient, timeouts, exception mapping
         │
         └─ rest:   EsbirkaRestClient     e-Sbírka REST API (client/esbirka/*)
+                EsbirkaRestNumberSearch  grouped number search request + client-side grouping
+                EsbirkaRestNameSearch    suggester + title search; EsbirkaLawNameRanking merges
+                EsbirkaRestReader        cached version list and whole-version pages (@Cacheable)
+                EsbirkaRestMapper        REST payloads → the same models; StaleUrls ↔ IRIs
+                EsbirkaRestTransport     API key header, EsbirkaRateGate, retries, breaker, deadline
+                EsbirkaRestErrors        classifies `Chyby` bodies (not-found = HTTP 400)
+                EsbirkaDeadlineFilter    one time budget per /api/eli request
 ```
 
 Models: `LawModel`, `LawVersionModel`, `LawNumberGroupModel`, `FragmentModel`,
@@ -460,8 +570,9 @@ DTOs: `LawDto`, `LawVersionDto`, `LawSearchGroupDto`, `LawSearchResultDto`, `Law
 
 Every user-supplied IRI is canonicalised (`EsbirkaEliParser.canonicalizeHost`) and then passes
 `SparqlIriValidator.isEsbirkaEliIri` before interpolation — in that order, so a legacy host is
-treated as a spelling rather than an invalid identifier. All needles are bound via
-`ParameterizedSparqlString`, never concatenated.
+treated as a spelling rather than an invalid identifier. On SPARQL all needles are bound via
+`ParameterizedSparqlString`, never concatenated; on REST a staleUrl is percent-encoded as one
+path segment and query text is URL-encoded or sent in the JSON body.
 
 ---
 
@@ -474,6 +585,7 @@ treated as a spelling rather than an invalid identifier. All needles are bound v
 | `EsbirkaLawContentCacheTest` | runs the **real cache manager** — key collisions, calls between the cached beans and legacy/canonical key sharing are only observable through the Spring proxy |
 | `EsbirkaServiceImplTest` | version selection, membership guard, legacy-host acceptance, tree assembly edge cases |
 | `EsbirkaControllerTest` | envelope shape, 400/503 mapping |
+| `client/esbirka/*Test` | REST provider: `EsbirkaRestClientTest`, `EsbirkaRestTransportTest` (retries, breaker, key), `EsbirkaRestErrorsTest`, `EsbirkaRateGateTest`, `EsbirkaDeadlineFilterTest`, `EsbirkaRestCachingTest`, `EsbirkaRestMapperFragmentsTest`/`…VersionsTest`, `EsbirkaRestCitationsTest`, `EsbirkaRestIriContractTest`, `StaleUrlsTest`, `EsbirkaLawNameRankingTest`, `EsbirkaHtmlSanitizerTest` |
 
 The cache-key, membership and cache-annotation guards were each **mutation-tested**:
 reverting the fix makes the corresponding test fail with the original symptom.
