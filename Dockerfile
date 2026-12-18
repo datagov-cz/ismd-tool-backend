@@ -5,7 +5,7 @@
 # so no extra install is needed.
 # Both base images are pinned to the multi-arch index digest; Dependabot
 # (docker ecosystem) raises the bump PRs.
-FROM eclipse-temurin:17-jdk@sha256:7a0b2bc7e1372bb05ee361fb79e8a9e822df47343b8716253b3bbaa75060653e AS builder
+FROM eclipse-temurin:17-jdk@sha256:1d0ac6d98a063ae0e3971141faa815077dbf7a76aff7759fd1123d7256307ca9 AS builder
 WORKDIR /app
 
 # Copy build manifests first so dependency layers cache across source changes.
@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/root/.m2/repository \
     ./mvnw clean install -DskipTests -B
 
 ### Runtime stage
-FROM eclipse-temurin:17-jre@sha256:541b08fc7f494edf14e436ff6bfb55767e4a115c87bfc547b8c5de957b58737f AS runtime
+FROM eclipse-temurin:17-jre@sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf AS runtime
 WORKDIR /app
 
 # Unprivileged runtime user. The app writes nothing under /app; Tomcat's work files go to /tmp.

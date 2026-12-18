@@ -7,8 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.Schema;
+import com.networknt.schema.Error;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
@@ -312,11 +312,11 @@ public class OfnConformanceGate {
         }
     }
 
-    private static SchemaErrors split(Collection<ValidationMessage> messages, Set<List<String>> mandatory) {
+    private static SchemaErrors split(Collection<Error> messages, Set<List<String>> mandatory) {
         Set<String> missing = new TreeSet<>();
         Set<String> invalid = new TreeSet<>();
-        for (ValidationMessage message : messages) {
-            if (REQUIRED.equals(message.getType())) {
+        for (Error message : messages) {
+            if (REQUIRED.equals(message.getKeyword())) {
                 (mandatory.contains(path(message)) ? invalid : missing).add(missingField(message));
             } else {
                 invalid.add(message.getMessage());
@@ -326,7 +326,7 @@ public class OfnConformanceGate {
     }
 
     /** The path of the missing field in the validated object. */
-    private static List<String> path(ValidationMessage message) {
+    private static List<String> path(Error message) {
         List<String> path = new ArrayList<>();
         for (int i = 0; i < message.getInstanceLocation().getNameCount(); i++) {
             path.add(String.valueOf(message.getInstanceLocation().getElement(i)));
@@ -335,12 +335,12 @@ public class OfnConformanceGate {
         return path;
     }
 
-    private static String fieldName(ValidationMessage message) {
+    private static String fieldName(Error message) {
         return message.getProperty() != null ? message.getProperty() : String.valueOf(message.getArguments()[0]);
     }
 
     /** "chybí povinné pole X", with the parent path when the field is nested. */
-    private static String missingField(ValidationMessage message) {
+    private static String missingField(Error message) {
         String parent = message.getInstanceLocation() == null ? "" : message.getInstanceLocation().toString();
         String field = fieldName(message);
         String where = parent.equals("$") || parent.isEmpty() ? "" : " v " + parent.replaceFirst("^\\$\\.?", "");
@@ -352,9 +352,9 @@ public class OfnConformanceGate {
      * variant is invalid as a whole: checking it against every variant would only list their mixed requirements.
      */
     private SchemaErrors schemaErrors(ObjectNode concept) {
-        List<JsonSchema> variants = new ArrayList<>();
+        List<Schema> variants = new ArrayList<>();
         for (JsonNode type : asList(concept.path(typeKey))) {
-            JsonSchema variant = specification.conceptSchemasByType().get(type.asText());
+            Schema variant = specification.conceptSchemasByType().get(type.asText());
             if (variant != null) {
                 variants.add(variant);
             }
@@ -363,8 +363,8 @@ public class OfnConformanceGate {
             return new SchemaErrors(List.of(), List.of("typ neodpovídá žádné variantě OFN (očekáván jeden z: "
                     + String.join(", ", specification.conceptSchemasByType().keySet()) + ")"));
         }
-        List<ValidationMessage> messages = new ArrayList<>();
-        for (JsonSchema variant : variants) {
+        List<Error> messages = new ArrayList<>();
+        for (Schema variant : variants) {
             messages.addAll(variant.validate(concept));
         }
         return split(messages, specification.requiredOfEveryConcept());
