@@ -8,7 +8,7 @@ ARG KEYCLOAK_DIGEST=sha256:b8a3f00fc433f2999bc304b73df331e2005037e8f5673f644f9c0
 
 # 1. Build and test the extension jar
 # Digest-pinned; Dependabot raises a PR when the tag moves.
-FROM maven:3.9-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS extension
+FROM maven:3.10.0-eclipse-temurin-27@sha256:a83dca2f65c72ace081f55a63231adbd6d88741caa4fdc68f7d5c9e450d1070c AS extension
 ARG KEYCLOAK_VERSION
 WORKDIR /build
 COPY extension/pom.xml .
@@ -20,7 +20,7 @@ RUN mvn -B -Dkeycloak.version=${KEYCLOAK_VERSION} verify
 # is affected by CVE-2026-114938 and that image will not be rebuilt, so Keycloak runs on
 # this Temurin instead: kc.sh uses $JAVA_HOME/bin/java when JAVA_HOME is set.
 # Digest-pinned; Dependabot raises a PR when the tag moves. Drop with the Keycloak 26 upgrade.
-FROM eclipse-temurin:17-jre@sha256:541b08fc7f494edf14e436ff6bfb55767e4a115c87bfc547b8c5de957b58737f AS jre
+FROM eclipse-temurin:17-jre@sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf AS jre
 
 # 2. Add it to Keycloak and pre-build the server. The build-time options mirror what
 # the Container App sets at runtime (ismd-infrastructure modules/tool_apps/keycloak.tf),
