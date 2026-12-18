@@ -107,6 +107,20 @@ The Fuseki image (`docker/fuseki/`) reads the same variable names through
 
 Neither set (local compose) keeps Fuseki open, as before. `/$/` admin paths stay localhost-only.
 
+## Rate Limiting (Optional)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `RATE_LIMIT_MODE` | `OFF` | `OFF`, `LOG` or `ENFORCE`. |
+| `RATE_LIMIT_TRUSTED_PROXIES` | private and loopback ranges | Proxies skipped in `X-Forwarded-For`; replaces the default. |
+| `RATE_LIMIT_ESBIRKA_PER_MINUTE` | `60` | Per-caller budget for `/api/eli/**`. |
+| `RATE_LIMIT_RESOLVE_PER_MINUTE` | `30` | Per-caller budget for `/api/ontology/concepts/resolve`. |
+| `RATE_LIMIT_SEARCH_PER_MINUTE` | `120` | Per-caller budget for search, NKD, NKOD and RPP search. |
+
+Any other `rate-limit.*` setting, including new endpoint groups, is set as `RATELIMIT_…` (for example
+`RATELIMIT_GROUPS_UPLOAD_PATHS`). How to switch it on, change the groups, and what to change when nginx is
+retired: [RATE_LIMITING.md](RATE_LIMITING.md).
+
 ## PG ↔ TDB2 Consistency: Outbox & Reconciler
 
 Two opt-in mechanisms keep the Postgres metadata and the TDB2/Fuseki RDF in sync. Both are

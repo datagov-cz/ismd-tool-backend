@@ -1,6 +1,10 @@
 package com.dia.ismdtoolbackend.config.security;
 
 import com.dia.ismdtoolbackend.enums.ErrorCode;
+import com.dia.ismdtoolbackend.ratelimit.ClientIpResolver;
+import com.dia.ismdtoolbackend.ratelimit.RateLimitConfig;
+import com.dia.ismdtoolbackend.ratelimit.RateLimitFilter;
+import com.dia.ismdtoolbackend.ratelimit.RateLimiter;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +20,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.util.StringUtils;
 
 @Slf4j
@@ -63,6 +68,9 @@ public class SecurityConfig {
 
     private final JwtAuthenticationConverter jwtAuthenticationConverter;
     private final org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource;
+    private final RateLimitConfig rateLimitConfig;
+    private final RateLimiter rateLimiter;
+    private final ClientIpResolver clientIpResolver;
 
     @Value("${spring.security.oauth2.client.registration.keycloak.client-id}")
     private String clientId;
@@ -100,6 +108,15 @@ public class SecurityConfig {
         }
 
         log.info("Keycloak configuration validated successfully.");
+    }
+
+    /**
+     * The rate limiter, added to every chain: which requests it limits is configuration alone
+     * ({@code rate-limit.groups}). One instance per chain; not a bean, so it is not also registered as a
+     * servlet filter.
+     */
+    private RateLimitFilter rateLimitFilter() {
+        return new RateLimitFilter(rateLimitConfig, rateLimiter, clientIpResolver);
     }
 
     /**
@@ -145,7 +162,8 @@ public class SecurityConfig {
                             }
                             // No token — allow anonymous access to proceed
                         })
-                );
+                )
+                .addFilterAfter(rateLimitFilter(), AuthorizationFilter.class);
 
         log.info("Search security filter chain configured successfully");
         return http.build();
@@ -180,7 +198,8 @@ public class SecurityConfig {
                 // Stateless session management
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-                );
+                )
+                .addFilterAfter(rateLimitFilter(), AuthorizationFilter.class);
 
         log.info("Public security filter chain configured successfully");
         return http.build();
@@ -274,7 +293,9 @@ public class SecurityConfig {
                 // OAuth2 Resource Server for JWT validation
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
-                );
+                )
+                // After authorization: an unauthenticated request is refused before it costs a token.
+                .addFilterAfter(rateLimitFilter(), AuthorizationFilter.class);
 
         log.info("Authenticated security filter chain configured successfully");
         return http.build();
