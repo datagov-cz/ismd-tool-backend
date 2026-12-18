@@ -2,7 +2,9 @@
 
 Reversibility of every Liquibase changeset, and the rule that keeps version rollback safe.
 
-Audited 2026-09-07 against Liquibase 5.0.3.
+Audited 2026-09-07 against Liquibase 5.0.3; changelogs `012`–`034` added 2026-12-18 against
+Liquibase 5.0.4 (the version Spring Boot 4.2.0 manages — the `supportsRollback()` results are identical
+on both).
 
 ## How migrations run today
 
@@ -17,20 +19,29 @@ against it.
 ## Reversibility matrix
 
 `auto-rollback` is Liquibase's own `Change.supportsRollback()` — whether it can invert the change
-with no explicit `rollback:` block. Verified by direct probe against liquibase-core 5.0.3, not from
-documentation.
+with no explicit `rollback:` block. Verified by direct probe against liquibase-core 5.0.3 and 5.0.4,
+not from documentation.
 
 | Change type | Used in | Auto-rollback | Old app version tolerates it |
 |---|---|---|---|
-| `createTable` | 002, 003, 004, 005, 007, 009-snapshots | ✅ yes | ✅ yes — unknown table is ignored |
-| `createIndex` | 007, 008, 009-snapshots, 010, 011 | ✅ yes | ✅ yes — invisible to the app |
+| `createTable` | 002, 003, 004, 005, 007, 009-snapshots, 012, 020, 024, 025, 028, 030 | ✅ yes | ✅ yes — unknown table is ignored |
+| `createIndex` | 007, 008, 009-snapshots, 010, 011, 012, 013, 021, 022, 026, 028, 030 | ✅ yes | ✅ yes — invisible to the app |
 | `createSequence` | 007 | ✅ yes | ✅ yes |
-| `addColumn` | 009-validation-status, 010 | ✅ yes | ✅ yes — nullable, unknown column ignored |
-| `addForeignKeyConstraint` | 003, 009-snapshots, 010 | ✅ yes | ⚠️ only if old writes satisfy it |
-| `addUniqueConstraint` | 002 | ✅ yes | ⚠️ only if old writes satisfy it |
-| `sql` (raw) | 001, 006, 010 ×2 | ❌ no | depends on statement |
-| `delete` (rows) | 010 | ❌ no | ✅ schema-wise, but **data is gone** |
-| `dropColumn` | 010 ×2 | ❌ no | ❌ **breaks old code** |
+| `addColumn` | 009-validation-status, 010, 017, 018, 019, 021, 023, 026, 027, 031, 032 | ✅ yes | ✅ yes — nullable or defaulted, unknown column ignored |
+| `addForeignKeyConstraint` | 003, 009-snapshots, 010, 012, 020, 021 | ✅ yes | ⚠️ only if old writes satisfy it |
+| `addUniqueConstraint` | 002, 009-snapshots, 012, 018, 020, 021, 025, 029 | ✅ yes | ⚠️ only if old writes satisfy it |
+| `addNotNullConstraint` | 014, 021 | ✅ yes | ⚠️ only if old writes satisfy it |
+| `renameColumn` | 014 | ✅ yes | ❌ **breaks old code** |
+| `setColumnRemarks` | 033 | ❌ no | ✅ yes — metadata only |
+| `dropIndex`, `dropUniqueConstraint`, `dropForeignKeyConstraint` | 018, 021, 029, 034 | ❌ no | ✅ yes — removes a restriction |
+| `sql` (raw) | 001, 006, 010 ×2, 013, 014, 018, 020, 021, 022 | ❌ no | depends on statement |
+| `update` (rows) | 021 | ❌ no | ✅ schema-wise, but old values are gone |
+| `delete` (rows) | 010, 018, 021 | ❌ no | ✅ schema-wise, but **data is gone** |
+| `dropColumn` | 010 ×2, 015, 016, 018, 020 | ❌ no | ❌ **breaks old code** |
+
+Most changesets from `013` on carry explicit `rollback:` blocks (some `rollback: [ ]`, i.e. declared
+irreversible). Those without one use only auto-invertible changes (`createTable`, `createIndex`,
+`addColumn`), except `013-diagram-nodes-unique-concept-per-diagram` (raw `CREATE UNIQUE INDEX`).
 
 ### Per-file verdict
 
@@ -48,6 +59,26 @@ documentation.
 | `009-create-nkd-concept-snapshots` | ✅ Fully invertible. |
 | `010-comments-metadata-fk` | ❌ **IRREVERSIBLE.** See below. |
 | `011-graph-name-indexes` | ✅ Fully invertible. |
+| `012-create-diagrams` … `023-diagram-edge-last-known-endpoints` | Greenfield — see below. |
+| `024-rdf-migration-log` | ✅ Fully invertible. |
+| `025-create-publications` | ✅ Fully invertible. |
+| `026-publication-status` | ✅ Invertible; `status` is NOT NULL with default `STORED`, so old inserts still succeed. |
+| `027-diagram-iri-id` | ✅ Invertible; NOT NULL with a volatile `gen_random_uuid()` default, so old inserts get a unique value. |
+| `028-create-delete-audit` | ✅ Fully invertible. |
+| `029-ontologies-graph-name-unique` | ⚠️ Explicit rollback exists, but marked `ROLLBACK-UNSAFE` — a rollback floor, see below. |
+| `030-create-rename-event` | ✅ Fully invertible. |
+| `031-diagram-node-hidden-properties` | ✅ Invertible; nullable column. |
+| `032-edit-revision` | ✅ Invertible; NOT NULL with default `0`, and the old version omits the column. |
+| `033-concepts-in-tezaurus-deprecated` | ✅ Remark only; explicit rollback resets it. The column itself stays, so the old version still runs. |
+| `034-drop-diagram-nodes-visible-properties-gin` | ✅ Drops an index no query uses; the old version only loses an index it did not need. Explicit rollback recreates it with the `022` SQL. Postgres only. |
+
+### Diagram changelogs `012`–`023`
+
+All twelve arrived in one PR (#165, `feat/diagrams-req-44`), which also created every table they
+touch (`diagrams`, `diagram_nodes`, `diagram_edges`, `diagram_pending_edits`). `018`, `020` and `021`
+contain irreversible steps (`delete`, `dropColumn`, data-moving raw SQL, `rollback: [ ]`), but no
+released version ever read the shapes they remove, so image rollback across them is safe. This is
+the table-provenance exemption described under Enforcement.
 
 ### Why `010-comments-metadata-fk` is the hard case
 
@@ -109,6 +140,9 @@ branch** (see "Table provenance" below):
    `modifyDataType`, `addNotNullConstraint`, …).
 2. Raw SQL containing `DROP`/`TRUNCATE`.
 3. Irreversible data changes (`delete`, raw `UPDATE`/`DELETE FROM`).
+
+Independently of the diff, it also fails when a changelog file exists on disk but is missing from the
+`include:` list of `db.changelog-master.yaml` (such a file would never run).
 
 YAML comments and `id:`/`author:`/`*Name:` keys are skipped, so prose like "drop the old column" or a
 changeset id of `010-comments-drop-iri-columns` does not trip it.
@@ -189,12 +223,13 @@ execution order before and after the change — dev and test see zero re-runs.
 `ddl-auto=validate`) and `IsmdToolBackendApplicationTests` both pass on the new master.
 
 **Add new changelogs to the end of the `include:` list.** This is the one maintenance cost of
-dropping `includeAll`: a new file that is not listed will silently never run. Unique numeric
-prefixes remain good practice.
+dropping `includeAll`: a file that is not listed never runs. `check-migration-compat.sh` fails the
+build when a changelog on disk is missing from the list. Unique numeric prefixes remain good
+practice.
 
 ## What is deliberately not built
 
-**Liquibase `rollback:` blocks + `rollbackToTag`.** Given the rule above, DB rollback is not the
-recovery path — image rollback is. Adding rollback blocks would imply a capability that silently
-does not hold for `010`-class changes, which is worse than not offering it. If DevOps still wants it
-later, note it needs a delivery mechanism: nothing currently runs Liquibase outside app startup.
+**A DB rollback path (`rollbackToTag`).** Given the rule above, DB rollback is not the recovery
+path — image rollback is. Changesets from `013` on do declare `rollback:` blocks, but nothing runs
+them: there is no tag and no delivery mechanism, as nothing runs Liquibase outside app startup. Those
+blocks do not make `010` or the `rollback: [ ]` changesets reversible.

@@ -58,6 +58,12 @@ class FullSchemaPostgresValidationTest extends PostgresIntegrationTestBase {
         assertThat(countIndex("concepts", "idx_concepts_graph_name")).isEqualTo(1);
     }
 
+    /** 034 drops it behind an {@code indexExists} precondition with {@code MARK_RAN}, so booting alone is no proof. */
+    @Test
+    void unusedVisiblePropertiesGinIndexIsDropped() {
+        assertThat(countIndex("diagram_nodes", "idx_diagram_nodes_visible_properties")).isZero();
+    }
+
     private int countIndex(String table, String indexName) {
         Integer count = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM pg_indexes

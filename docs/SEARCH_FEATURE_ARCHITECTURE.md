@@ -2,11 +2,11 @@
 
 ## 1. Context & Motivation
 
-The ISMD Tool currently has no search functionality. Users can only browse flat lists of ontologies and concepts. We need a unified search endpoint that:
+The ISMD Tool has one unified search endpoint, `GET /api/search`, that:
 
 - Queries the **external NKD** (Virtuoso SPARQL endpoint)
 - Queries **local ISMD** resources (PostgreSQL metadata + Apache Fuseki TDB2 RDF triple store)
-- Enforces access control: anonymous users search NKD only; authenticated users search both
+- Enforces access control: anonymous users search NKD only (no ISMD drafts or working copies); authenticated users search both
 
 ### Scale assumptions
 
@@ -42,7 +42,7 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
                               │  @GetMapping("/api/search")            │
                               │  SecurityUser = null (anon) or filled  │
                               │                                        │
-                              │  Validates input (q >= 2 chars, etc.)  │
+                              │  Validates input (q >= 3 chars, etc.)  │
                               │  Delegates to SearchService            │
                               └─────────────┬──────────────────────────┘
                                             │
@@ -94,10 +94,10 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
        │                   ─ JWT not present → SecurityUser = null
        │                                  │
        │                     SearchController
-       │                   ─ isAuthenticated = false
-       │                   ─ if source=ISMD or ALL → 401
+       │                   ─ validates q, limit, offset
        │                                  │
-       │                     SearchServiceImpl
+       │                     SearchServiceImpl.resolveSource
+       │                   ─ source=ISMD, ALL or UNPUBLISHED → 401
        │                   ─ Source: NKD only (forced)
        │                   ─ ISMD: SKIPPED
        │                                  │
@@ -106,7 +106,7 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
        │                   NkdSearchProvider      │
        │                   ─ SPARQL SELECT        │
        │                   ─ bif:contains         │
-       │                   ─ timeout: 5s          │
+       │                   ─ timeout: 10s         │
        │                          │               │
        │                          ▼               │
        │                   ┌─────────────┐        │
@@ -152,7 +152,7 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
        │          NkdSearchProvider                  IsmdSearchProvider
        │          ─ SPARQL SELECT                    ─ PG text search
        │          ─ bif:contains                     ─ Fuseki label enrichment
-       │          ─ concept filters                  ─ userId visibility filter
+       │          ─ concept filters                  ─ all local ISMD rows
        │                 │                                   │
        │                 ▼                                   ▼
        │          ┌────────────┐               ┌──────────┐ ┌────────┐
@@ -258,8 +258,9 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
   │                                          │
   │  • permitAll()                           │
   │  • oauth2ResourceServer (optional JWT)   │
-  │  • Custom entryPoint (no 401 on anon)    │
-  │  • Anonymous + source≠NKD → 401          │
+  │  • Custom entryPoint (no 401 on anon;    │
+  │    invalid Bearer token → 401)           │
+  │  • Anon + source≠NKD → 401 (service)     │
   │                                          │
   │  Result: SecurityUser filled OR null     │
   ├──────────────────────────────────────────┤
@@ -271,10 +272,14 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
                  ▼
   ┌──────────────────────────────────────────┐
   │  @Order(1) — Public Filter Chain         │
-  │  securityMatcher:                        │
+  │  securityMatcher: PUBLIC_PATHS — exact   │
+  │  paths, e.g.                             │
   │    /actuator/health, /actuator/info      │
-  │    /api/nkd/**, /api/nkod/**, /api/rpp/**│
-  │    /api/eli/**, /api/codelist/**         │
+  │    /api/nkd/ontology/list, …/detail, …   │
+  │    /api/nkod/dataset/all, …              │
+  │    /api/rpp/agenda/search, …             │
+  │    /api/eli/law/content, /api/eli/resolve│
+  │    /api/codelist/**                      │
   │    /v3/api-docs/**, /swagger-ui/**       │
   │  (no ISMD-local reads: every ISMD        │
   │   vocabulary is a draft or working copy) │
@@ -335,16 +340,33 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
 
 ```
   NKDSPARQLSearchQuery
-  ├── buildOntologySearchQuery(searchTerm, lang, limit, offset)
-  │     → SPARQL SELECT with bif:contains on name/title/description
+  ├── buildOntologyIriListQuery()
+  │     → every owl:Ontology IRI (stage 1 of the ontology search)
+  │
+  ├── buildOntologySearchQuery(searchTerm, lang, limit, offset, candidateIris)
+  │   buildOntologySearchCountQuery(searchTerm, candidateIris)
+  │     → bif:contains on prefLabel/title/description,
+  │       restricted by VALUES ?resource { candidateIris }
   │
   └── buildConceptSearchQuery(searchTerm, lang, limit, offset,
-  │                           ontologyIris?, relationTypes?)
-        → SPARQL SELECT with bif:contains on name/altName/desc/def
-        → Dynamic FILTER clauses for ontology + relation filters
-
-  All queries use ParameterizedSparqlString for injection safety.
+                              ontologyIris?, relationTypes?, roleFilter?)
+        → bif:contains on prefLabel/altLabel/description/definition
+        → Dynamic FILTER clauses for ontology, relation and role filters
+        → role markers ?roleTrida/?roleVlastnost/?roleVztah projected
+          in the OUTER query → SearchResultDto.conceptType
 ```
+
+**Ontology search is two-stage.** Virtuoso 07.20.3242 cannot evaluate `?r a owl:Ontology`
+joined with a multi-way `bif:contains` UNION (upstream issue #960): it returns 0 rows or a
+cartesian product. `NkdSearchProvider` fetches the ontology IRI list first and passes it to the
+page and count queries as `VALUES ?resource { … }`.
+
+**Short words carry no wildcard.** Virtuoso rejects a trailing `*` on words shorter than
+4 characters (FT370), so such words are matched whole (`MIN_WILDCARD_WORD_LENGTH = 4`).
+
+**Injection safety.** Queries are text blocks filled with `String.formatted`; the search term
+is reduced to letters, marks and digits (`NON_WORD` → space) before it becomes the
+`bif:contains` phrase, `lang` is sanitised, and filter IRIs are validated.
 
 ---
 
@@ -352,18 +374,29 @@ The ISMD Tool currently has no search functionality. Users can only browse flat 
 
 ### Parallel dual-store search: PG + Fuseki, merge in Java
 
-Both stores are always queried in parallel. PostgreSQL searches by `concept_name` / `slug`;
-Fuseki searches across `skos:altLabel`, `dcterms:description`, and `skos:definition`.
-Results are merged and deduplicated in Java by IRI. This ensures full recall — matches on
-alt names or descriptions are never silently dropped.
+For concepts both stores are queried in parallel. PostgreSQL searches concepts by
+`concept_name` OR `slug` and ontologies by `slug`; Fuseki searches the Jena text (Lucene) index
+over `skos:prefLabel`, `skos:altLabel`, `dcterms:description` and `skos:definition`. Results are
+merged and deduplicated in Java by IRI. This ensures full recall — matches on alt names or
+descriptions are never silently dropped.
+
+**Visibility.** ISMD search is reachable only by authenticated users
+(`SearchServiceImpl.resolveSource`), and every authenticated user sees every local ISMD
+ontology and concept — published rows, drafts and working copies of all users. There is no
+per-user filter. `source=UNPUBLISHED` ("rozpracovaný") returns the same local row set, reported
+under its own `sourceStatuses` key; draft state is expressed by ordering (drafts first), not by
+excluding rows, because a working copy stays `is_published = true` until a concept is edited.
 
 #### PostgreSQL text search — accent-insensitive
 
 PG queries use the `unaccent()` extension for accent-insensitive matching on Czech text:
 
 ```sql
-WHERE unaccent(concept_name) ILIKE unaccent('%query%')
-  AND (is_published = true OR user_id = :uid)
+WHERE (ismd_schema.unaccent(c.concept_name) ILIKE ismd_schema.unaccent(CONCAT('%', :query, '%'))
+       OR ismd_schema.unaccent(c.slug) ILIKE ismd_schema.unaccent(CONCAT('%', :query, '%')))
+  AND (:hasGraphFilter = false OR c.graph_name IN (:graphNames))
+  AND (:hasTypeFilter = false OR c.concept_type = :conceptType)
+ORDER BY c.is_published NULLS FIRST, c.updated_at DESC NULLS LAST, c.id
 ```
 
 Requires a one-time Liquibase migration to enable the extension:
@@ -388,25 +421,25 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
   ─────────────────────────                    ────────────────────────────────────
   ┌──────────────────────────────┐    ┌──────────────────────────────────────────┐
   │  OntologyMetadataRepository  │    │  JenaTDB2Repository — SPARQL text search │
-  │  .searchByText(q, userId)    │    │                                          │
-  │                              │    │  Search across all named graphs:         │
+  │  .searchByText(q)            │    │                                          │
+  │                              │    │  Search the visible named graphs:        │
   │  WHERE unaccent(slug)        │    │  • skos:prefLabel                        │
   │    ILIKE unaccent('%query%') │    │  • skos:altLabel                         │
-  │  AND (isPublished=true       │    │  • dcterms:description                   │
-  │       OR userId=:uid)        │    │  • skos:definition                       │
+  │  ORDER BY is_published       │    │  • dcterms:description                   │
+  │    NULLS FIRST, updated_at   │    │  • skos:definition                       │
   └──────────────┬───────────────┘    │                                          │
-                 │                    │  FILTER(CONTAINS(LCASE(?field), query))  │
-  ┌──────────────────────────────┐    │  + visibility via known graph names      │
+                 │                    │  text:query (… 'term*') — Lucene index   │
+  ┌──────────────────────────────┐    │  + scope via VisibleGraphResolver        │
   │  ConceptMetadataRepository   │    └───────────────┬──────────────────────────┘
-  │  .searchByText(q, userId,    │                    │
-  │                ontologyIris) │                    ▼
+  │  .searchByText(q, graphs,    │                    │
+  │                conceptType)  │                    ▼
   │                              │    ┌──────────────────────────────────────────┐
   │  WHERE unaccent(conceptName) │    │  Cross-reference with PG metadata        │
-  │    ILIKE unaccent('%query%') │    │  • Look up slug, isPublished, userId     │
-  │  AND (isPublished=true       │    │    by conceptIri / graphName             │
-  │       OR userId=:uid)        │    │  • Apply visibility filter               │
-  │  AND ontology.graphName      │    │    (published OR owned by userId)        │
-  │    IN (:iris) [optional]     │    └──────────────┬───────────────────────────┘
+  │    ILIKE unaccent('%query%') │    │  • Look up slug, isPublished,            │
+  │  OR unaccent(slug) ILIKE …   │    │    conceptType by conceptIri / graphName │
+  │  AND graph_name IN (:iris)   │    │                                          │
+  │    [optional]                │    │                                          │
+  │  AND concept_type [optional] │    └──────────────┬───────────────────────────┘
   └──────────────┬───────────────┘                   │
                  │                                   │
                  └──────────────┬────────────────────┘
@@ -421,11 +454,10 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
   │  For each result from PG and Fuseki:                 │
   │    if IRI already in map:                            │
   │      overwrite non-null fields (last write wins)     │
-  │      log duplicate at DEBUG level                    │
   │    else:                                             │
   │      add new entry                                   │
   │                                                      │
-  │  PG provides: slug, conceptType, isPublished, userId │
+  │  PG provides: slug, conceptType, isPublished         │
   │  Fuseki provides: label, altName, description, def.  │
   │  Merge priority: last write wins for conflicts       │
   │  (in practice conflicts should not occur — PG name   │
@@ -470,6 +502,11 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
   └────────────────────────────────────────────────────────────────┘
 ```
 
+**Ordering and pagination.** After the merge and the `type` filter, `IsmdSearchProvider`
+sorts the whole result set by a total order (`RESULT_ORDER`): drafts before published,
+ontologies before concepts, most recently modified first, then IRI — and only then slices
+`offset`/`limit` in memory. The IRI tiebreak keeps pages from repeating or skipping rows.
+
 **Graceful degradation:** If Fuseki is unreachable, return PG-only results with
 `conceptName` as label and no description. The response `sourceStatuses`
 will report `ISMD` as `DEGRADED` (not `OK`).
@@ -499,11 +536,14 @@ ontology row — both the `type=ONTOLOGY` path and the unfiltered (`type == null
 path. The concept-side backfill cannot stand in for it: that one resolves IRIs
 against `concept_metadata`, which holds no row for an ontology.
 
-### Deduplication strategy (applies to both NKD and ISMD)
+### Deduplication strategy
 
-Both NKD SPARQL UNION queries and ISMD parallel PG+Fuseki searches can produce
-multiple rows for the same resource (e.g., matched on both prefLabel and altLabel,
-or found in both PG and Fuseki). Dedup happens in Java after result mapping:
+Dedup runs at two levels.
+
+**Within a provider — by IRI.** Both NKD SPARQL UNION queries and ISMD PG+Fuseki searches
+can produce multiple rows for the same resource (e.g., matched on both prefLabel and
+altLabel, or found in both PG and Fuseki). `NkdSearchProvider` and `IsmdSearchProvider`
+merge them in Java (`SearchResultMerge.mergeNonNullFields`):
 
 ```
   Raw results from SPARQL / PG+Fuseki
@@ -516,19 +556,22 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   │  For each raw row:                                   │
   │    if IRI already in map:                            │
   │      overwrite non-null fields (last write wins)     │
-  │      log at DEBUG level                              │
   │    else:                                             │
   │      add new entry                                   │
   │                                                      │
   │  Merge precedence: LAST WRITE WINS.                  │
   │  In practice, PG conceptName and RDF prefLabel       │
   │  should always match (enforced by create/edit flow). │
-  │  If they diverge, the last-processed value is kept   │
-  │  and the mismatch is logged for investigation.       │
+  │  If they diverge, the last-processed value is kept.  │
   │                                                      │
   │  Result: one SearchResultDto per unique IRI          │
   └──────────────────────────────────────────────────────┘
 ```
+
+**Across sources — by (source, IRI).** `SearchServiceImpl` merges the NKD and ISMD lists keyed
+on `(source, iri)`, first occurrence wins. An ISMD working copy of a published NKD vocabulary
+carries the NKD IRI verbatim; it is a distinct resource (different editable state and concept
+counts), so both rows are returned and the `source` field tells them apart.
 
 ---
 
@@ -538,12 +581,12 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   SearchServiceImpl
          │
          ├── CompletableFuture: NkdSearchProvider.search()
-         │     .orTimeout(10s)  ← matches existing nkd.sparql.timeout config
-         │     .exceptionally() → SearchSourceStatus(TIMEOUT)
+         │     timeout search.source-timeout-ms (10s) ← matches nkd.sparql.timeout
+         │     .handle() → SearchSourceStatus(TIMEOUT | ERROR)
          │
          ├── CompletableFuture: IsmdSearchProvider.search()
-         │     .orTimeout(10s)
-         │     .exceptionally() → SearchSourceStatus(ERROR)
+         │     timeout search.source-timeout-ms (10s)
+         │     .handle() → SearchSourceStatus(TIMEOUT | ERROR)
          │
          └── Merge whatever succeeded
                │
@@ -551,8 +594,8 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
          SearchResponseDto
          ├── results: [items from successful sources]
          └── sourceStatuses:
-               ├── NKD:  OK | TIMEOUT | ERROR | UNAVAILABLE | SKIPPED
-               └── ISMD: OK | DEGRADED | TIMEOUT | ERROR | SKIPPED
+               ├── NKD:  OK | TIMEOUT | ERROR | SKIPPED
+               └── ISMD / UNPUBLISHED: OK | DEGRADED | TIMEOUT | ERROR | SKIPPED
 
   Degradation scenarios:
   ┌─────────────────────┬──────────────┬──────────┬──────────────────────────┐
@@ -563,8 +606,8 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   │ NKD timeout (auth)  │ 200          │ ISMD     │ NKD=TIMEOUT, ISMD=OK     │
   │ Fuseki down (auth)  │ 200          │ NKD+PG   │ NKD=OK, ISMD=DEGRADED    │
   │ Both fail (auth)    │ 200          │ empty    │ NKD=ERROR, ISMD=ERROR    │
-  │ Anon, NKD not conf. │ 200          │ empty    │ NKD=UNAVAILABLE          │
-  │ Anon, source=ISMD   │ 401          │ —        │ —                        │
+  │ Anon, NKD not conf. │ 200          │ empty    │ NKD=OK (0 results)       │
+  │ Anon, source≠NKD    │ 401          │ —        │ —                        │
   └─────────────────────┴──────────────┴──────────┴──────────────────────────┘
 
   DEGRADED: ISMD returns PG-only results (Fuseki unreachable).
@@ -613,9 +656,12 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
     "limit": 20,
     "offset": 0,
     "sourceStatuses": {
-      "NKD": { "status": "OK", "returnedCount": 1, "totalCount": 42, "message": null },
-      "ISMD": { "status": "OK", "returnedCount": 1, "totalCount": 3, "message": null }
-    }
+      "NKD": { "status": "OK", "returnedCount": 1, "totalOntologies": 2, "totalConcepts": 40, "totalDiagrams": null, "message": null },
+      "ISMD": { "status": "OK", "returnedCount": 1, "totalOntologies": 1, "totalConcepts": 2, "totalDiagrams": 0, "message": null }
+    },
+    "totalOntologies": 3,
+    "totalConcepts": 42,
+    "totalDiagrams": 0
   },
   "message": "Vyhledavani probehlo uspesne.",
   "success": true
@@ -633,13 +679,17 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   ┌────────────────┬──────────┬─────────┬──────────────────────────────────┐
   │ Parameter      │ Required │ Default │ Description                      │
   ├────────────────┼──────────┼─────────┼──────────────────────────────────┤
-  │ q              │ yes      │ —       │ Search term (min 2 chars)        │
-  │ type           │ no       │ both    │ ONTOLOGY | CONCEPT               │
-  │ source         │ no       │ *       │ NKD | ISMD | ALL                 │
+  │ q              │ yes      │ —       │ Search term (min 3 chars,        │
+  │                │          │         │ search.min-query-length)         │
+  │ type           │ no       │ all     │ ONTOLOGY | CONCEPT | CLASS |     │
+  │                │          │         │ PROPERTY | RELATIONSHIP | DIAGRAM│
+  │ source         │ no       │ *       │ NKD | ISMD | UNPUBLISHED | ALL   │
   │                │          │         │ * Anon default: NKD              │
   │                │          │         │ * Auth default: ALL              │
-  │                │          │         │ * Anon + ISMD/ALL → 401          │
-  │ limit          │ no       │ 20      │ Max 100 (per source)             │
+  │                │          │         │ * Anon + ISMD/UNPUBLISHED/ALL    │
+  │                │          │         │   → 401                          │
+  │ limit          │ no       │ 20      │ Max 100 (search.max-limit),      │
+  │                │          │         │ per source                       │
   │ offset         │ no       │ 0       │ Pagination offset (per source)   │
   │ lang           │ no       │ cs      │ Preferred label language.        │
   │                │          │         │ Fallback: return best available  │
@@ -652,7 +702,8 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   ┌──────┬───────────────────────────────────────────────────┐
   │ 200  │ Search completed (may have partial results)       │
   │ 400  │ Invalid input (q too short, bad enum)             │
-  │ 401  │ Anonymous user requested source=ISMD or source=ALL│
+  │ 401  │ Anonymous user requested source≠NKD, or an        │
+  │      │ invalid Bearer token was sent                     │
   │ 500  │ Unexpected server error                           │
   └──────┴───────────────────────────────────────────────────┘
 ```
@@ -665,11 +716,11 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
 |----------|--------|-----------|
 | Endpoint count | Single `/api/search` | Frontend doesn't need to know about NKD vs ISMD split |
 | NKD text search | Virtuoso `bif:contains` | Full-text indexed, prefix matching with `*` wildcard |
-| ISMD search strategy | Parallel PG + Fuseki, merge in Java | Always query both stores to ensure full recall; dedup by IRI |
+| ISMD search strategy | Parallel PG + Fuseki, merge in Java | Always query both stores to ensure full recall; dedup by IRI within ISMD, by (source, IRI) across sources |
 | ISMD text matching | `unaccent()` + `ILIKE` on PG | Handles Czech diacritics (č→c, ř→r) and case. `pg_trgm` deferred — overkill for low thousands |
-| ISMD visibility | Published + own unpublished | Consistent with existing list endpoints |
+| ISMD visibility | Every local ISMD row for any authenticated user; none for anonymous | Every ISMD vocabulary is a draft or working copy; the published version lives in NKD |
 | Security approach | Dedicated @Order(0) chain, `/api/search/**` | Wildcard path matcher prevents future sub-paths falling to auth chain |
-| Anonymous source restriction | `source=ISMD` or `ALL` → 401 | ISMD data requires authentication; NKD is public |
+| Anonymous source restriction | `source=ISMD`, `UNPUBLISHED` or `ALL` → 401 | ISMD data requires authentication; NKD is public |
 | Parallel execution | CompletableFuture per source | NKD and ISMD don't depend on each other |
 | Error isolation | Per-source status with DEGRADED | `DEGRADED` when Fuseki down (PG-only results); distinct from `OK` |
 | Relation type filter (ISMD) | Batched SELECT with VALUES + UNION | Single round-trip; no N+1 ASK queries |
@@ -679,7 +730,7 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
 | Language fallback | Return best available if preferred not found | Prevents empty labels when concept only has e.g. `en` label |
 | Diagram filter | **Shipped** — `type=DIAGRAM` | One row per **diagram** (not per ontology), matched on ontology slug OR diagram name. Route on `slug` + `diagramId`, never on the synthetic `iri`. See [`DIAGRAM_LAYER_API.md`](./DIAGRAM_LAYER_API.md) |
 | Cross-source pagination | Per-source LIMIT/OFFSET | True cross-source pagination too complex for v1. `returnedCount` + per-source `totalCount` for frontend |
-| Rate limiting | Required on `/api/search/**` | Public `permitAll()` endpoint; must protect against abuse |
+| Rate limiting | WAF per client IP today; backend limiter (Bucket4j) built but not merged | See [RATE_LIMITING_HANDOVER.md](RATE_LIMITING_HANDOVER.md) |
 
 ---
 
@@ -720,9 +771,9 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   │                        │ One round-trip regardless of result count.     │
   │                        │ Capped by LIMIT so max ~100 IRIs per batch.    │
   ├────────────────────────┼────────────────────────────────────────────────┤
-  │ ISMD Fuseki text search│ FILTER(CONTAINS()) on Fuseki is fine —         │
-  │                        │ ISMD is low thousands, not 100k. Always runs   │ 
-  │                        │ in parallel with PG to ensure full recall.     │
+  │ ISMD Fuseki text search│ Jena text (Lucene) index via text:query with   │
+  │                        │ a prefix wildcard. Runs in parallel with PG    │
+  │                        │ to ensure full recall.                         │
   ├────────────────────────┼────────────────────────────────────────────────┤
   │ ISMD relation filter   │ Batched SELECT with VALUES clause for          │
   │                        │ concept IRIs. One round-trip. Capped at        │
@@ -732,7 +783,7 @@ or found in both PG and Fuseki). Dedup happens in Java after result mapping:
   │                        │ CompletableFuture. Total latency =             │
   │                        │ max(NKD, ISMD), not sum.                       │
   ├────────────────────────┼────────────────────────────────────────────────┤
-  │ Min query length       │ 2 chars minimum. Prevents overly broad         │
+  │ Min query length       │ 3 chars minimum. Prevents overly broad         │
   │                        │ full-text queries that would scan too many     │
   │                        │ index entries at 100k scale.                   │
   └────────────────────────┴────────────────────────────────────────────────┘
@@ -745,10 +796,10 @@ matching MUST go through the index — never fall back to `FILTER(CONTAINS())` o
 side. The `*` wildcard suffix in `bif:contains '"term*"'` enables prefix matching while
 staying indexed.
 
-For ISMD, the dataset stays small enough that PG `unaccent()` + `ILIKE` and Fuseki
-`FILTER(CONTAINS())` are acceptable. If ISMD ever approaches NKD-scale, the upgrade path is:
-- PG: Add `pg_trgm` GIN index on `concept_name` for indexed trigram matching + fuzzy search
-- Fuseki: Enable Jena text index and use `text:query`
+For ISMD, the dataset stays small enough that PG `unaccent()` + `ILIKE` is acceptable;
+Fuseki already uses the Jena text index (`text:query`). If ISMD ever approaches NKD-scale, the
+upgrade path is a `pg_trgm` GIN index on `concept_name` for indexed trigram matching + fuzzy
+search.
 
 ### Future scaling note
 
@@ -770,19 +821,19 @@ All design decisions resolved. See section 15 for the full list.
 | # | Question | Decision |
 |---|----------|----------|
 | 1 | ISMD alt name / definition search | Always query both PG and Fuseki in parallel, merge + dedup in Java by IRI. Ensures full recall — matches on altLabel, description, definition are never dropped. |
-| 2 | Duplicate results (same IRI matched on multiple fields) | Java-side dedup via `LinkedHashMap<IRI, SearchResultDto>`. Last write wins for field conflicts (should not occur in practice — PG name matches RDF prefLabel via create/edit flow). Conflicts logged at DEBUG. |
-| 3 | ISMD visibility | Published + own unpublished (consistent with existing list endpoints) |
+| 2 | Duplicate results (same IRI matched on multiple fields) | Java-side dedup per provider via `LinkedHashMap<IRI, SearchResultDto>`; last non-null write wins for field conflicts (should not occur in practice — PG name matches RDF prefLabel via create/edit flow). Across sources the key is `(source, IRI)`, so an ISMD working copy and its NKD original both appear. |
+| 3 | ISMD visibility | Every local ISMD row for any authenticated user; anonymous users get NKD only |
 | 4 | NKD production endpoint | Will be configured before deploy |
 | 5 | NKD full-text search | Virtuoso `bif:contains` with `*` wildcard prefix matching |
 | 6 | Diagram filter | **Shipped** — `type=DIAGRAM`, one row per diagram; `SearchResultDto.diagramId` is the routing key alongside `slug` |
 | 7 | Relation type filter semantics | Checks concept has ANY relationship of the specified type(s), not a specific target |
 | 8 | ISMD relation type filter | Batched SELECT with VALUES + UNION in Fuseki SPARQL. Single round-trip, no N+1 ASK queries. |
 | 9 | Pagination | Infinite scroll. Independent LIMIT/OFFSET per source. `returnedCount` + per-source `totalCount` for frontend. |
-| 10 | Anonymous source restriction | Anonymous users can only use `source=NKD` (default). Requesting `source=ISMD` or `source=ALL` returns 401. |
+| 10 | Anonymous source restriction | Anonymous users can only use `source=NKD` (default). Requesting `source=ISMD`, `UNPUBLISHED` or `ALL` returns 401. |
 | 11 | Czech diacritics / case matching | PG uses `unaccent()` + `ILIKE`. Requires `CREATE EXTENSION IF NOT EXISTS unaccent` migration. `pg_trgm` deferred as upgrade path. |
 | 12 | conceptType source | PostgreSQL `concept_type` column (enum). RDF has `rdf:type`/`skos` classes and OFN classes but PG is authoritative for search results. |
 | 13 | Language fallback | Return best available language if preferred `lang` not found. Prevents empty labels. |
 | 14 | Fuseki down status | Report `DEGRADED` (not `OK`) when Fuseki unreachable. PG-only results returned with `conceptName` as label. |
 | 15 | NKD timeout alignment | 10s (matches existing `nkd.sparql.timeout` config), not 5s. |
 | 16 | Security matcher path | `/api/search/**` wildcard to cover future sub-paths (e.g., `/api/search/suggestions`). |
-| 17 | Rate limiting | Required on `/api/search/**`. Public endpoint must be protected against abuse. Implementation TBD (Spring RateLimiter, reverse proxy, or Bucket4j). |
+| 17 | Rate limiting | App Gateway WAF limits every request per client IP. A per-endpoint backend limiter (Bucket4j, covering `/api/search/**`) is built on an unmerged branch; merging and switching it on is the ISMD team's call: [RATE_LIMITING_HANDOVER.md](RATE_LIMITING_HANDOVER.md). |

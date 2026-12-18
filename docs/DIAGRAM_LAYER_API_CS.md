@@ -20,9 +20,10 @@ Controller `DiagramController`, základ `/api/diagram`. Všechny odpovědi jsou 
 
 | Sloveso · Cesta | Účel | Tělo → Odpověď |
 |---|---|---|
-| `GET /all` | Odlehčený seznam všech diagramů napříč slovníky. Libovolný přihlášený uživatel. | → `List<DiagramSummaryDto>` |
+| `GET /all` | Odlehčený stránkovaný seznam všech diagramů napříč slovníky, naposledy upravené první. Volitelný `userId` jej omezí na slovníky daného uživatele; `limit` (1–100, výchozí 20) a `offset` stránkují. Libovolný přihlášený uživatel. | → `PageDto<DiagramSummaryDto>` (`items`, `totalCount`, `limit`, `offset`) |
 | `GET /{ontologySlug}/list` | **Diagramy jednoho slovníku**, od nejstaršího — jen identita a počet uzlů. Navigační seznam: dvojice `diagramId` + `name` je název a odkaz. **Jen pro čtení; nic nevytváří.** | → `List<DiagramSummaryDto>` |
 | `POST /{ontologySlug}/create` | **Vytvořit nové prázdné plátno.** Prázdný/chybějící `name` dostane číslovaný výchozí, takže vytvoření bez názvu nikdy neselže. | `DiagramCreateDto` → `DiagramDto` |
+| `PATCH /{ontologySlug}/{diagramId}/rename` | **Přejmenovat plátno.** `name` je povinný a neprázdný; přejmenování na stávající název je bez efektu. Nesahá na rozvržení ani na nasazené úpravy. | `DiagramRenameDto` → `DiagramSummaryDto` |
 | `GET /{ontologySlug}/{diagramId}/detail` | Načíst jeden diagram, rozvržení spojené s živým obsahem pojmů s aplikovanými overlayi. Neznámé id je **404** — čtení nic nevytváří. | → `DiagramDto` (tučný, připravený k vykreslení) |
 | `GET /usage/concept/{conceptSlug}` | **Kde je tento pojem nakreslen?** Všechny diagramy, na jejichž plátně se pojem nachází, s odkazem a se strukturou, kterou dané plátno zobrazuje. Pro detail pojmu. Libovolný přihlášený uživatel. | → `DiagramConceptUsageDto` |
 | `PUT /{ontologySlug}/{diagramId}/layout` | **Uložit diagram — jediný zápis rozvržení.** Uloží rozvržení (pozice, viewport, body lomu hran) *a* nasazené strukturální overlays. **Žádné RDF.** | `DiagramLayoutDto` → `DiagramDto` (tučný, hydratovaný) |
@@ -43,7 +44,7 @@ Dříve `GET …/detail` vrátil prázdné náhradní plátno pro slovník bez d
 
 Čtení zůstává striktně bez zápisu, což je záměr: uživatel, který není vlastníkem, nesmí otevřením cizího slovníku způsobit vznik řádku v `diagrams`.
 
-**Názvy diagramů jsou unikátní v rámci svého slovníku** (jsou tím, čím uživatel dvě plátna rozliší — ve výběru i ve vyhledávání). Kolize při vytvoření vrací **409** s `errorCode: "DIAGRAM_NAME_CONFLICT"`, ne obecnou chybu omezení.
+**Názvy diagramů jsou unikátní v rámci svého slovníku** (jsou tím, čím uživatel dvě plátna rozliší — ve výběru i ve vyhledávání). Kolize při vytvoření nebo přejmenování vrací **409** s `errorCode: "DIAGRAM_NAME_CONFLICT"`, ne obecnou chybu omezení.
 
 **Jediný zápisový endpoint.** Rozvržení i strukturální nasazování cestují ve stejném volání. `PATCH …/nodes/overlay` neexistuje — byl odstraněn. Plátno drží celý svůj stav na klientu a při každém Uložit už stejně posílá kompletní rozvržení, takže samostatné kolečko na každou úpravu nic nepřinášelo a vytvářelo druhý zdroj čítače verze.
 
@@ -57,7 +58,7 @@ Dříve `GET …/detail` vrátil prázdné náhradní plátno pro slovník bez d
 
 Dvě cesty, jak diagramy uživateli nabídnout:
 
-- **Seznam:** `GET /api/diagram/{ontologySlug}/list` → `List<DiagramSummaryDto>` (`diagramId`, `name`, `ontologySlug`, `graphName`, `nodeCount`, `updatedAt`) pro jeden slovník; `GET /api/diagram/all` pro všechny. Libovolný přihlášený uživatel; odlehčené (bez spojení s živým obsahem).
+- **Seznam:** `GET /api/diagram/{ontologySlug}/list` → `List<DiagramSummaryDto>` (`diagramId`, `name`, `ontologySlug`, `graphName`, `ontologyLabel`, `nodeCount`, `updatedAt`) pro jeden slovník; `GET /api/diagram/all` pro všechny, jako stránka (`PageDto`). `ontologyLabel` je `skos:prefLabel` slovníku (jazyk → hodnota), chybí, když ho slovník nemá nebo je Fuseki nedostupná. Libovolný přihlášený uživatel; odlehčené (bez spojení s živým obsahem).
 - **Hledání:** `GET /api/search?type=DIAGRAM` vrací **jeden `SearchResultDto` na každý diagram** — slovník se třemi plátny přispěje třemi řádky, se shodou na slugu slovníku **nebo na názvu diagramu**. Při výchozím hledání (`type` vynecháno) se řádky diagramů objeví vedle řádků `ONTOLOGY`/`CONCEPT`; pro `type=DIAGRAM` se NKD přeskakuje. Celkový počet nese `SearchResponseDto.totalDiagrams`.
 
 **Směrování výsledku hledání DIAGRAM → detail diagramu (s obejitím detailu slovníku).** `SearchResultDto` typu DIAGRAM je:
@@ -88,7 +89,7 @@ Tedy: při `result.type === 'DIAGRAM'` navigujte rovnou na diagram pomocí `resu
 | `GET …/all`, `GET …/list`, `GET …/detail`, `GET /usage/concept/…` | 200 | **200** | 401 |
 | `PUT …/layout` | 200 | **403** | 401 |
 | `POST …/materialize` | 200 | **403** | 401 |
-| `POST …/create`, `DELETE …/{id}` | 200 | **403** | 401 |
+| `POST …/create`, `PATCH …/rename`, `DELETE …/{id}` | 200 | **403** | 401 |
 
 **Čtení je otevřené, rozpracované změny ne.** **Libovolný přihlášený uživatel** smí číst diagram kteréhokoli slovníku (`isAuthenticated()`), v souladu s celokódovým přístupem ke čtení, kde každý přihlášený volající vidí všechny grafy. Rozpracované změny jsou koncept vlastníka: dostane je jen vlastník slovníku nebo administrátor (`canSeePendingEdits`). Ostatní dostanou živý diagram: `pendingEdits` je prázdné, žádný uzel, řádek ani hrana nenese `pendingEdit` a na `/usage/concept/{slug}` ukazuje umístění na takovém diagramu živou strukturu s `pending: false`. Zápisové cesty jsou omezené na vlastnictví přes `belongsToUserBySlug`.
 
@@ -165,6 +166,7 @@ Backend už spojil řádky rozvržení s živým obsahem pojmů a aplikoval over
       "data": {
         "edgeKind": "VZTAH",
         "pending": true,                     // konec pochází z nematerializovaného overlaye
+        "asserted": true,                    // u VZTAHu vždy true; viz tabulku níže
         "conceptType": "VZTAH",
         "iri": "https://…/pojem/je-zamestnan-u",
         "slug": "pracovni-pomer-je-zamestnan-u",
@@ -184,7 +186,8 @@ Backend už spojil řádky rozvržení s živým obsahem pojmů a aplikoval over
       "type": "hierarchyEdge",
       // stale/unavailable/hasPendingEdits jsou zde VŽDY, jako u každého jiného umístěného prvku.
       // stale: true ⇒ cílový pojem byl smazán pod plátnem; hrana si své místo ponechává.
-      "data": { "edgeKind": "SUBCLASS_OF", "pending": false,
+      // asserted: je TROJICE právě teď v RDF? Odlišné od stale, které se týká POJMU.
+      "data": { "edgeKind": "SUBCLASS_OF", "pending": false, "asserted": true,
                 "stale": false, "unavailable": false, "hasPendingEdits": false }
     }
   ],
@@ -235,9 +238,34 @@ až **materializace**.
 Je to změna chování. Dříve smazaný pojem odnesl svou hranu nebo řádek vlastnosti z plátna zcela bez signálu,
 zatímco smazaná *třída* se správně označila — táž událost se u jednoho typu prvku hlásila a u tří skrývala.
 
-**Změny, které uživatel udělá na tomto plátně, jsou opačný případ a projeví se okamžitě.** Nasazení overlaye,
-který vypustí cíl hierarchie, tuto hranu ihned odkreslí, protože přesně o to uživatel požádal. Rozhoduje směr
-změny: **zvenčí → označit; z tohoto plátna → provést.**
+**Změny, které uživatel udělá na tomto plátně, jsou opačný případ a projeví se okamžitě.** Odtažení třídy
+z plátna nebo vynechání hrany z `edges[]` ji ihned odebere, protože přesně o to uživatel požádal. Rozhoduje směr
+změny: **zvenčí → označit; z tohoto plátna → provést.** U hierarchické hrany je pokynem z plátna **vynechání**
+řádku, ne overlay — nasazení `broaderConcept` bez současného vynechání řádku ponechá hranu nakreslenou, jen
+s příznakem `pending`.
+
+#### `asserted` vs. `pending` — je trojice v RDF a je nějaká na cestě?
+
+Hrana `SUBCLASS_OF`/`EXACT_MATCH` se kreslí, protože ji umisťuje řádek, takže tyto dva příznaky popisují, co ji
+*podkládá*, ne zda se vykreslí. Jsou nezávislé a vyskytují se tři ze čtyř kombinací:
+
+| `asserted` | `pending` | Význam | Vykreslit jako |
+|---|---|---|---|
+| `true` | `false` | ustálená — v RDF, nic nenasazeno | běžná hrana |
+| `false` | `true` | nasazená — Převzít trojici zapíše | provizorní (čárkovaná, s odznakem) |
+| `false` | `false` | **nakreslená, nic ji nepodkládá** | viz níže |
+| `true` | `true` | nemůže nastat — `pending` je definováno jako nasazeno ∧ ¬asserted | — |
+
+**Třetí řádek potřebuje vlastní zacházení.** Znamená, že uživatel hranu umístil a žádná trojice ji netvrdí: buď
+byla nakreslena bez nasazení RDF, nebo byla trojice **smazána pod plátnem** editací jinde. `stale` druhý případ
+nepokrývá — ten příznak odpovídá, zda zmizel *pojem*, a trojice může zmizet, zatímco oba konce dál žijí.
+
+Bez `asserted` byly tyto hrany k nerozeznání od ustálených, a tak mohla hierarchie zničená chybným overlayem
+vypadat přesně jako neporušená. Dejte zde uživateli *nějaký* signál — aspoň tooltip — aby nepodložená hrana
+nemohla vypadat jako skutečná.
+
+`asserted` je u `VZTAH` vždy `true`: hrana vztahu existuje, protože existuje jeho pojem, a smazaný vztah se hlásí
+přes `stale`.
 
 Zastaralý prvek nenese žádný živý obsah — bez `label`, bez `rangeResolved` — protože už není co číst. Jeho
 identita (`iri`) i místo na plátně zůstávají, což k vykreslení a nabídce odebrat/obnovit stačí.
@@ -335,7 +363,7 @@ Pojem chybějící v `overlays` si ponechá, co je na něm nasazeno. **Jediný**
   "nodes": [
     { "id": "iri:https://…/pojem/zamestnanec",
       "position": { "x": 240, "y": 80 }, "parentId": null, "collapsed": false,
-      // řádky VLASTNOSTí, které tato třída vykreslí — ploché pole IRI, úplná náhrada jako `position`
+      // řádky VLASTNOSTí, které tato třída vykresluje — ploché pole IRI; vynechte klíč, ať zůstanou beze změny
       "visibleProperties": ["https://…/pojem/datum-narozeni"] },
     // parentId/collapsed jsou volitelné — vynechané nebo null znamená bez rodiče / nesbaleno
     { "id": "iri:https://…/pojem/organizace",
@@ -417,23 +445,36 @@ Trojstavové jako `visibleProperties`: vynechání nebo `null` uložený stav za
 
 ### Hrany — explicitní členství na plátně
 
-**Hrana ukládá právě dvě věci: `id` a `segments`.** Její existence, konce i druh se při každém čtení znovu odvozují z `živý ⊕ overlay`, takže `source`, `target` ani `edgeKind` **se nikdy neukládají** a nikdy se nečtou zpět jako pravda. Je to záměrné: uložený konec by mohl tiše odporovat projekci, kterou duplikuje, a přesně proti tomuto rozcházení je diagramová vrstva postavena. Chcete-li změnit, kam vztah míří, nasaďte `{domain, range}` na jeho overlay; hrana se přizpůsobí.
+**Hrana ukládá `id` a `segments`.** `edgeKind` se nikdy neukládá a `source`/`target` se nikdy nečtou ze sloupce, dokud pojem hrany existuje: uložený konec by mohl tiše odporovat hraně, kterou duplikuje, a přesně proti tomuto rozcházení je diagramová vrstva postavena. Jediné uložené konce jsou poslední známé (`last_known_source`/`last_known_target`), čtené výhradně tehdy, když byl podkladový pojem smazán.
+
+Odkud se čtou, se liší podle druhu a plyne z id:
+
+- `SUBCLASS_OF` / `EXACT_MATCH` — id **je** `edge|KIND|source|target`, takže druh i oba konce se z něj získají. Nemohou se od řádku rozejít, protože jsou řádkem. Živé RDF ⊕ overlay se konzultuje jen pro anotaci hrany (`pending`, `stale`), nikdy pro rozhodnutí, zda existuje.
+- `VZTAH` — id je jen IRI vztahu a o koncích nic neříká, takže se při každém čtení znovu odvozují z `živý ⊕ overlay`. Chcete-li změnit, kam vztah míří, nasaďte `{domain, range}` na jeho overlay; hrana se přizpůsobí. (Smazaný VZTAH se vrátí k posledním známým koncům řádku, aby se dal dál nakreslit s příznakem `stale`, místo aby zmizel.)
 
 #### Kreslení NOVÉ hierarchické nebo ekvivalenční hrany — sestavte id pomocí `diagramEdgeId()`
 
-Id uzlu třídy je jeho vlastní IRI, ale hrana `SUBCLASS_OF`/`EXACT_MATCH` je **holé trojice bez pojmu za sebou**, takže nemá vlastní identitu — její id se sestavuje z jejích konců. Hrana, kterou uživatel právě nakreslil, tedy nemá id z předchozího čtení a ReactFlow uuid se **odmítá s 400**: uložilo by řádek, který neodpovídá žádné projekci, a hrana by při dalším čtení tiše zmizela.
+Id uzlu třídy je jeho vlastní IRI, ale hrana `SUBCLASS_OF`/`EXACT_MATCH` je **holé trojice bez pojmu za sebou**, takže nemá vlastní identitu — její id se sestavuje z jejích konců. Hrana, kterou uživatel právě nakreslil, tedy nemá id z předchozího čtení a ReactFlow uuid se **odmítá s 400**: id je jediné místo, kde se druh a konce hrany-trojice zaznamenávají, takže uuid by uložilo řádek, který nic nedokáže resolvovat.
 
 Sestavte stejné id, jaké projektuje server, a použijte je od prvního uložení. Pak sedí při zápisu i při každém dalším čtení, takže se v odpovědi nemusí nic přemapovávat — funkce v TypeScriptu je v [anglické verzi](DIAGRAM_LAYER_API.md#drawing-a-new-hierarchy-or-equivalence-edge--build-the-id-with-diagramedgeid).
 
+**`broaderConcept` je ÚPLNÁ NÁHRADA nadtříd potomka — nikdy jen ta nová.** Pošlete současnou množinu rodičů potomka (`existingBroader`: jeho nasazený overlay, pokud ho má, jinak tvrzenou `nadřazená-třída` z detailu slovníku) rozšířenou o nového rodiče. Musí obsahovat i rodiče, kteří **nejsou** na tomto plátně — jsou stále skuteční a jejich vynechání je při Převzít smaže.
+
+**Odebrání jednoho rodiče je totéž volání s filtrem, ne `[]`.** `broaderConcept: []` znamená *vyčistit všechny nadtřídy* — správně jen tehdy, když uživatel odebral posledního.
+
+`existingBroader` neberte z vlastních hran plátna: ty vidí jen umístěné rodiče, takže třída s rodičem mimo plátno by ho tiše ztratila. Čtení diagramu množinu rodičů nenese — `DiagramNodeData` záměrně nemá `broaderConcept`, protože klient už drží detail slovníku a duplikovat ho na horké cestě čtení by jen vytvořilo druhou verzi, která se může rozcházet.
+
 **`edgeKind`, `source` a `target` jsou volitelná kontrola, nikoli druhý způsob, jak hranu klíčovat.** Když je pošlete, server id přepočítá a při neshodě vrátí **400** — chybné či zastaralé id se tak zachytí na hranici místo toho, aby se uložil řádek, který se nikdy nevykreslí. Posílejte je, když id vytváříte; vynechte je, když vracíte id, které jste dostali od nás. U `VZTAH` se ignorují: jeho konce jsou `rdfs:domain`/`rdfs:range` a o jeho id nevypovídají nic.
 
-**Příslušnost a overlaye zůstávají nezávislé.** Záznam v `edges[]` říká, že spoj je *na plátně*; záznam v `overlays[]` nasazuje *RDF*. Nová hierarchická hrana obvykle potřebuje v témž uložení oba — samotný záznam nic nevykreslí, dokud trojice neexistuje (živá nebo nasazená), protože o tom, co *lze* vykreslit, stále rozhoduje projekce.
+**Příslušnost a overlaye zůstávají nezávislé.** Záznam v `edges[]` říká, že spoj je *na plátně*; záznam v `overlays[]` nasazuje *RDF*. U hierarchické či ekvivalenční hrany jsou skutečně oddělitelné: **samotný záznam v `edges[]` hranu nakreslí**, ihned i při každém dalším čtení, ať ji trojice tvrdí, nebo ne. Hrana nakreslená bez tvrzení se vrátí s `pending: false` a bez nasazené úpravy — je na plátně a v RDF nic nemění. Overlay pošlete v témž uložení, pokud chcete trojici také *tvrdit*; právě to z ní dělá `pending: true` a právě to Převzít později zapíše.
 
-**`edges` je členství na plátně, stejně jako `nodes` — pošlete zpět každou hranu, kterou chcete mít nakreslenou.** Uvedená hrana je na plátně; hrana vynechaná z přítomného pole `edges` se z něj odebere. Takové odebrání je **čistá prezentace**: trojice v RDF zůstává nedotčená, takže hrana je dál projektovatelná a lze ji později přidat zpět.
+**`edges` je členství na plátně, stejně jako `nodes` — pošlete zpět každou hranu, kterou chcete mít nakreslenou.** Uvedená hrana je na plátně; hrana vynechaná z přítomného pole `edges` se z něj odebere. Takové odebrání je **čistá prezentace**: trojice v RDF zůstává nedotčená, takže hranu lze později přidat zpět opětovným posláním řádku. Odebrání hierarchické hrany z plátna *není* způsob, jak smazat její trojici `subClassOf` — to je overlay nesoucí zbývající rodiče pojmu, a obě volby jsou nezávislé.
 
-**Projektovatelná hrana, kterou uživatel nikdy neumístil, se nekreslí.** Stejně jako třída, která ve slovníku existuje, ale nebyla přetažena na plátno, čeká v postranním panelu, dokud ji uživatel nepřidá. Právě díky tomu mohou na plátně být dvě třídy *bez* vztahu mezi nimi — což při kreslení hran čistě z projekce nešlo vyjádřit.
+**Hrana, kterou RDF tvrdí, ale nikdo ji neumístil, se nekreslí.** Stejně jako třída, která ve slovníku existuje, ale nebyla přetažena na plátno, čeká v postranním panelu, dokud ji uživatel nepřidá. Právě díky tomu mohou na plátně být dvě třídy *bez* vztahu mezi nimi — což při kreslení hran čistě z projekce nešlo vyjádřit.
 
-**Co se kreslit MŮŽE, dál řídí projekce, takže hrana nikdy nezůstane viset na jednom konci.** Pokud koncová třída opustí plátno nebo overlay vztah přesměruje, hrana se přestane projektovat a nekreslí se, ať už členství říká cokoli. Členství může projektovatelnou hranu skrýt; neprojektovatelnou nikdy neoživí.
+**Členství rozhoduje o existenci; RDF a overlaye jen dekorují.** U `SUBCLASS_OF` a `EXACT_MATCH` klíč řádku nese druh i oba konce, takže řádek je celá odpověď: hrana se kreslí, protože jste ji umístili, a živé RDF ⊕ overlay dodají jen `pending` a `stale`. Ani chybějící tvrzení, ani overlay, který tento cíl vynechá, ji z plátna neodebere — **odebrání cestuje jako vynechání řádku z `edges[]`, nikdy jako overlay.**
+
+**Členství dál přebíjejí dvě věci a ani jedna není obsah.** Hrana nikdy nezůstane viset na jednom konci: opustí-li koncová třída plátno, hrana se nekreslí, ať členství říká cokoli. A cizí pojem je *cílem* hrany, nikdy *zdrojem* — jeho vlastní trojice patří grafu, který ho vlastní. Zbývající výjimkou je `VZTAH`: klíč jeho řádku je jen IRI vztahu, takže jeho konce se skutečně odvozují z `rdfs:domain`/`rdfs:range` pojmu a přestane se kreslit, když ho overlay přesměruje mimo plátno.
 
 `segments` jsou trojhodnotové a na členství nezávislé:
 
@@ -490,7 +531,7 @@ Každé úspěšné uložení posune verzi a vrátí hodnotu **po inkrementu**, 
 Pokud mezitím uložil jiný editor, volání vrátí **409** a **nic se nezapíše** — nasazené overlays zůstanou přesně tak, jak byly:
 
 ```jsonc
-{ "success": false, "errorCode": null, "data": null,
+{ "success": false, "errorCode": "DIAGRAM_VERSION_CONFLICT", "data": null,
   "message": "Diagram byl mezitím uložen jiným editorem; načtěte jej znovu a uložte změny znovu." }
 ```
 
@@ -502,11 +543,11 @@ Načtěte diagram znovu a aplikujte změny znovu.
 
 | Tělo | `message` |
 |---|---|
-| položka overlaye bez `conceptIri` | `Neplatná data v požadavku: overlays[0].conceptIri: must not be blank` |
-| `convertToHierarchy` bez `broader` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.broader: must not be blank` |
-| `convertToHierarchy` bez `addBroaderOn` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.addBroaderOn: must not be blank` |
+| položka overlaye bez `conceptIri` | `Neplatná data v požadavku: overlays[0].conceptIri: nesmí být prázdná` |
+| `convertToHierarchy` bez `broader` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.broader: nesmí být prázdná` |
+| `convertToHierarchy` bez `addBroaderOn` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.addBroaderOn: nesmí být prázdná` |
 
-IRI pojmu z jiného slovníku — v id uzlu, v `conceptIri` overlaye nebo v kterémkoli konci `convertToHierarchy` — je rovněž 400:
+IRI pojmu z jiného slovníku na **zapisovaném** místě — v `conceptIri` overlaye, v jeho `domain` nebo v `convertToHierarchy.addBroaderOn` — je rovněž 400 (cizí id uzlu, `range`, `broaderConcept`, `exactMatch` či `convertToHierarchy.broader` se přijímá):
 
 ```jsonc
 { "success": false, "data": null,
@@ -540,7 +581,7 @@ Chybou 400 je i id hrany, kterým nelze naklíčovat řádek příslušnosti —
 {
   "success": false,
   "errorCode": "DIAGRAM_CONTENT_UNAVAILABLE",
-  "message": "Obsah pojmů diagramu se nepodařilo načíst. Zkuste to prosím znovu."
+  "message": "Obsah diagramu se nepodařilo načíst."   // 5xx nese pevný text kódu
 }
 ```
 
@@ -556,7 +597,7 @@ Důsledkem je režim selhání, který dříve neměl obdobu: zápis je **commit
 {
   "success": false,
   "errorCode": "DIAGRAM_SAVED_READBACK_FAILED",
-  "message": "Změny diagramu byly uloženy, ale nepodařilo se načíst obsah pojmů pro zobrazení. Načtěte diagram znovu; změny zůstávají uložené.",
+  "message": "Diagram byl uložen, ale nepodařilo se jej znovu načíst.",   // 5xx nese pevný text kódu
   "data": { "version": 16 }        // verze PO commitnutém zápisu
 }
 ```
@@ -599,8 +640,9 @@ Aplikuje každou nasazenou změnu. Jeden záznam na nasazenou **změnu** (změna
 
 - `error: "VALIDATION"` (HTTP 400) — editace pojmu neprošla validací, nebo overlay nese pole, které typ pojmu nemůže nést; overlay zůstává, opravit a zkusit znovu.
 - `error: "STALE_BASE"` (HTTP 409) — podkladový pojem byl od nasazení overlaye editován (běžným `/api/concept`). Overlay zůstává. **Viz pravidlo nápravy níže.**
-- `error: "CASCADE_CONFLICT"` — op 6 (vztah→hierarchie) zablokována, protože domain/range jiného pojmu ukazuje na daný VZTAH (jeho smazání by kaskádovalo); zobrazit a nechat uživatele vyřešit.
-- `error: "FOREIGN_CONCEPT"` (HTTP 400) — IRI pojmu ve změně patří do jiného slovníku než vlastního (buď samotný pojem, nebo `addBroaderOn` / `broader` v op 6). Diagram smí zapisovat jen pojmy vlastního slovníku; legitimní klient tohle nikdy nevyprodukuje.
+- `error: "CASCADE_CONFLICT"` (HTTP 409) — op 6 (vztah→hierarchie) zablokována, protože domain/range jiného pojmu ukazuje na daný VZTAH (jeho smazání by kaskádovalo); zobrazit a nechat uživatele vyřešit.
+- `error: "FOREIGN_CONCEPT"` (HTTP 400) — IRI pojmu ve změně patří do jiného slovníku než vlastního (samotný pojem, jeho `domain`, nebo `addBroaderOn` v op 6). Diagram smí zapisovat jen pojmy vlastního slovníku; legitimní klient tohle nikdy nevyprodukuje.
+- `error: "FORBIDDEN"` (HTTP 403) — volající vlastní slovník, ale tento pojem upravit nesmí; `message` je `"Nemáte oprávnění upravit tento pojem."`.
 - `error: "ERROR"` (HTTP 500) — neočekávané selhání na straně serveru; overlay zůstává. `message` je vždy obecné `"Nastala neočekávaná chyba."` — skutečná příčina se loguje na serveru a nikdy nevrací, takže FE ji má zobrazit tak, jak je, a nepokoušet se ji parsovat.
 - `skippedStale` — odkazovaný pojem už neexistuje; nabídnout odebrání nebo znovuvytvoření.
 
@@ -637,7 +679,7 @@ Rozhodnutí pojmenuje jednoho vítěze, nikdy stranu k zahození — kolize mů�
 
 **`ACCEPT_THEIRS` materializuje vítěze, ne diagram v cestě.** Ponechat zvolenou úpravu jen nasazenou by kolizi přesunulo na plátno, ke kterému se uživatel už nemusí vrátit.
 
-`winnerDiagramId` je pro `ACCEPT_THEIRS` povinné a s `ACCEPT_MINE` odmítnuté. Musí pojmenovat diagram, který je v přehledu kolizí; cokoli jiného je **400**, protože opětovné poslání téhož nemůže uspět. Zásah do jiného plátna je povolený, protože každý diagram v kolizní množině patří slovníku, který volající už vlastní — a množina se načítá znovu na serveru, nikdy se nevěří požadavku.
+`winnerDiagramId` je pro `ACCEPT_THEIRS` povinné a s `ACCEPT_MINE` odmítnuté. Musí pojmenovat diagram, který je v přehledu kolizí; cokoli jiného je **400** (`DIAGRAM_CONFLICT_RESOLUTION_INVALID`), protože opětovné poslání téhož nemůže uspět. Zásah do jiného plátna je povolený, protože každý diagram v kolizní množině patří slovníku, který volající už vlastní — a množina se načítá znovu na serveru, nikdy se nevěří požadavku.
 
 **Zahodí se pouze sporné pojmy** — nesouvisející nasazená práce každého plátna přežije.
 
@@ -663,7 +705,7 @@ Zastaralý uzel se ve čtení dál objevuje s `"stale": true` a nedotčeným ove
 
 `DiagramLayoutDto.required` je `["nodes", "version"]` — **`overlays` jsou volitelné**, takže generovaný klient je typuje jako nullable a stávající místa volání se dál překládají. `DiagramLayoutOverlay.required` je `["conceptIri"]`; `DiagramLayoutOverlayConvertToHierarchy.required` je `["addBroaderOn", "broader"]`.
 
-**Vše přidané kvůli více diagramům je ve schématu záměrně volitelné.** `DiagramCreateDto.name` nenese žádné omezení bean validace, takže jej generovaný klient typuje jako nullable a stávající místa volání se dál překládají. (`required` se odvozuje výhradně z bean validace — anotování nového pole by ho v generovaném klientu udělalo nevolitelným a rozbilo každého současného volajícího.) `DiagramDto.diagramId`/`name` a `SearchResultDto.diagramId` jsou na straně odpovědi, takže typ požadavku neovlivňují.
+**Vše přidané kvůli více diagramům je ve schématu záměrně volitelné.** `DiagramCreateDto.name` nenese `@NotBlank`/`@NotNull` (jen `@Size(max = 255)`), takže jej generovaný klient typuje jako nullable a stávající místa volání se dál překládají. (`required` se odvozuje výhradně z bean validace — `@NotBlank`/`@NotNull` na novém poli by ho v generovaném klientu udělalo nevolitelným a rozbilo každého současného volajícího.) `DiagramDto.diagramId`/`name` a `SearchResultDto.diagramId` jsou na straně odpovědi, takže typ požadavku neovlivňují.
 
 ---
 

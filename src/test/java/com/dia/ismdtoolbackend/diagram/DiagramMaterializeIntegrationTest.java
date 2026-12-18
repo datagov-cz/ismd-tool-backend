@@ -17,6 +17,7 @@ import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.RelationshipConceptModel;
 import com.dia.ismdtoolbackend.models.diagram.DiagramPendingEdit;
 import com.dia.ismdtoolbackend.models.diagram.EdgeWaypoint;
+import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.outbox.InMemoryTdb2;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
@@ -307,6 +308,40 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
                 .isEqualTo(b.getConceptIri());
         // The staged edit was cleared on success.
         assertThat(stagedEdit(relIri)).isNull();
+    }
+
+    // The read model carries no isPublic, so the edit materialize builds leaves it null; a neveřejný
+    // concept keeps its classification and its provision.
+    @Test
+    void materializeDomainOverlay_keepsNonPublicClassificationAndProvision() {
+        String provision = "https://opendata.eselpoint.gov.cz/esel-esb/eli/cz/sb/2006/187";
+        ConceptMetadataEntity a = create(classModel("NP Třída A"));
+        ConceptMetadataEntity b = create(classModel("NP Třída B"));
+        var privateProp = propModel("np vlastnost", a.getConceptIri());
+        privateProp.setIsPublic(false);
+        privateProp.setPrivacyProvisions(List.of(provision));
+        ConceptMetadataEntity prop = create(privateProp);
+        String propIri = prop.getConceptIri();
+        Model before = graph();
+        assertThat(before.contains(before.getResource(propIri), RDF.type,
+                before.getResource(OfnIris.NEVEREJNY_UDAJ)))
+                .as("the VLASTNOST starts out classified neveřejný").isTrue();
+
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setDomain(b.getConceptIri());
+        stageNode(propIri, overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.failed()).isEmpty();
+        assertThat(result.materialized()).hasSize(1);
+        Model g = graph();
+        assertThat(g.getResource(propIri).getPropertyResourceValue(RDFS.domain).getURI())
+                .isEqualTo(b.getConceptIri());
+        assertThat(g.contains(g.getResource(propIri), RDF.type, g.getResource(OfnIris.NEVEREJNY_UDAJ)))
+                .as("the classification survives a field-scoped materialize").isTrue();
+        assertThat(objectsOf(propIri, g.createProperty(OfnIris.USTANOVENI_NEVEREJNOST)))
+                .as("the provision survives a field-scoped materialize").containsExactly(provision);
     }
 
     // An overlay that names only exactMatch must not blank the VZTAH's domain/range: buildEdit leaves the

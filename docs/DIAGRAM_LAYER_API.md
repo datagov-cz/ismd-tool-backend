@@ -20,9 +20,10 @@ Controller `DiagramController`, base `/api/diagram`. All responses wrap in `ApiR
 
 | Verb · Path | Purpose | Body → Response |
 |---|---|---|
-| `GET /all` | Lightweight list of every diagram across all ontologies. Any authenticated user. | → `List<DiagramSummaryDto>` |
+| `GET /all` | Lightweight, paginated list of every diagram across all ontologies, most recently updated first. Optional `userId` limits it to that user's ontologies; `limit` (1–100, default 20) and `offset` page it. Any authenticated user. | → `PageDto<DiagramSummaryDto>` (`items`, `totalCount`, `limit`, `offset`) |
 | `GET /{ontologySlug}/list` | **The ontology's diagrams**, oldest first — identity and node count only. The navigation list: `diagramId` + `name` is the name-and-link pair. **Read-only; creates nothing.** | → `List<DiagramSummaryDto>` |
 | `POST /{ontologySlug}/create` | **Create a new empty canvas.** A blank/absent `name` takes a numbered default, so a create with no name never fails. | `DiagramCreateDto` → `DiagramDto` |
+| `PATCH /{ontologySlug}/{diagramId}/rename` | **Rename a canvas.** `name` is required and non-blank; renaming to the current name is a no-op. Touches neither layout nor staged edits. | `DiagramRenameDto` → `DiagramSummaryDto` |
 | `GET /{ontologySlug}/{diagramId}/detail` | Load one diagram, layout joined to live concept content with overlays applied. An unknown id is a **404** — the read creates nothing. | → `DiagramDto` (fat, render-ready) |
 | `GET /usage/concept/{conceptSlug}` | **Where is this concept drawn?** Every diagram whose canvas shows it, with a link and the structure that canvas displays. For the concept detail page. Any authenticated user. | → `DiagramConceptUsageDto` |
 | `PUT /{ontologySlug}/{diagramId}/layout` | **Save the diagram — the only layout write.** Persists layout (positions, viewport, edge waypoints) *and* the staged structural overlays. **No RDF.** | `DiagramLayoutDto` → `DiagramDto` (fat, hydrated) |
@@ -43,7 +44,7 @@ Previously `GET …/detail` returned an empty stand-in canvas for an ontology wi
 
 Reads stay strictly read-only, which is deliberate: a non-owner opening someone else's ontology must not be able to bring a `diagrams` row into existence.
 
-**Diagram names are unique within their ontology** (they are how a user tells two canvases apart, in the picker and in search). A clash on create returns **409** with `errorCode: "DIAGRAM_NAME_CONFLICT"` rather than a generic constraint error.
+**Diagram names are unique within their ontology** (they are how a user tells two canvases apart, in the picker and in search). A clash on create or rename returns **409** with `errorCode: "DIAGRAM_NAME_CONFLICT"` rather than a generic constraint error.
 
 **One write endpoint.** Layout and structural staging travel in the same call. There is no `PATCH …/nodes/overlay` — it was removed. The canvas holds its whole state client-side and already sends the full layout on every Save, so a separate per-edit round-trip bought nothing and created a second source of the version counter.
 
@@ -57,7 +58,7 @@ Reads stay strictly read-only, which is deliberate: a non-owner opening someone 
 
 Two ways to surface diagrams to the user:
 
-- **List:** `GET /api/diagram/{ontologySlug}/list` → `List<DiagramSummaryDto>` (`diagramId`, `name`, `ontologySlug`, `graphName`, `nodeCount`, `updatedAt`) for one ontology; `GET /api/diagram/all` for every ontology. Any authenticated user; lightweight (no live-content join).
+- **List:** `GET /api/diagram/{ontologySlug}/list` → `List<DiagramSummaryDto>` (`diagramId`, `name`, `ontologySlug`, `graphName`, `ontologyLabel`, `nodeCount`, `updatedAt`) for one ontology; `GET /api/diagram/all` for every ontology, as a page (`PageDto`). `ontologyLabel` is the ontology's `skos:prefLabel` (language → value), absent when it has none or Fuseki is unreachable. Any authenticated user; lightweight (no live-content join).
 - **Search:** `GET /api/search?type=DIAGRAM` returns **one `SearchResultDto` per diagram** — an ontology with three canvases contributes three rows, matched on the ontology slug **or the diagram's own name**. On a default search (`type` omitted) diagram rows appear alongside `ONTOLOGY`/`CONCEPT` rows; NKD is skipped for `type=DIAGRAM`. `SearchResponseDto.totalDiagrams` carries the total.
 
 **Routing a DIAGRAM search result → diagram detail (bypassing ontology detail).** A DIAGRAM `SearchResultDto` is:
@@ -88,13 +89,13 @@ So: on `result.type === 'DIAGRAM'`, navigate straight to the diagram using `resu
 | `GET …/all`, `GET …/list`, `GET …/detail`, `GET /usage/concept/…` | 200 | **200** | 401 |
 | `PUT …/layout` | 200 | **403** | 401 |
 | `POST …/materialize` | 200 | **403** | 401 |
-| `POST …/create`, `DELETE …/{id}` | 200 | **403** | 401 |
+| `POST …/create`, `PATCH …/rename`, `DELETE …/{id}` | 200 | **403** | 401 |
 
 **Reads are open; staged edits are not.** **Any authenticated user** may read any ontology's diagram (`isAuthenticated()`), matching the codebase-wide read posture where every authenticated caller sees all graphs. Staged edits are the owner's draft: only the ontology's owner or an admin (`canSeePendingEdits`) gets them. Everyone else gets the live diagram: `pendingEdits` is empty, no node, row or edge carries a `pendingEdit`, and on `/usage/concept/{slug}` a placement on such a diagram shows live structure with `pending: false`. The write paths are ownership-scoped via `belongsToUserBySlug`.
 
 **Write authorization scopes the slug *and* the IRIs.** `belongsToUserBySlug` authorizes the ontology in the path, but every concept IRI travels inside the request body, so the write path additionally requires each concept the edit **writes** to belong to the diagram's own ontology graph — the overlay's `conceptIri`, its `domain`, and op 6's `addBroaderOn`. A foreign IRI there fails with **400** and persists nothing; the same check re-runs at materialize (`FOREIGN_CONCEPT`). Endpoints that are only **referenced** (`range`, `broaderConcept`, `exactMatch`, op 6's `broader`) and node placement itself may be foreign — see *Nodes — membership*. A concept row that is simply *missing* is not rejected — that is a deleted concept, reported as `skippedStale`.
 
-**Reads never write.** `GET …/detail` is read-only: an ontology with no diagram is served from an unsaved in-memory stand-in, so a non-owner opening someone else's canvas cannot bring a `diagrams` row into existence. The row appears on the first successful write, and a diagram is listed by `GET /all` only once it has actually been saved. A diagram belongs to whoever owns its ontology; there is no separate diagram-owner field.
+**Reads never write.** `GET …/detail` is read-only: an unknown diagram id is a 404, so a non-owner opening someone else's canvas cannot bring a `diagrams` row into existence. A row appears only through `POST …/create`. A diagram belongs to whoever owns its ontology; there is no separate diagram-owner field.
 
 ## Read — `GET /api/diagram/{ontologySlug}/{diagramId}/detail` → 200 · `DiagramDto`
 
@@ -428,7 +429,7 @@ Three-way like `visibleProperties`: omitted or `null` keeps what is stored, `[]`
 
 ### Edges — explicit canvas membership
 
-**An edge persists exactly two things: `id` and `segments`.** `source`, `target` and `edgeKind` are **never stored as separate columns** and never read back from one: a stored endpoint could silently contradict the edge it duplicates, which is precisely the drift the diagram layer is built to prevent.
+**An edge persists `id` and `segments`.** `edgeKind` is never stored, and `source`/`target` are never read from a column while the edge's concept exists: a stored endpoint could silently contradict the edge it duplicates, which is precisely the drift the diagram layer is built to prevent. The only stored endpoints are the last-known ones (`last_known_source`/`last_known_target`), read solely when the backing concept was deleted.
 
 Where they *are* read from differs by kind, and it follows from the id:
 
@@ -562,7 +563,7 @@ Every successful save advances the version and returns the **post-increment** va
 If another editor saved in the meantime the call returns **409** and **nothing is written** — staged overlays are left exactly as they were:
 
 ```jsonc
-{ "success": false, "errorCode": null, "data": null,
+{ "success": false, "errorCode": "DIAGRAM_VERSION_CONFLICT", "data": null,
   "message": "Diagram byl mezitím uložen jiným editorem; načtěte jej znovu a uložte změny znovu." }
 ```
 
@@ -574,9 +575,9 @@ Reload the diagram and re-apply.
 
 | Body | `message` |
 |---|---|
-| overlay entry with no `conceptIri` | `Neplatná data v požadavku: overlays[0].conceptIri: must not be blank` |
-| `convertToHierarchy` missing `broader` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.broader: must not be blank` |
-| `convertToHierarchy` missing `addBroaderOn` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.addBroaderOn: must not be blank` |
+| overlay entry with no `conceptIri` | `Neplatná data v požadavku: overlays[0].conceptIri: nesmí být prázdná` |
+| `convertToHierarchy` missing `broader` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.broader: nesmí být prázdná` |
+| `convertToHierarchy` missing `addBroaderOn` | `Neplatná data v požadavku: overlays[0].convertToHierarchy.addBroaderOn: nesmí být prázdná` |
 
 An edge id that cannot key a membership row is also a 400 — see *Edges — explicit canvas membership*:
 
@@ -590,7 +591,7 @@ An edge id that cannot key a membership row is also a 400 — see *Edges — exp
   "message": "Hranu edge|SUBCLASS_OF|…|… nelze uložit: identifikátor neodpovídá zadaným koncovým bodům." }
 ```
 
-A concept IRI from another ontology — in a node id, an overlay `conceptIri`, or either `convertToHierarchy` endpoint — is also a 400:
+A concept IRI from another ontology in a **written** position — an overlay `conceptIri`, its `domain`, or `convertToHierarchy.addBroaderOn` — is also a 400 (a foreign node id, `range`, `broaderConcept`, `exactMatch` or `convertToHierarchy.broader` is accepted):
 
 ```jsonc
 { "success": false, "data": null,
@@ -612,7 +613,7 @@ An overlay field the concept's type cannot hold is also a 400, since materializi
 {
   "success": false,
   "errorCode": "DIAGRAM_CONTENT_UNAVAILABLE",
-  "message": "Obsah pojmů diagramu se nepodařilo načíst. Zkuste to prosím znovu."
+  "message": "Obsah diagramu se nepodařilo načíst."   // a 5xx carries the code's fixed text
 }
 ```
 
@@ -628,7 +629,7 @@ The consequence is a failure mode with no equivalent before: the write is **comm
 {
   "success": false,
   "errorCode": "DIAGRAM_SAVED_READBACK_FAILED",
-  "message": "Změny diagramu byly uloženy, ale nepodařilo se načíst obsah pojmů pro zobrazení. Načtěte diagram znovu; změny zůstávají uložené.",
+  "message": "Diagram byl uložen, ale nepodařilo se jej znovu načíst.",   // a 5xx carries the code's fixed text
   "data": { "version": 16 }        // the version AFTER the committed write
 }
 ```
@@ -669,8 +670,9 @@ Applies every staged change. One entry per staged **change** (a change may span 
 
 - `error: "VALIDATION"` (HTTP 400) — the concept edit failed validation, or the overlay sets a field the concept's type cannot hold; overlay retained, fix and retry.
 - `error: "STALE_BASE"` (HTTP 409) — the underlying concept was edited (via normal `/api/concept`) since the overlay was staged. Overlay retained. **See the recovery rule below.**
-- `error: "CASCADE_CONFLICT"` — op 6 (rel→hierarchy) blocked because another concept's domain/range points at the VZTAH (deleting it would cascade); surface and let the user resolve.
-- `error: "FOREIGN_CONCEPT"` (HTTP 400) — a concept IRI in the change belongs to a different ontology than the diagram's own (either the concept itself, or op 6's `addBroaderOn` / `broader`). The diagram may only write its own ontology's concepts; a legitimate client never produces this.
+- `error: "CASCADE_CONFLICT"` (HTTP 409) — op 6 (rel→hierarchy) blocked because another concept's domain/range points at the VZTAH (deleting it would cascade); surface and let the user resolve.
+- `error: "FOREIGN_CONCEPT"` (HTTP 400) — a concept IRI in the change belongs to a different ontology than the diagram's own (the concept itself, its `domain`, or op 6's `addBroaderOn`). The diagram may only write its own ontology's concepts; a legitimate client never produces this.
+- `error: "FORBIDDEN"` (HTTP 403) — the caller owns the ontology but may not edit this concept; `message` is `"Nemáte oprávnění upravit tento pojem."`.
 - `error: "ERROR"` (HTTP 500) — an unexpected server-side failure; overlay retained. `message` is always the generic `"Nastala neočekávaná chyba."` — the underlying cause is server-logged, never returned, so the FE should show it as-is and not try to parse it.
 - `skippedStale` — the referenced concept no longer exists; offer remove-or-recreate.
 
@@ -707,7 +709,7 @@ A resolution names one winner, never a side to discard — a conflict can span m
 
 **`ACCEPT_THEIRS` materializes the winner, not the diagram in the path.** Leaving the chosen edit merely staged would push the conflict onto a canvas the user may never return to.
 
-`winnerDiagramId` is required by `ACCEPT_THEIRS` and rejected with `ACCEPT_MINE`. It must name a diagram that appears in the conflict report; anything else is **400**, since re-sending it cannot succeed. Reaching another canvas is allowed because every diagram in the conflict set belongs to the ontology the caller already owns — and the set is re-read server-side, never trusted from the request.
+`winnerDiagramId` is required by `ACCEPT_THEIRS` and rejected with `ACCEPT_MINE`. It must name a diagram that appears in the conflict report; anything else is **400** (`DIAGRAM_CONFLICT_RESOLUTION_INVALID`), since re-sending it cannot succeed. Reaching another canvas is allowed because every diagram in the conflict set belongs to the ontology the caller already owns — and the set is re-read server-side, never trusted from the request.
 
 **Only the contested concepts are discarded** — every canvas's unrelated staged work survives.
 
@@ -733,7 +735,7 @@ A stale node still appears in reads with `"stale": true` and its overlay intact,
 
 `DiagramLayoutDto.required` is `["nodes", "version"]` — **`overlays` is optional**, so a generated client types it nullable and existing call sites keep compiling. `DiagramLayoutOverlay.required` is `["conceptIri"]`; `DiagramLayoutOverlayConvertToHierarchy.required` is `["addBroaderOn", "broader"]`.
 
-**Everything added for many-diagrams is optional in the schema, deliberately.** `DiagramCreateDto.name` carries no bean-validation constraint, so a generated client types it nullable and existing call sites keep compiling. (`required` is derived from bean validation alone — annotating a new field would make it non-optional in the generated client and break every current caller.) `DiagramDto.diagramId`/`name` and `SearchResultDto.diagramId` are response-side, so they never affect a request type.
+**Everything added for many-diagrams is optional in the schema, deliberately.** `DiagramCreateDto.name` carries no `@NotBlank`/`@NotNull` (only `@Size(max = 255)`), so a generated client types it nullable and existing call sites keep compiling. (`required` is derived from bean validation alone — a `@NotBlank`/`@NotNull` on a new field would make it non-optional in the generated client and break every current caller.) `DiagramDto.diagramId`/`name` and `SearchResultDto.diagramId` are response-side, so they never affect a request type.
 
 ---
 

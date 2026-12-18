@@ -24,49 +24,23 @@ Admin credentials:
 2. Click on "Administration Console"
 3. Log in with admin credentials
 
-### 3. Create Realm "ismd"
+### 3. Realm, Client and Roles (imported)
 
-1. In the top-left corner, hover over "Master" and click "Create Realm"
-2. Enter realm name: `ismd`
-3. Click "Create"
+Keycloak starts with `--import-realm` and imports `docker/keycloak/ismd-realm.json`, which contains:
 
-### 4. Create Client for Backend
+- **Realm**: `ismd`
+- **Clients**:
+  - `ismd-app` — confidential client (secret `secret123`), used by the `local` profile.
+    **Direct access grants** are off; enable them (Clients → `ismd-app` → Settings) to get tokens
+    with curl as shown below.
+  - `ismd-test-frontend` — public client with standard flow, redirect URIs on `localhost:3000` and
+    `localhost:8000`
+- **Realm roles**: `user`, `admin`. The backend reads `realm_access.roles`, upper-cases them and
+    adds the `ROLE_` prefix, so `admin` becomes `ROLE_ADMIN`.
 
-1. In the left menu, click "Clients"
-2. Click "Create client"
-3. Configure:
-   - **Client ID**: `ismd-app`
-   - **Client Protocol**: `openid-connect`
-   - **Root URL**: `http://localhost:8081`
-4. Click "Next"
-5. Configure Capability config:
-   - **Client authentication**: `OFF` (public client for now)
-   - **Authorization**: `OFF`
-   - **Standard flow**: `ON`
-   - **Direct access grants**: `ON` (for testing with curl)
-   - **Implicit flow**: `OFF`
-   - **Service accounts roles**: `OFF`
-6. Click "Next"
-7. Configure Valid redirect URIs:
-   - `http://localhost:8081/*`
-   - `http://localhost:3000/*` (if you have a frontend)
-8. **Web origins**: `*` (for development; restrict in production)
-9. Click "Save"
+No manual realm, client or role creation is needed.
 
-### 5. Create Roles
-
-1. In the left menu, click "Realm roles"
-2. Click "Create role"
-3. Create two roles:
-   - **ADMIN**: Full access to all resources
-     - Name: `ADMIN`
-     - Description: `Administrator with full CRUD permissions`
-   - **USER**: Default authenticated user
-     - Name: `USER`
-     - Description: `Regular user with limited permissions`
-4. Click "Save" for each role
-
-### 6. Create Test Users
+### 4. Create Test Users
 
 **Note:** The realm configuration (`docker/keycloak/ismd-realm.json`) automatically imports on startup with the following pre-configured user:
 
@@ -116,7 +90,7 @@ This user is ready to use immediately after starting Keycloak. The manual steps 
 5. Set password: `user123`
 6. **Temporary**: `OFF`
 7. Go to "Role mapping" tab
-8. Assign only `USER` role
+8. Assign only the `user` role
 
 ## Testing Authentication
 
@@ -162,17 +136,18 @@ Response will contain:
 TOKEN="<paste_access_token_here>"
 
 # Test authenticated endpoint (create ontology)
-curl -X POST http://localhost:8081/api/ontology/create \
+curl -X POST http://localhost:8081/popisujeme/api/ontology/create \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "namespace": "http://example.com/ontology/",
-    "nameModel": {"name": "Test Ontology"},
-    "descriptionModel": {"description": "Test description"}
+    "nameModel": {"name": {"cs": "Testovací slovník"}},
+    "descriptionModel": {"description": {"cs": "Popis"}}
   }'
 
-# Test public endpoint (no token needed)
-curl http://localhost:8081/api/ontology/1/detail
+# Current user (token required)
+curl http://localhost:8081/popisujeme/api/user/me \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ### Decode JWT Token
@@ -182,7 +157,7 @@ You can decode the JWT token at https://jwt.io to inspect claims:
 Important claims:
 - `sub`: User ID (UUID)
 - `preferred_username`: Username
-- `realm_access.roles`: Array of roles (e.g., ["ADMIN", "USER"])
+- `realm_access.roles`: Array of roles (e.g., ["admin", "user"])
 
 ## Authorization Rules
 
@@ -190,8 +165,10 @@ The application enforces these authorization rules:
 
 | Operation | Anonymous | Authenticated (USER) | Authenticated (Owner) | ADMIN |
 |-----------|-----------|---------------------|----------------------|-------|
-| **GET** ontologies/concepts | ✓ | ✓ | ✓ | ✓ |
-| **CREATE** ontology/concept | ✗ | ✓ | ✓ | ✓ |
+| **GET** NKD data (search, NKD detail) | ✓ | ✓ | ✓ | ✓ |
+| **GET** ISMD ontologies/concepts (incl. drafts) | ✗ | ✓ | ✓ | ✓ |
+| **CREATE** ontology | ✗ | ✓ | ✓ | ✓ |
+| **CREATE** concept in an ontology | ✗ | ✗ | ✓ | ✓ |
 | **UPDATE** own ontology/concept | ✗ | ✗ | ✓ | ✓ |
 | **UPDATE** other's ontology/concept | ✗ | ✗ | ✗ | ✓ |
 | **DELETE** own ontology/concept | ✗ | ✗ | ✓ | ✓ |
@@ -247,8 +224,10 @@ export CAAIS_CLIENT_ID=your-actual-client-id
 
 #### 3. Start Services
 
+`nginx-mtls` belongs to the `caais` Compose profile:
+
 ```bash
-docker-compose up -d
+docker-compose --profile caais up -d
 ```
 
 Verify nginx-mtls is running:
@@ -259,7 +238,7 @@ docker logs ismd-nginx-mtls
 ### Testing CAAIS Login
 
 1. Open Keycloak login page: http://localhost:8080/realms/ismd/account
-2. Click "Prihlasit pres CAAIS" button
+2. Click the "Login with CAAIS" button
 3. Authenticate at CAAIS using test credentials
 4. Verify redirect back to your application
 5. Check Keycloak Admin Console > Users for the new user
@@ -336,10 +315,10 @@ To disable CAAIS IdP temporarily:
 For production deployment:
 
 1. **Use separate Keycloak server** (not in docker-compose)
-2. **Update application-production.properties**:
-   ```properties
-   spring.security.oauth2.resourceserver.jwt.issuer-uri=https://keycloak.dia.gov.cz/realms/ismd
-   spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://keycloak.dia.gov.cz/realms/ismd/protocol/openid-connect/certs
+2. **Set `KEYCLOAK_ISSUER_URI`** (and `KEYCLOAK_CLIENT_SECRET`) on the backend; the JWK Set URI is
+   derived from the issuer (`<issuer>/protocol/openid-connect/certs`):
+   ```bash
+   KEYCLOAK_ISSUER_URI=https://keycloak.dia.gov.cz/realms/ismd
    ```
 3. **Enable HTTPS** for Keycloak
 4. **Configure proper redirect URIs** (production domain)
@@ -387,7 +366,7 @@ docker-compose ps postgres
 
 ### 403 Forbidden Errors
 
-- **User lacks role**: Check user has USER role in Keycloak
+- **Endpoint not allowlisted**: `SecurityConfig` ends with `denyAll()`; an endpoint missing from its matchers answers 403
 - **Ownership check failed**: User trying to modify someone else's resource
 - **Admin role required**: Operation requires ADMIN role
 

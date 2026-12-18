@@ -55,12 +55,12 @@ figcaption{color:var(--mut);font-size:14px;margin-top:8px;max-width:75ch}
 <div class="t"><table><thead><tr><th>Write</th><th>Allowed callers</th><th>Why</th></tr></thead><tbody>
 <tr><td>Build a concept</td><td><code>ConceptCreator</code></td><td>Validates first</td></tr>
 <tr><td>Edit a concept</td><td><code>ConceptEditor</code></td><td>Validates first</td></tr>
-<tr><td>Build or edit a vocabulary</td><td><code>OntologyCreateOperation</code>, <code>OntologyEditOperation</code></td><td>Through <code>OntologyModelFactory</code> and <code>OntologyEditor</code>, which validate first</td></tr>
-<tr><td>Validate a vocabulary</td><td><code>OntologyModelFactory</code>, <code>OntologyEditor</code>, <code>OntologyUploadServiceImpl</code>; names and IRIs for the check: <code>OntologyCreateOperation.checkIri</code></td><td>One rule set for every path</td></tr>
+<tr><td>Build or edit a vocabulary</td><td><code>OntologyCreateOperation</code>, <code>OntologyEditOperation</code></td><td><code>OntologyModelFactory</code> builds only a <code>ValidVocabulary</code>; <code>OntologyEditor</code> validates first</td></tr>
+<tr><td>Validate a vocabulary</td><td><code>OntologyCreateOperation</code>, <code>OntologyEditor</code>, <code>OntologyUploadServiceImpl</code>; names and IRIs for the check: <code>OntologyCreateOperation.checkIri</code></td><td>One rule set for every path</td></tr>
 <tr><td>Queue a concept delta</td><td><code>ConceptCreateOperation</code>, <code>ConceptEditOperation</code></td><td>Through the creator or the editor</td></tr>
-<tr><td>Queue an NKD link delta</td><td><code>NkdSnapshotEndpointServiceImpl</code>, <code>NkdSnapshotOwnerWarmer</code></td><td>No concept input</td></tr>
+<tr><td>Queue an NKD link removal</td><td><code>NkdSnapshotEndpointServiceImpl</code></td><td>Removes the owner's link to an NKD concept; no concept input</td></tr>
 <tr><td>Queue a new graph</td><td><code>OntologyCreateOperation</code></td><td>Vocabulary only, or concepts through the creator</td></tr>
-<tr><td>Fill an outbox row</td><td><code>OutboxWriter</code></td><td>Every row comes from a caller above</td></tr>
+<tr><td>Fill an outbox row</td><td><code>OutboxWriter</code></td><td>Upsert and create rows come from a caller above; delete rows from <code>ConceptDeleteOperation</code> and <code>OntologyDeleteOperation</code> (see <a href="delete-rename-cascades.html">delete-rename-cascades.html</a>)</td></tr>
 <tr><td>Apply a concept delta</td><td><code>OutboxRelay</code></td><td>Queued above</td></tr>
 <tr><td>Store a whole graph</td><td><code>OutboxRelay</code>, <code>OntologyEditOperation</code>, <code>OntologyUploadServiceImpl</code></td><td>Queued above; vocabulary edit; gated upload</td></tr>
 <tr><td>Delete concepts or a graph</td><td><code>OutboxRelay</code>, <code>OntologyEditOperation</code>, <code>OntologyUploadServiceImpl</code></td><td>Delete; vocabulary move; upload rollback</td></tr>
