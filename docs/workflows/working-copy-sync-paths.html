@@ -46,8 +46,8 @@ figcaption{color:var(--mut);font-size:14px;margin-top:8px;max-width:75ch}
 <p>The sync refuses NKD data that breaks a concept rule, with 400, although the user never wrote it: the rules hold for every concept in the vocabulary, and a value written past them would fail the next edit, export and OFN check. The message says the values came from NKD.</p>
 <div class="t"><table><thead><tr><th>Field</th><th>Shape in NKD</th><th>Sync result</th></tr></thead><tbody>
 <tr><td><code>způsob-sdílení-údajů</code>, <code>způsob-získání-údajů</code>, <code>typ-obsahu-údajů</code></td><td>Code-list item IRI, <code>…/položky/jiných-agend</code></td><td>Accepted: mapped to the allow-listed value, written back as the same IRI. An item not on the list stays an IRI and is refused</td></tr>
-<tr><td>Legal sources, privacy provisions</td><td>Legacy data host <code>opendata.eselpoint.cz/esel-esb/eli/…</code> or bare <code>eselpoint.cz/eli/…</code></td><td>Accepted: canonicalised to <code>opendata.eselpoint.gov.cz/esel-esb/eli/…</code></td></tr>
-<tr><td>Legal sources, privacy provisions</td><td>e-Sbírka portal host <code>www.e-sbirka.cz/eli/…</code></td><td><b>400</b>: not an ELI data host</td></tr>
+<tr><td>Legal sources, privacy provisions</td><td>Any host, or none, before <code>/eli/cz/…</code>: legacy <code>opendata.eselpoint.cz/esel-esb/eli/…</code>, bare <code>eselpoint.cz/eli/…</code>, portal <code>www.e-sbirka.cz/eli/…</code></td><td>Accepted: canonicalised to <code>opendata.eselpoint.gov.cz/esel-esb/eli/…</code></td></tr>
+<tr><td>Legal sources, privacy provisions</td><td>No <code>eli/cz/</code> path, e.g. <code>www.e-sbirka.cz/sb/2000/129#par_1-odst_3</code></td><td><b>400</b>: not an ELI reference</td></tr>
 <tr><td>Objekt/subjekt</td><td>Both types on one class</td><td><b>400</b>: ISMD holds one role</td></tr>
 <tr><td>Agenda, AIS</td><td><code>rpp-opendata…/agenda/A684</code>, <code>…/isvs/195</code></td><td>Accepted</td></tr>
 <tr><td>VLASTNOST range</td><td><code>rdfs:Literal</code>, <code>xsd:</code> integer, double, string, dateTimeStamp, boolean, date</td><td>Accepted: all supported datatypes</td></tr>

@@ -1,7 +1,7 @@
 # Konzistence PG ↔ TDB2: Outbox a Rekonciliátor
 
-> Stav: obě funkce se nasazují ve výchozím stavu vypnuté. Zapnutí kterékoli z nich je
-> volitelné pro dané prostředí. Anglická verze:
+> Stav: outbox je vždy zapnutý (bez vypínače). Rekonciliátor pouze detekuje; jeho plánovaný běh je ve
+> výchozím stavu zapnutý (`reconciler.enabled`, v profilu local vypnutý). Anglická verze:
 > [`PG_TDB2_CONSISTENCY.md`](./PG_TDB2_CONSISTENCY.md).
 
 ## Jaký problém řešíme
@@ -22,7 +22,7 @@ Tomu čelí dva doplňující se mechanismy:
 | Funkce | Role | Kdy zasahuje                                                                                                               |
 |---|---|----------------------------------------------------------------------------------------------------------------------------|
 | **Outbox** | **Prevence** na cestě zápisu | Při zápisu — učiní RDF zápis zotavitelným, aby se nemohl tiše rozejít s PG commitem                                        |
-| **Rekonciliátor** | **Detekce** (a později oprava) | Automatická / na vyžádání — najde již existující odchylku, včetně té jediné cesty zápisu, kterou outbox nepokrývá (upload) |
+| **Rekonciliátor** | **Detekce** (a později oprava) | Automatická / na vyžádání — najde již existující odchylku, včetně cest zápisu, které outbox nepokrývá (upload, úprava slovníku) |
 
 Outbox je primární obrana; rekonciliátor je záchytná síť za ním (a jediné, co zachytí již existující
 rozejití a rozejití z cesty uploadu).
@@ -50,9 +50,10 @@ auditní stopa a po `outbox.done-retention` se automaticky promažou.
 Outbox je pro pokrytá místa zápisu jedinou cestou — neexistuje žádný vypínač ani návrat k přímému
 zápisu.
 
-**Pokrytá místa zápisu (4):** vytvoření pojmu, editace pojmu (vč. přejmenování), smazání pojmu,
-smazání slovníku. **Nepokryto:** **upload** slovníku (stále přímý zápis — tuto cestu jistí
-rekonciliátor a existující **best effort** revert).
+**Pokrytá místa zápisu:** vytvoření slovníku (prázdného i s pojmy), vytvoření pojmu, editace pojmu (vč.
+přejmenování), smazání pojmu, odebrání lokální kopie NKD (její vazební trojice), smazání slovníku.
+**Nepokryto:** **upload** slovníku a **úprava/přejmenování** slovníku (přímé zápisy, viz níže; jistí je
+rekonciliátor).
 
 ### Upload a úložiště grafů
 
@@ -81,6 +82,10 @@ obě odpovídají `409 ONTOLOGY_CREATION_CONFLICT`:
 - **`GraphWriteLock`**: `OutboxWriter` do něj vstupuje při každém zápisu pojmu a smazání grafu, úprava slovníku si jej bere
   výhradně. Kdo přijde druhý, je odmítnut. Odmítne se i zápis připravený proti grafu, který slovník mezitím opustil.
   Zámek platí v rámci instance, stejně jako `VocabularyLock`.
+
+Smazání pojmu čte graf, aby zjistilo, co odchází s ním, proto si `GraphWriteLock` také bere výhradně a odmítne se
+(`409 ONTOLOGY_CREATION_CONFLICT`), dokud je neaplikovaný zápis grafu z jiné transakce; vlastní frontované záznamy se
+nepočítají.
 
 Přejmenování přesune v jedné transakci řádky pojmů (stejným pravidlem jako graf: `OntologyEditor.movedIri`), `graph_name`
 lokálních kopií a IRI v diagramech. Pracovní kopie se stanou koncepty (draft), včetně samotného slovníku.
@@ -236,11 +241,13 @@ curl -s -X POST "http://localhost:8081/popisujeme/api/admin/reconciler/run" \
 
 - **Čisté:** `totalMismatches` = 0.
 - **`PG_MISSING_RDF`:** pouze hlášení. Dvě příčiny, které detail nedokáže plně rozlišit — **neúspěšné
-  smazání** (RDF neexistuje, PG řádek zůstal; ta častější) nebo **neúspěšné vytvoření** (PG commit proběhl,
+  smazání** na cestě s přímým zápisem (RDF neexistuje, PG řádek zůstal) nebo **neúspěšné vytvoření** (PG commit proběhl,
   RDF nikdy nezapsáno). Řešte ručně; **nepředpokládejte** „promítnout zpět do TDB2“ — u neúspěšného
   smazání může být správná oprava smazání PG řádku.
 - **`RDF_ORPHAN`:** vlastněné RDF bez PG řádku. Dnes: pouze hlášení. Pokud jej vidíte hned po zápisu,
   spusťte sken znovu — může jít o přechodný stav (PG commit dorazil těsně po PG snímku skenu).
+  Smazání přes outbox commitují PG jako první, takže smazání, jehož outbox řádek ještě nebyl aplikován,
+  se také projeví jako `RDF_ORPHAN`; před zásahem zkontrolujte outbox na čekající nebo selhaný řádek.
 - **`SUSPECTED_RENAME`:** pravděpodobně nedokončené přejmenování; obě IRI jsou hlášena spolu. Pouze
   hlášení.
 - **`GRAPH_ORPHAN`:** graf s vlastněnými pojmy a bez řádku slovníku. Pouze hlášení. Příští upload
@@ -327,7 +334,7 @@ v allowlistu je nutný — bez něj požadavek narazí na `denyAll()` (403) dř�
 
 ## Vzájemné působení obou
 
-Když jsou oba komponenty zapnuté, spouštějte rekonciliátor pravidelně (cron job), abyste ověřili, že outbox neprotéká.
+Spouštějte rekonciliátor pravidelně (cron job), abyste ověřili, že outbox neprotéká.
 Jakýkoli nový nález nad rámec známé již existující základní hladiny — zejména `RDF_ORPHAN` nebo
 `SUSPECTED_RENAME` — značí únik na cestě zápisu k prošetření. Před zapnutím automatické opravy musí
 `reconciler.min-orphan-age` (budoucí vlastnost) překročit nejhorší možnou latenci přenosu relaye,
@@ -335,8 +342,6 @@ jinak by se rekonciliátor mohl pokusit opravit řádek, který relay právě ch
 
 ## Plán budoucího rozvoje
 
-- **Outbox:** zapnout v nasazeném prostředí, týden sledovat, poté odstranit nyní mrtvé větve přímého zápisu
-  a kompenzátor `rollbackTDB2Data` na cestě vytvoření (úklid cesty uploadu ponechat).
 - **Automatická oprava rekonciliátoru:** podmíněna karanténou (stárnutí před smazáním), auditním
   výpisem před smazáním, perzistentními tabulkami běhů/kandidátů, distribuovaným zámkem při více
   instancích a uzavřením mezery přejmenování-se-změnou-popisku. Automaticky opravována bude pouze

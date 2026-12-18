@@ -1,7 +1,7 @@
 # PG ↔ TDB2 Consistency: Outbox & Reconciler
 
-> Status: both features ship **dark** (disabled by default). Enabling either is an opt-in,
-> per-environment decision. Czech version: [`PG_TDB2_CONSISTENCY_CS.md`](./PG_TDB2_CONSISTENCY_CS.md).
+> Status: the outbox is always on (no switch). The reconciler detects only; its scheduled run is on by
+> default (`reconciler.enabled`, off in the local profile). Czech version: [`PG_TDB2_CONSISTENCY_CS.md`](./PG_TDB2_CONSISTENCY_CS.md).
 
 ## What problem this solves
 
@@ -21,7 +21,7 @@ Two complementary mechanisms address this:
 | Feature | Role | When it acts |
 |---|---|---|
 | **Outbox** | **Prevention** on the write path | At write time — makes the RDF write recoverable so it can't silently diverge from the PG commit |
-| **Reconciler** | **Detection** (and, later, repair) | On a schedule / on demand — finds drift that already exists, including from the one write path the outbox does not cover (upload) |
+| **Reconciler** | **Detection** (and, later, repair) | On a schedule / on demand — finds drift that already exists, including from the write paths the outbox does not cover (upload, vocabulary edit) |
 
 The outbox is the primary defence; the reconciler is the safety net behind it (and the only thing
 that catches pre-existing / upload-path drift).
@@ -49,9 +49,10 @@ on the admin API for a human to retry. DONE rows are kept as an audit trail and 
 The outbox is the only write path for the covered sites — there is no switch and no direct-write
 fallback.
 
-**Covered write sites (4):** concept create, concept edit (incl. rename), concept delete, ontology
-delete. **Not covered:** ontology **upload** (still a direct write — this is the path the reconciler
-backstops).
+**Covered write sites:** vocabulary create (empty or with concepts), concept create, concept edit (incl.
+rename), concept delete, removal of an NKD local copy (its link triple), vocabulary delete. **Not
+covered:** vocabulary **upload** and vocabulary **edit/rename** (direct writes, see below; the reconciler
+backstops them).
 
 ### Upload and the graph store
 
@@ -80,6 +81,10 @@ from the outbox, both answering `409 ONTOLOGY_CREATION_CONFLICT`:
 - **`GraphWriteLock`**: `OutboxWriter` enters it for every concept write and graph delete, a vocabulary edit claims it
   alone. Whoever comes second is refused. A write prepared against a graph the vocabulary has meanwhile left is refused
   too. The lock lives in this instance, as `VocabularyLock` does.
+
+A concept delete reads the graph to find what else goes, so it also claims `GraphWriteLock` alone and is refused
+(`409 ONTOLOGY_CREATION_CONFLICT`) while a write of the graph from another transaction is unapplied; its own queued rows
+do not count.
 
 A rename moves, in one transaction, the concept rows (same rule as the graph: `OntologyEditor.movedIri`), the local copies'
 `graph_name` and the IRIs in diagrams. Working copies become drafts, the vocabulary itself included.
@@ -237,11 +242,13 @@ curl -s -X POST "http://localhost:8081/popisujeme/api/admin/reconciler/run" \
 - **Clean:** `totalMismatches` = 0, or only known pre-existing findings (e.g. upload-path
   `PG_MISSING_RDF`).
 - **`PG_MISSING_RDF`:** report-only. Two root causes the detail can't fully disambiguate — a **failed
-  delete** (RDF gone, PG row leaked; the common one) or a **failed create** (PG committed, RDF never
+  delete** on a direct-write path (RDF gone, PG row leaked) or a **failed create** (PG committed, RDF never
   written). Resolve manually; do **not** assume "reproject toward TDB2" — for a failed delete the
   correct fix may be deleting the PG row.
 - **`RDF_ORPHAN`:** owned RDF with no PG row. Today: report-only. If you see one immediately after a
   write, re-run — it may be a transient (PG commit landed just after the scan's PG snapshot).
+  Outboxed deletes commit PG first, so a delete whose outbox row is not applied yet also shows as
+  `RDF_ORPHAN`; check the outbox for a pending or failed row before acting.
 - **`SUSPECTED_RENAME`:** a likely half-finished rename; both IRIs are reported together. Report-only.
 - **`GRAPH_ORPHAN`:** a graph with owned concepts and no vocabulary row. Report-only. The next upload
   of that IRI replaces it (WARN in the log); to drop it instead, delete the graph in Fuseki.
@@ -326,7 +333,7 @@ runs.
 
 ## Interaction between the two
 
-When both are enabled, run the reconciler periodically to confirm the outbox isn't leaking. Any new
+Run the reconciler periodically to confirm the outbox isn't leaking. Any new
 finding beyond the known pre-existing baseline — especially `RDF_ORPHAN` or `SUSPECTED_RENAME` —
 indicates a write-path leak to investigate. Before auto-repair is ever enabled,
 `reconciler.min-orphan-age` (future property) must exceed the relay's worst-case drain latency, or
@@ -334,8 +341,6 @@ the reconciler could try to repair a row the relay is about to apply.
 
 ## Roadmap / out of scope today
 
-- **Outbox:** enable in deployed environment, watch for a week, then remove the now-dead direct-write branches
-  and the create-path `rollbackTDB2Data` compensator (keep the upload path's cleanup).
 - **Reconciler auto-repair:** gated on quarantine (age-before-delete), pre-delete audit dump,
   persisted run/candidate tables, a distributed lock if multi-instance, and closing the
   label-changed-rename gap. Only `RDF_ORPHAN` will ever be auto-repaired; everything else stays

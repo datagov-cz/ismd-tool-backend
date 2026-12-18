@@ -1,0 +1,26 @@
+databaseChangeLog:
+  # No query reads visible_properties_json by containment: property rows are a live read minus
+  # hidden_properties_json (031). The GIN index from 022 only costs writes.
+  - changeSet:
+      id: 034-drop-diagram-nodes-visible-properties-gin
+      author: richard.koubek
+      preConditions:
+        - onFail: MARK_RAN
+        - dbms:
+            type: postgresql
+        - indexExists:
+            indexName: idx_diagram_nodes_visible_properties
+            schemaName: ismd_schema
+      changes:
+        - dropIndex:
+            schemaName: ismd_schema
+            tableName: diagram_nodes
+            indexName: idx_diagram_nodes_visible_properties
+      rollback:
+        - sql:
+            dbms: postgresql
+            sql: >-
+              CREATE INDEX idx_diagram_nodes_visible_properties
+              ON ismd_schema.diagram_nodes
+              USING GIN ((visible_properties_json::jsonb))
+              WHERE visible_properties_json LIKE '[%'

@@ -11,7 +11,7 @@ on a laptop.
 | JDK | whatever `JAVA_HOME` points to | **17** (`setup-java`, temurin) |
 | CPUs | N                              | **4** vCPUs |
 | ForkJoin common pool | N workers                      | **3** workers |
-| Command | `mvn test`                     | `./mvnw clean verify` (JaCoCo agent attached) |
+| Command | `mvn test`                     | `./mvnw clean verify` (JaCoCo agent attached); `./mvnw clean test jacoco:report` when the gate is off |
 | Test class order | alphabetical (`surefire.runOrder` in `pom.xml`) | same |
 | JVMs | one Surefire fork, reused      | same: every test class shares one JVM |
 
@@ -104,6 +104,10 @@ Start from the Surefire summary instead:
 [ERROR]   EsbirkaRestCachingTest.concurrentColdLoadsShareOneFetchAndResolvesReuseIt » Completion …
 ```
 
+`mvnw` retries the Maven distribution download three times, then tries Google's Maven Central
+mirror. A `Maven download failed (exit code …)` line followed by a normal build is a retry, not a
+failure.
+
 ## 6. Reproducing CI locally
 
 ```bash
@@ -122,12 +126,15 @@ JAVA_HOME=$(/usr/libexec/java_home -v 17) ./mvnw clean verify -Dsurefire.runOrde
 `-DargLine` replaces the JaCoCo agent argument, so use it only to reproduce failures, not for
 coverage. If a test hangs, take a thread dump while it is stuck (`jstack <pid>`; `jps -l` lists
 the Surefire fork). Look at what the `ForkJoinPool.commonPool-worker-*` threads are waiting on.
+
 ## 7. Tests never call outside services
 
 The `junit` profile (`src/test/resources/application-junit.yml`) blanks `nkd`, `nkod`, `rpp` and
 `esbirka` `.sparql.endpoint` and points `esbirka.rest.base-url` at a closed local port. A test
 that activates another profile (`local`, `production`) must repeat these overrides in its
-`@TestPropertySource`, because those profiles point at live endpoints.
+`@TestPropertySource`, because those profiles point at live endpoints. The profile also turns off
+the RDF startup migrations (`rdf-migration.enabled: false`) and the outbox backstop relay
+(`outbox.relay-cron: "-"`).
 
 Without them every full Spring context started the NKOD and RPP warm-ups, which downloaded about
 30 000 datasets from production data.gov.cz and the live RPP registry. The suite got 40 s slower,

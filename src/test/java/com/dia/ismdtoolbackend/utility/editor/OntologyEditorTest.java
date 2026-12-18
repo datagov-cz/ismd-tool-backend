@@ -101,6 +101,22 @@ class OntologyEditorTest {
         }
 
         @Test
+        void aConceptWithAStaleSchemeIsPointedAtTheNewVocabulary() {
+            String staleScheme = "https://example.com/vocab/older-ontology";
+            Ttl.add(model, """
+                    <%1$s> skos:prefLabel "Old name"@cs .
+                    <%2$sconcept-1> a skos:Concept ; skos:inScheme <%3$s> .
+                    """.formatted(OLD_IRI, OLD_NS, staleScheme));
+
+            ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI);
+
+            assertModelIs("""
+                    <%1$s> skos:prefLabel "New ontology"@cs .
+                    <%2$sconcept-1> a skos:Concept ; skos:inScheme <%1$s> .
+                    """.formatted(NEW_IRI, NEW_NS));
+        }
+
+        @Test
         void linksBetweenTwoRenamedConceptsPointAtTheNewIris() {
             Ttl.add(model, """
                     <%1$s> skos:prefLabel "Old name"@cs .

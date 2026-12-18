@@ -13,5 +13,5 @@ public class UserInfoDto {
     private String userId;
     private String displayName;
     private List<String> roles;
-    private boolean isAdmin;
+    private boolean admin;
 }

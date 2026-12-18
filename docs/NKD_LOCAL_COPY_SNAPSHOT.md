@@ -53,7 +53,7 @@ A link to a published NKD concept may only be made through:
 
 | Link | RDF written | `SnapshotLinkType` |
 |---|---|---|
-| broader class (`broaderClass`, TŘÍDA) | `rdfs:subClassOf` + `nadřazená-třída` | `BROADER_CLASS` |
+| broader class (`broaderClass`, TŘÍDA) | `rdfs:subClassOf` | `BROADER_CLASS` |
 | super property (`superProperty`, VLASTNOST) | `rdfs:subPropertyOf` | `SUPER_PROPERTY` |
 | super relation (`superRelation`, VZTAH) | `rdfs:subPropertyOf` | `SUPER_RELATION` |
 | exact match (`exactMatch`, any type) | `skos:exactMatch` | `EXACT_MATCH` |
@@ -97,7 +97,7 @@ One read-only row per `(owning concept, NKD IRI)` link, unique on `(owning_conce
 | `nkd_iri` | the link target (`VARCHAR(1024)` — Czech/percent-encoded IRIs exceed 255) |
 | `graph_name` | denormalized owner graph the link belongs to |
 | `origin` | `LINK_TARGET` (only value written this round) |
-| `link_predicate` | the logical `SnapshotLinkType` token — **not** a raw predicate IRI (one logical type can write two predicates) |
+| `link_predicate` | the logical `SnapshotLinkType` token — **not** a raw predicate IRI (`SUPER_PROPERTY` and `SUPER_RELATION` both write `rdfs:subPropertyOf`) |
 | `snapshot_json` | serialized `ConceptDetailModel` of the NKD concept — the deviation-comparison payload |
 | `materialized_triples` | the **exact N-Triples set** of the copy (the NKD concept's own triples, minus `skos:inScheme`, plus a provenance marker). Stored here only — this is the copy's sole home; nothing is written to TDB2. |
 | `last_deviation_status` / `last_checked_at` | cached deviation result + staleness clock |
@@ -188,6 +188,14 @@ Per-owner failures are isolated and non-fatal — an NKD outage just leaves the 
 view retries. The read **only triggers** the async warmer; it never writes on the request thread (so
 concurrent GETs can't race the unique constraint or the no-transaction assertion).
 
+A read triggers `warmGraph`, which scans a graph at most once per `nkd.snapshot.deviation-ttl` (the scan
+start is recorded per graph), so a graph whose links legitimately produce no rows is not re-scanned on
+every load. Upload calls `warmGraphNow`, which skips that throttle.
+
+**Working-copy deviations on ontology detail** are fetched from NKD in one batched round-trip. When NKD
+is unreachable, every working copy not already in the NKD cache reports `ENDPOINT_UNAVAILABLE` at once, without a
+per-concept retry, so an outage does not slow the detail down.
+
 **Config:** `nkd.snapshot.deviation-ttl` (default `PT24H`), `AsyncConfig` (`@EnableAsync` +
 `snapshotExecutor` thread pool, `snapshot-` prefix), `DeviationStatus.PENDING`.
 
@@ -198,8 +206,8 @@ concurrent GETs can't race the unique constraint or the no-transaction assertion
 | Trigger | Where | Behavior |
 |---|---|---|
 | **Ontology detail (read)** | `OntologyServiceImpl` (`@Transactional(readOnly=true)`) | Read cached rows → DTOs; cold/stale/zero-row → `PENDING` + fire async `warmGraph`. No write in the GET. |
-| **Async warm** | `NkdSnapshotWarmer` → `NkdSnapshotOwnerWarmer` | Write PG snapshot rows per owner. No TDB2 delta (copy is PG-only). |
-| **Upload** | `OntologyController.uploadFromFile` | Fire `warmGraph` **after** the upload commits (NKD-independent; try/catch-guarded). Upload never calls NKD itself. |
+| **Async warm** | `NkdSnapshotWarmer` → `NkdSnapshotOwnerWarmer` → `NkdSnapshotService.refreshOrSeedForWarming` | Detect only: an existing row gets a new `lastDeviationStatus` / `lastCheckedAt`, its stored copy is never overwritten (upstream drift shows as `HAS_DEVIATIONS` for the user to accept); a missing row is created by `createOrRefreshSnapshot`. Only `updateLocalCopy` and the edit reconcile overwrite a copy. No TDB2 delta (copy is PG-only). |
+| **Upload** | `OntologyController.uploadFromFile` | Fire `warmGraphNow` (unthrottled) **after** the upload commits (NKD-independent; try/catch-guarded). Upload never calls NKD itself. |
 | **Edit** | `NkdLinkReconciler.reconcileNkdLinks` (in-tx, synchronous) | Detect allowed published targets → snapshot (PG row); reject domain/range→published (400); delete the rows of snapshots whose target the edit no longer links to (row only, no triple). |
 | **Upstream NKD deletion** | `NkdSnapshotServiceImpl.createOrRefreshSnapshot` (UPDATE, edit) | Report only: the row is kept and marked `CONCEPT_NOT_FOUND_IN_NKD`; the link stays until the user removes it. |
 | **Concept delete** | `ConceptServiceImpl.deleteConcept` | `cascadeConceptDeletion` drops the PG rows. No copy triples in the graph to sweep. |
@@ -310,42 +318,3 @@ published side. Both fields are present on error envelopes too.
 > `localValue` = the **stored local copy**, `publishedValue` = **live NKD** — *not* "the user's own
 > value." The backend keeps one comparison type; the FE relabels the columns keyed on
 > `origin=LINK_TARGET` ("lokální kopie" / "NKD" instead of "vaše hodnota" / "publikováno").
-
----
-
-## Status
-
-Both paths are built and end-to-end verified. Full suite **1417/0** (4 skipped).
-
-**PG-only copy (2026-07-14).** The copy was moved out of TDB2 (see the design decision at the top).
-Copies already materialized into owner graphs before that change are removed by a one-off SPARQL
-delete against Fuseki — `DELETE WHERE { GRAPH ?g { ?s <…/nkd-snapshot-of> ?o . ?s ?p ?v } }`. The PG
-rows are the source of truth, so nothing is lost.
-
-**End-to-end verification (2026-07-20).** A full lifecycle run against real Fuseki/PG with
-`outbox.enabled=true` covered: upload → working copies arise → selective sync (accept-all keeps the
-copy, partial severs, only accepted fields change) → link-target update/remove → concept delete. The
-closing invariants held: **zero copy subjects in TDB2**, reconciler **0 mismatches / 0 `RDF_ORPHAN`**
-across 598 concepts, outbox drained, and a severed concept's RDF intact at its original IRI.
-
-Deviations against NKD cannot be manufactured upstream (NKD is third-party and unwritable), so that
-run pointed `nkd.sparql.endpoint` at a local in-memory Fuseki service seeded with a concept's NKD twin.
-The client code path is unchanged by the redirect.
-
-**Read path is detect-only (2026-07-21).** A concept-detail GET fires the async warmer for cold/stale
-rows, but the warmer no longer overwrites the stored copy on a read. Per target it now calls
-`NkdSnapshotService.refreshOrSeedForWarming`:
-
-- **Row already exists** → `evaluateDeviation` only: compare the frozen copy against live NKD and update
-  `lastDeviationStatus` / `lastCheckedAt`. The stored triples are never touched, so upstream drift
-  surfaces as `HAS_DEVIATIONS` for the user to accept — it is no longer silently adopted, and
-  `NO_DEVIATION` is no longer recorded by construction.
-- **No row yet** (first-time link / true cold start) → `createOrRefreshSnapshot` materializes the copy.
-
-Overwriting an existing copy is now reserved for the explicit command paths (`updateLocalCopy` / edit
-reconcile). A read still performs a small bookkeeping write (status + timestamp) — that is the cache
-freshness marker, not adoption of upstream data. Fully zero-write-on-GET (background-only warming) was
-the rejected alternative; first-view freshness was kept.
-
-`SnapshotOrigin.WORKING_COPY` remains a reserved seam for a future unification of the snapshot and `is_published`
-paths.

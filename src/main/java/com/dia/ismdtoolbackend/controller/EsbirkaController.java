@@ -111,7 +111,7 @@ public class EsbirkaController {
     @Operation(
             summary = "Resolve e-Sbírka ELI URL to a display object",
             description = "Parses the URL synchronously, and for fragment-level URLs " +
-                    "fetches the official citation + version metadata via SPARQL (cached 24h). " +
+                    "fetches the official citation + version metadata from e-Sbírka (cached 24h). " +
                     "Forgiving: invalid URLs return HTTP 200 with enrichmentStatus=INVALID_IRI. " +
                     "Public endpoint — used by concept detail rendering for unauthenticated viewers."
     )
