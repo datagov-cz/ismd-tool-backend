@@ -20,7 +20,7 @@ RUN mvn -B -Dkeycloak.version=${KEYCLOAK_VERSION} verify
 # is affected by CVE-2026-114938 and that image will not be rebuilt, so Keycloak runs on
 # this Temurin instead: kc.sh uses $JAVA_HOME/bin/java when JAVA_HOME is set.
 # Digest-pinned; Dependabot raises a PR when the tag moves. Drop with the Keycloak 26 upgrade.
-FROM eclipse-temurin:17-jre@sha256:541b08fc7f494edf14e436ff6bfb55767e4a115c87bfc547b8c5de957b58737f AS jre
+FROM eclipse-temurin:17-jre@sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf AS jre
 
 # 2. Add it to Keycloak and pre-build the server. The build-time options mirror what
 # the Container App sets at runtime (ismd-infrastructure modules/tool_apps/keycloak.tf),

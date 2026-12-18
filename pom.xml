@@ -164,7 +164,7 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-            <version>3.2.1</version>
+            <version>3.3.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -221,13 +221,13 @@
         <dependency>
             <groupId>org.json</groupId>
             <artifactId>json</artifactId>
-            <version>20260814</version>
+            <version>20261213</version>
         </dependency>
         <dependency>
             <!-- Checks exported vocabularies against the bundled OFN slovníky JSON Schema (draft 2020-12) -->
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
-            <version>1.5.9</version>
+            <version>2.0.8</version>
         </dependency>
         <dependency>
             <groupId>org.jsoup</groupId>
