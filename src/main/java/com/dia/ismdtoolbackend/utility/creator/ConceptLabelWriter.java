@@ -2,7 +2,6 @@ package com.dia.ismdtoolbackend.utility.creator;
 
 import com.dia.ismdtoolbackend.models.concept.*;
 import com.dia.ismdtoolbackend.utility.DataTypeConverter;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.SKOS;
 
@@ -14,7 +13,7 @@ import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_L
 /** Writes the preferred label, description, definition and alternative names. */
 final class ConceptLabelWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
 
     ConceptLabelWriter(ConceptBuildContext context) {
         this.ontModel = context.ontModel();

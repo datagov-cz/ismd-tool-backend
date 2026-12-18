@@ -1,9 +1,7 @@
 package com.dia.ismdtoolbackend.testsupport.rdf;
 
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
-import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.RDFNode;
@@ -89,8 +87,8 @@ public final class Ttl {
     }
 
     /** Parses Turtle into an {@code OWL_MEM} ontology model, as the exporters receive it. */
-    public static OntModel parseOnt(String turtle) {
-        OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+    public static Model parseOnt(String turtle) {
+        Model model = ModelFactory.createDefaultModel();
         model.add(parse(turtle));
         model.setNsPrefixes(parse("").getNsPrefixMap());
         return model;

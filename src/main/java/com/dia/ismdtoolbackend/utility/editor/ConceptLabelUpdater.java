@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.RdfLangValues;
 import com.dia.ismdtoolbackend.models.DescriptionModel;
 import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.concept.AltNameModel;
@@ -10,7 +11,7 @@ import org.apache.jena.vocabulary.SKOS;
 import java.util.*;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Edits the name, description, definition and alternative names of a concept. */
 class ConceptLabelUpdater {
@@ -116,24 +117,12 @@ class ConceptLabelUpdater {
     private void applyMergedLangProperty(Resource newConcept, Property property,
                                          Map<String, String> existing, Map<String, String> incoming,
                                          Model model, Set<Statement> toRemove, Set<Statement> toAdd) {
-        Map<String, String> merged = new HashMap<>(existing);
-        for (Map.Entry<String, String> entry : incoming.entrySet()) {
-            if (entry.getValue() == null || entry.getValue().trim().isEmpty()) {
-                merged.remove(entry.getKey());
-            } else {
-                merged.put(entry.getKey(), entry.getValue().trim());
-            }
-        }
+        Map<String, String> merged = RdfLangValues.mergeByLanguage(existing, incoming);
 
         if (existing.equals(merged)) return;
 
         removeAllByPredicate(newConcept, property, toRemove, toAdd);
-        for (Map.Entry<String, String> entry : merged.entrySet()) {
-            String languageTag = entry.getKey() != null && !entry.getKey().trim().isEmpty()
-                    ? entry.getKey()
-                    : DEFAULT_LANG;
-            toAdd.add(model.createStatement(newConcept, property,
-                    model.createLiteral(entry.getValue(), languageTag)));
-        }
+        merged.forEach((language, value) ->
+                toAdd.add(model.createStatement(newConcept, property, model.createLiteral(value, language))));
     }
 }

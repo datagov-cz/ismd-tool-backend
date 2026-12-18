@@ -22,6 +22,9 @@ public enum DiagramOp {
      */
     CHANGE_PROPERTY_PARENT,
 
+    /** Repoints one end of a VZTAH: its {@code domain} or its {@code range}, not both. */
+    CHANGE_RELATIONSHIP_END,
+
     /** Adds a broader link on the target class, then deletes the VZTAH; all-or-nothing. */
     CONVERT_TO_HIERARCHY
 }

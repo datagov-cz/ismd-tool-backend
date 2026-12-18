@@ -9,6 +9,8 @@ import java.util.List;
 public interface CommentRepository extends JpaRepository<CommentEntity, Long> {
     List<CommentEntity> findByOntologyMetadataId(Long ontologyMetadataId);
 
+    long countByOntologyMetadataId(Long ontologyMetadataId);
+
     /**
      * Join-fetches both owners: {@code ConceptMetadataMapper.commentEntityToModel} reads
      * {@code ontologyMetadata.graphName} and {@code conceptMetadata.conceptIri} after the fetching
@@ -17,5 +19,4 @@ public interface CommentRepository extends JpaRepository<CommentEntity, Long> {
     @EntityGraph(attributePaths = {"ontologyMetadata", "conceptMetadata"})
     List<CommentEntity> findByConceptMetadataId(Long conceptMetadataId);
 
-    List<CommentEntity> findByConceptMetadataIdIn(List<Long> conceptMetadataIds);
 }

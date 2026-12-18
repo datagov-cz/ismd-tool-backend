@@ -2,7 +2,6 @@ package com.dia.ismdtoolbackend.utility.exporter.json;
 
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
@@ -15,7 +14,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 /** Maps exact matches, domain and range, and the class, property and SKOS hierarchies. */
 final class ConceptRelationJsonMapper {
 
-    void addExactMatchProperty(Resource concept, Map<String, Object> conceptObj, OntModel ontModel) {
+    void addExactMatchProperty(Resource concept, Map<String, Object> conceptObj, Model ontModel) {
         Property exactMatchProperty = ontModel.createProperty(SKOS_NS + "exactMatch");
         StmtIterator exactMatchIter = concept.listProperties(exactMatchProperty);
 
@@ -67,7 +66,7 @@ final class ConceptRelationJsonMapper {
         }
     }
 
-    void addHierarchicalRelationships(Resource concept, Map<String, Object> conceptObj, OntModel ontModel) {
+    void addHierarchicalRelationships(Resource concept, Map<String, Object> conceptObj, Model ontModel) {
         addSubClassRelationships(concept, conceptObj);
         addSubPropertyRelationships(concept, conceptObj, ontModel);
         addSkosBroaderRelationships(concept, conceptObj);
@@ -99,7 +98,7 @@ final class ConceptRelationJsonMapper {
         }
     }
 
-    void addSubPropertyRelationships(Resource concept, Map<String, Object> conceptObj, OntModel ontModel) {
+    void addSubPropertyRelationships(Resource concept, Map<String, Object> conceptObj, Model ontModel) {
         StmtIterator subPropertyIter = concept.listProperties(RDFS.subPropertyOf);
         if (!subPropertyIter.hasNext()) {
             return;
@@ -115,7 +114,7 @@ final class ConceptRelationJsonMapper {
         }
     }
 
-    String determinePropertyKey(Resource concept, OntModel ontModel) {
+    String determinePropertyKey(Resource concept, Model ontModel) {
         if (concept.hasProperty(RDF.type, ontModel.getResource(OfnIris.OWL_OBJECT_PROPERTY))) {
             return NADRAZENY_VZTAH;
         } else if (concept.hasProperty(RDF.type, ontModel.getResource(OfnIris.OWL_DATATYPE_PROPERTY))) {

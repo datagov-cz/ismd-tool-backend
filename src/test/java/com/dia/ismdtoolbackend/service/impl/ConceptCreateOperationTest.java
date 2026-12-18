@@ -1,11 +1,13 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
+import com.dia.ismdtoolbackend.exception.OntologyNotFoundException;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.enums.ConceptSourceTag;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
-import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptModel;
 import com.dia.ismdtoolbackend.models.concept.ConceptMetadataModel;
 import com.dia.ismdtoolbackend.ofn.ConformanceIssue;
@@ -17,7 +19,6 @@ import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -70,6 +71,7 @@ class ConceptCreateOperationTest {
     private OutboxWriter outboxWriter;
     private OutboxRelayTrigger outboxRelayTrigger;
     private OfnWriteGate ofnWriteGate;
+    private com.dia.ismdtoolbackend.client.NkdSparqlClient nkdSparqlClient;
     private ConceptCreateOperation operation;
 
     @Captor private ArgumentCaptor<Set<Statement>> addedCaptor;
@@ -91,6 +93,7 @@ class ConceptCreateOperationTest {
         jenaTDB2Repository = fixture.jenaTDB2Repository();
         outboxWriter = fixture.outboxWriter();
         outboxRelayTrigger = fixture.outboxRelayTrigger();
+        nkdSparqlClient = fixture.nkdSparqlClient();
         operation = fixture.buildCreateOperation();
 
         savedConcept = ConceptServiceTestData.concept();
@@ -190,69 +193,38 @@ class ConceptCreateOperationTest {
         @ValueSource(strings = "  ")
         void rejectsAMissingUserId(String userId) {
             assertThatThrownBy(() -> operation.createConcept(createModel, userId))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyInputException.class)
                     .hasMessageContaining("povinné");
             verify(conceptCreator, never()).createSingleConcept(any());
         }
 
+        /** The creator validates; its refusal comes before any read or write and stays unwrapped. */
         @Test
-        void rejectsAMissingName() {
-            createModel.setNameModel(new NameModel());
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("Název pojmu je povinný");
-            verify(conceptCreator, never()).createSingleConcept(any());
-        }
-
-        @Test
-        void rejectsANameWithoutCzech() {
+        void invalidInputIsRejectedBeforeAnythingIsReadOrWritten() {
             createModel.setNameModel(Texts.name("en", "name"));
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("českou variantu");
-        }
-
-        @Test
-        void rejectsADescriptionWithoutCzech() {
-            createModel.setDescriptionModel(Texts.description("en", "English only"));
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("Popis pojmu");
-        }
-
-        @Test
-        void rejectsADefinitionWithoutCzech() {
-            createModel.setDefinitionModel(Texts.definition("en", "English only"));
-
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("Definice pojmu");
-        }
-
-        @Test
-        void rejectsANonEliLegalSourceAndCreatesNothing() {
             createModel.setDefiningLegalSource(List.of("http://example.org/not-eli"));
+            when(conceptCreator.createSingleConcept(createModel)).thenCallRealMethod();
 
             assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
                     .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("definingLegalSource")
-                    .hasMessageContaining("http://example.org/not-eli");
-            verify(conceptCreator, never()).createSingleConcept(any());
-            verifyNoInteractions(outboxWriter);
-            verify(conceptMetadataRepository, never()).save(any());
+                    .hasMessageContaining("českou variantu")
+                    .hasMessageContaining("definingLegalSource='http://example.org/not-eli'");
+            verifyNoInteractions(conceptMetadataRepository, jenaTDB2Repository, ofnWriteGate, outboxWriter);
         }
 
         @Test
-        void rejectsANonEliPrivacyProvision() {
-            createModel.setIsPublic(false);
-            createModel.setPrivacyProvisions(List.of("http://example.org/not-eli"));
+        void aBatchNamingOneCodeListWithTwoDatasetsIsRejectedBeforeTheFirstCreate() {
+            ClassConceptModel other = ConceptServiceTestData.createModel();
+            for (ClassConceptModel model : List.of(createModel, other)) {
+                model.setCodeListIri("https://example.org/ciselnik");
+                model.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/1");
+            }
+            other.setCodeListDataset("https://data.gov.cz/zdroj/datové-sady/2");
 
-            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
+            assertThatThrownBy(() -> operation.createConcepts(List.of(createModel, other), USER_ID,
+                    com.dia.ismdtoolbackend.service.snapshot.NkdLookup.none()))
                     .isInstanceOf(ConceptValidationException.class)
-                    .hasMessageContaining("privacyProvisions");
+                    .hasMessageContaining("více datových sad");
             verify(conceptCreator, never()).createSingleConcept(any());
         }
 
@@ -328,11 +300,31 @@ class ConceptCreateOperationTest {
     class Failures {
 
         @Test
+        void rejectsAnUnknownVocabularyAsNotFound() {
+            givenCreatableConcept();
+            when(ontologyMetadataRepository.findByGraphName(GRAPH_NAME)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
+                    .isExactlyInstanceOf(OntologyNotFoundException.class)
+                    .hasMessage("Slovník s názvem " + GRAPH_NAME + " nebyl nalezen.");
+            verify(conceptMetadataRepository, never()).save(any(ConceptMetadataEntity.class));
+        }
+
+        @Test
+        void keepsAnInputErrorFromTheCreatorUnwrapped() {
+            OntologyInputException invalid = new OntologyInputException("Neplatné IRI číselníku: x");
+            when(conceptCreator.createSingleConcept(createModel)).thenThrow(invalid);
+
+            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID)).isSameAs(invalid);
+            verifyNoInteractions(outboxWriter);
+        }
+
+        @Test
         void wrapsACreatorFailure() {
             when(conceptCreator.createSingleConcept(createModel)).thenThrow(new RuntimeException("Creator error"));
 
             assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyProcessingException.class)
                     .hasMessageContaining("Nepodařilo se transformovat pojem");
             verifyNoInteractions(outboxWriter);
         }
@@ -344,13 +336,171 @@ class ConceptCreateOperationTest {
                     .thenThrow(new RuntimeException("DB error"));
 
             assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyProcessingException.class)
                     .hasMessage("Nepodařilo se uložit metadata pojmu.");
             // The outbox row rolls back with the transaction.
             verify(outboxRelayTrigger, never()).nudgeAfterCommit();
             // Only the collision read; the triples reach TDB2 through the outbox.
             verify(jenaTDB2Repository).conceptFoundInGraph(CONCEPT_IRI, GRAPH_NAME);
             verifyNoMoreInteractions(jenaTDB2Repository);
+        }
+
+        /** The IRI is free at the check but a concurrent create inserts it first: the same 400 as the check. */
+        @Test
+        void aLostInsertRaceIsTheSameConflictAsTheCheck() {
+            givenCreatableConcept();
+            when(conceptMetadataRepository.save(any(ConceptMetadataEntity.class)))
+                    .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_concept_iri"));
+
+            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
+                    .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                    .hasMessage("Pojem se stejným názvem již v ontologii existuje: " + CONCEPT_IRI);
+            verify(outboxRelayTrigger, never()).nudgeAfterCommit();
+        }
+
+        @Test
+        void anotherConstraintIsNotReportedAsADuplicate() {
+            givenCreatableConcept();
+            when(conceptMetadataRepository.save(any(ConceptMetadataEntity.class)))
+                    .thenThrow(new org.springframework.dao.DataIntegrityViolationException("not null"));
+
+            assertThatThrownBy(() -> operation.createConcept(createModel, USER_ID))
+                    .isInstanceOf(OntologyProcessingException.class)
+                    .hasMessage("Nepodařilo se uložit metadata pojmu.");
+        }
+    }
+
+    /** The create half of the NKD domain/range rule (edit and upload enforce the same). */
+    @Nested
+    class NkdDomainRange {
+
+        private static final String NKD_CLASS = "https://slovník.gov.cz/generický/veřejný-sektor/pojem/adresa";
+        private static final String NKD_PROPERTY = "https://slovník.gov.cz/generický/veřejný-sektor/pojem/má-název";
+        private static final String OWN_CLASS = GRAPH_NAME + "/pojem/own-class";
+
+        /** The creator returns {@code model}'s concept carrying the given domain/range triples. */
+        private void givenCreatable(com.dia.ismdtoolbackend.models.concept.ConceptCreateModel model,
+                                    String domain, String range) {
+            model.setOntologyGraphName(GRAPH_NAME);
+            model.setNamespace(GRAPH_NAME);
+            if (domain != null) {
+                createdResource.addProperty(org.apache.jena.vocabulary.RDFS.domain, createdModel.createResource(domain));
+            }
+            if (range != null) {
+                createdResource.addProperty(org.apache.jena.vocabulary.RDFS.range, createdModel.createResource(range));
+            }
+            when(conceptCreator.createSingleConcept(model)).thenReturn(createdResource);
+            when(conceptMetadataRepository.findByConceptIri(CONCEPT_IRI)).thenReturn(Optional.empty());
+        }
+
+        private void givenSaves() {
+            when(ontologyMetadataRepository.findByGraphName(GRAPH_NAME))
+                    .thenReturn(Optional.of(ConceptServiceTestData.ontology()));
+            when(conceptMetadataRepository.save(any(ConceptMetadataEntity.class))).thenReturn(savedConcept);
+        }
+
+        @Test
+        void rejectsADomainOnAPublishedNkdConcept_andWritesNothing() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vlastnost(CONCEPT_NAME,
+                    m -> m.setDomain(NKD_CLASS));
+            givenCreatable(model, NKD_CLASS, null);
+            when(nkdSparqlClient.findPublishedAmong(List.of(NKD_CLASS))).thenReturn(Optional.of(Set.of(NKD_CLASS)));
+
+            assertThatThrownBy(() -> operation.createConcept(model, USER_ID))
+                    .isInstanceOf(com.dia.ismdtoolbackend.exception.OntologyValidationException.class)
+                    .hasMessageContaining(NKD_CLASS);
+            verify(conceptMetadataRepository, never()).save(any());
+            verifyNoInteractions(outboxWriter);
+        }
+
+        @Test
+        void allowsADomainNkdDoesNotPublish() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vlastnost(CONCEPT_NAME,
+                    m -> m.setDomain(NKD_CLASS));
+            givenCreatable(model, NKD_CLASS, null);
+            givenSaves();
+            when(nkdSparqlClient.findPublishedAmong(List.of(NKD_CLASS))).thenReturn(Optional.of(Set.of()));
+
+            assertThat(operation.createConcept(model, USER_ID).getId()).isEqualTo(CONCEPT_ID);
+        }
+
+        /** Fail-open: NKD not answering never blocks a create. */
+        @Test
+        void allowsTheCreateWhenNkdDoesNotAnswer() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vlastnost(CONCEPT_NAME,
+                    m -> m.setDomain(NKD_CLASS));
+            givenCreatable(model, NKD_CLASS, null);
+            givenSaves();
+            when(nkdSparqlClient.findPublishedAmong(List.of(NKD_CLASS))).thenReturn(Optional.empty());
+
+            assertThat(operation.createConcept(model, USER_ID).getId()).isEqualTo(CONCEPT_ID);
+        }
+
+        /** Diagram: own class → new Vztah → NKD class. A Vztah range is a link, not a rejection. */
+        @Test
+        void relationshipRangeOnAPublishedNkdClassIsAllowed() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vztah(CONCEPT_NAME, m -> {
+                m.setDomain(OWN_CLASS);
+                m.setRange(NKD_CLASS);
+            });
+            givenCreatable(model, OWN_CLASS, NKD_CLASS);
+            givenSaves();
+            ConceptMetadataEntity ownClass = new ConceptMetadataEntity();
+            ownClass.setConceptIri(OWN_CLASS);
+            ownClass.setGraphName(GRAPH_NAME);
+            when(conceptMetadataRepository.findByConceptIriIn(List.of(OWN_CLASS))).thenReturn(List.of(ownClass));
+
+            assertThat(operation.createConcept(model, USER_ID).getId()).isEqualTo(CONCEPT_ID);
+            verify(nkdSparqlClient, never()).findPublishedAmong(org.mockito.ArgumentMatchers.anyList());
+        }
+
+        @Test
+        void exemptsAWorkingCopyInTheOwnGraph() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vlastnost(CONCEPT_NAME,
+                    m -> m.setDomain(NKD_CLASS));
+            givenCreatable(model, NKD_CLASS, null);
+            givenSaves();
+            ConceptMetadataEntity workingCopy = new ConceptMetadataEntity();
+            workingCopy.setConceptIri(NKD_CLASS);
+            when(conceptMetadataRepository.findByGraphNameAndConceptIriIn(GRAPH_NAME, List.of(NKD_CLASS)))
+                    .thenReturn(List.of(workingCopy));
+
+            assertThat(operation.createConcept(model, USER_ID).getId()).isEqualTo(CONCEPT_ID);
+            verify(nkdSparqlClient, never()).findPublishedAmong(org.mockito.ArgumentMatchers.anyList());
+        }
+
+        /** Before the transaction: one publication check over domain and range only, no concept fetches. */
+        @Test
+        void prefetchAsksAboutEveryLinkTarget_andFetchesOnlyPublishedOnes() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vlastnost(CONCEPT_NAME, m -> {
+                m.setOntologyGraphName(GRAPH_NAME);
+                m.setDomain(NKD_CLASS);
+                m.setSuperProperty(List.of(NKD_PROPERTY));
+            });
+            when(nkdSparqlClient.findPublishedAmong(org.mockito.ArgumentMatchers.anyList()))
+                    .thenReturn(Optional.of(Set.of(NKD_PROPERTY)));
+            when(nkdSparqlClient.fetchPublishedConceptsWithRaw(List.of(NKD_PROPERTY))).thenReturn(java.util.Map.of());
+
+            operation.prefetchNkd(model);
+
+            verify(nkdSparqlClient).findPublishedAmong(org.mockito.ArgumentMatchers.argThat(asked ->
+                    asked.size() == 2 && asked.containsAll(List.of(NKD_CLASS, NKD_PROPERTY))));
+            verify(nkdSparqlClient).fetchPublishedConceptsWithRaw(List.of(NKD_PROPERTY));
+            verifyNoMoreInteractions(nkdSparqlClient);
+        }
+
+        @Test
+        void createWithAPrefetchedAnswerAsksNkdNothing_andStillRejects() {
+            var model = com.dia.ismdtoolbackend.testsupport.fixtures.ConceptModels.vlastnost(CONCEPT_NAME,
+                    m -> m.setDomain(NKD_CLASS));
+            givenCreatable(model, NKD_CLASS, null);
+            when(nkdSparqlClient.findPublishedAmong(List.of(NKD_CLASS))).thenReturn(Optional.of(Set.of(NKD_CLASS)));
+            var nkd = operation.prefetchNkd(model);
+            org.mockito.Mockito.clearInvocations(nkdSparqlClient);
+
+            assertThatThrownBy(() -> operation.createConcept(model, USER_ID, nkd))
+                    .isInstanceOf(com.dia.ismdtoolbackend.exception.OntologyValidationException.class);
+            verifyNoInteractions(nkdSparqlClient);
         }
     }
 }

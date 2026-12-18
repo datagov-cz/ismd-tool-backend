@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.controller.dto.NkdConceptRefDto;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
@@ -11,9 +12,7 @@ import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel.DeviationStatus;
 import com.dia.ismdtoolbackend.repository.NkdConceptSnapshotRepository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
-import com.dia.ismdtoolbackend.exception.SparqlEndpointUnavailableException;
 import com.dia.ismdtoolbackend.utility.published.NkdSnapshotMaterializer;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import lombok.RequiredArgsConstructor;
@@ -25,15 +24,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * See {@link NkdSnapshotService}. All triple-producing methods contribute to a caller-owned
- * {@link OwnerChangeSet}; the caller performs the single owner-keyed outbox flush.
+ * See {@link NkdSnapshotService}.
  */
 @Service
 @Slf4j
@@ -41,21 +38,19 @@ import java.util.Set;
 public class NkdSnapshotServiceImpl implements NkdSnapshotService {
 
     private final NkdConceptSnapshotRepository snapshotRepository;
-    private final NkdSparqlClient nkdSparqlClient;
     private final NkdSnapshotMaterializer materializer;
     private final ConceptDeviationComparator conceptDeviationComparator;
-    private final DeviationResolutionEnricher deviationEnricher;
 
     @Override
     @Transactional
     public NkdConceptSnapshotEntity createOrRefreshSnapshot(ConceptMetadataEntity owner, String nkdIri,
-                                                            String linkType, OwnerChangeSet ownerChangeSet) {
+                                                            String linkType, NkdLookup nkd) {
         if (!SnapshotLinkType.isAllowed(linkType)) {
-            throw new OntologyValidationException("Link to a published NKD concept is allowed only for "
-                    + java.util.Arrays.toString(SnapshotLinkType.values()) + ", not '" + linkType + "'.");
+            throw new OntologyValidationException("Odkaz na publikovaný pojem NKD je povolen jen pro "
+                    + java.util.Arrays.toString(SnapshotLinkType.values()) + ", ne pro '" + linkType + "'.");
         }
         if (!SparqlIriValidator.isSafeHttpIri(nkdIri)) {
-            throw new OntologyValidationException("Unsafe NKD IRI for snapshot: " + nkdIri);
+            throw new OntologyValidationException("Neplatné IRI pojmu NKD: " + nkdIri);
         }
 
         String graphName = owner.getGraphName();
@@ -65,21 +60,24 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
         // Outage (unreachable) vs confirmed-absent (reachable, returns nothing) are different: an outage
         // must leave the existing snapshot intact and not roll back the edit, whereas a confirmed-absent
         // concept means the link target is gone upstream and the tracked copy should be removed.
-        Optional<NkdSparqlClient.PublishedConcept> publishedOpt;
-        try {
-            publishedOpt = nkdSparqlClient.fetchPublishedConceptWithScheme(nkdIri);
-        } catch (SparqlEndpointUnavailableException e) {
-            log.warn("NKD unavailable while snapshotting {} — skipping, existing snapshot kept: {}",
-                    nkdIri, e.getMessage());
+        Optional<NkdLookup.Fetched> fetched = nkd.concept(nkdIri);
+        if (fetched.isEmpty()) {
+            log.warn("NKD copy of {} not available — skipping, existing snapshot kept", nkdIri);
             return existingOpt.orElse(null);
         }
+        Optional<NkdSparqlClient.PublishedConcept> publishedOpt = fetched.get().published();
         if (publishedOpt.isEmpty()) {
-            existingOpt.ifPresent(this::removeSnapshotRow);
-            log.info("NKD has no concept {} — no snapshot created (existing removed if any)", nkdIri);
-            return null;
+            // Reported, not removed: the copy and the owner's link stay until the user removes them.
+            existingOpt.ifPresent(existing -> {
+                existing.setLastDeviationStatus(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
+                existing.setLastCheckedAt(Instant.now());
+                snapshotRepository.save(existing);
+            });
+            log.info("NKD has no concept {} — no snapshot created, an existing one is kept", nkdIri);
+            return existingOpt.orElse(null);
         }
 
-        Optional<Model> rawOpt = nkdSparqlClient.fetchPublishedConceptRaw(nkdIri);
+        Optional<Model> rawOpt = fetched.get().raw();
         if (rawOpt.isEmpty()) {
             log.warn("NKD concept {} resolved but raw triples unavailable — skipping materialization", nkdIri);
             return existingOpt.orElse(null);
@@ -112,75 +110,79 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
     @Override
     @Transactional
     public void refreshOrSeedForWarming(ConceptMetadataEntity owner, String nkdIri, String linkType,
-                                        OwnerChangeSet ownerChangeSet) {
+                                        NkdLookup nkd) {
         Optional<NkdConceptSnapshotEntity> existingOpt =
                 snapshotRepository.findByOwningConceptIdAndNkdIri(owner.getId(), nkdIri);
         if (existingOpt.isPresent()) {
             // A copy already exists — a read must not overwrite it. Re-evaluate only, so upstream drift
             // surfaces as HAS_DEVIATIONS instead of being silently adopted (and NO_DEVIATION-by-construction).
-            evaluateDeviation(existingOpt.get());
+            evaluateDeviation(existingOpt.get(), nkd);
             return;
         }
         // First time this link is seen: no frozen copy exists yet, so materialize it.
-        createOrRefreshSnapshot(owner, nkdIri, linkType, ownerChangeSet);
+        createOrRefreshSnapshot(owner, nkdIri, linkType, nkd);
     }
 
     @Override
     @Transactional
-    public PublishedConceptDeviationModel evaluateDeviation(NkdConceptSnapshotEntity snapshot) {
-        PublishedConceptDeviationModel result = computeDeviation(snapshot);
+    public PublishedConceptDeviationModel evaluateDeviation(NkdConceptSnapshotEntity snapshot, NkdLookup nkd) {
+        PublishedConceptDeviationModel result = computeDeviation(snapshot, nkd);
         snapshot.setLastDeviationStatus(result.getStatus());
         snapshot.setLastCheckedAt(Instant.now());
         snapshotRepository.save(snapshot);
         return result;
     }
 
-    private PublishedConceptDeviationModel computeDeviation(NkdConceptSnapshotEntity snapshot) {
+    private PublishedConceptDeviationModel computeDeviation(NkdConceptSnapshotEntity snapshot, NkdLookup nkd) {
         ConceptDetailModel local = snapshot.getSnapshot();
         if (local == null) {
-            return error(snapshot, DeviationStatus.QUERY_ERROR, "Stored snapshot detail unavailable");
+            return error(snapshot, DeviationStatus.QUERY_ERROR, "Uložená kopie pojmu není dostupná.");
+        }
+        Optional<NkdLookup.Fetched> fetched = nkd.concept(snapshot.getNkdIri());
+        if (fetched.isEmpty()) {
+            return error(snapshot, DeviationStatus.ENDPOINT_UNAVAILABLE, "NKD není momentálně dostupná.");
+        }
+        if (fetched.get().published().isEmpty()) {
+            return error(snapshot, DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD, "Pojem v NKD nebyl nalezen.");
         }
         try {
-            Optional<ConceptDetailModel> publishedOpt = nkdSparqlClient.fetchPublishedConcept(snapshot.getNkdIri());
-            if (publishedOpt.isEmpty()) {
-                return error(snapshot, DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD, "Concept not found in NKD");
-            }
             // LINK_TARGET: the stored copy is compared against the foreign NKD concept it was copied from.
-            PublishedConceptDeviationModel deviation = conceptDeviationComparator.compareConceptDetails(
-                    local, publishedOpt.get(), snapshot.getOrigin(), snapshot.getNkdIri());
-            deviationEnricher.enrich(deviation);
-            return deviation;
-        } catch (SparqlEndpointUnavailableException e) {
-            log.error("NKD unavailable for snapshot {}: {}", snapshot.getNkdIri(), e.getMessage());
-            return error(snapshot, DeviationStatus.ENDPOINT_UNAVAILABLE, "NKD unavailable: " + e.getMessage());
+            return conceptDeviationComparator.compareConceptDetails(
+                    local, fetched.get().published().get().detail(), snapshot.getOrigin(), snapshot.getNkdIri());
         } catch (Exception e) {
             // Not an upstream outage: a bug or bad stored data. QUERY_ERROR keeps the comparison untrusted
             // without blaming NKD for a fault on our side.
             log.error("Deviation check failed for snapshot {}: {}", snapshot.getNkdIri(), e.getMessage(), e);
-            return error(snapshot, DeviationStatus.QUERY_ERROR, "Deviation check failed: " + e.getMessage());
+            return error(snapshot, DeviationStatus.QUERY_ERROR, "Porovnání s NKD se nezdařilo.");
         }
     }
 
     @Override
     @Transactional
-    public void removeSnapshotAndLink(NkdConceptSnapshotEntity snapshot, Set<Statement> ownerOutgoingStatements,
-                                      OwnerChangeSet ownerChangeSet) {
-        // Remove ALL owner->nkdIri link triples regardless of predicate (broaderClass writes both
-        // rdfs:subClassOf AND the namespaced hierarchy prop) — "unlink" = drop every edge to the target.
+    public Set<Statement> removeSnapshotAndLink(NkdConceptSnapshotEntity snapshot,
+                                                Set<Statement> ownerOutgoingStatements) {
         String nkdIri = snapshot.getNkdIri();
-        if (ownerOutgoingStatements != null) {
+        Set<Statement> link = new HashSet<>();
+        Optional<SnapshotLinkType> linkType = SnapshotLinkType.fromValue(snapshot.getLinkPredicate());
+        if (linkType.isEmpty()) {
+            log.warn("Snapshot {} has unknown link type '{}'; its row is removed, the owner's triples are kept",
+                    snapshot.getId(), snapshot.getLinkPredicate());
+        } else if (ownerOutgoingStatements != null) {
             for (Statement stmt : ownerOutgoingStatements) {
                 RDFNode object = stmt.getObject();
-                if (object.isURIResource() && object.asResource().getURI().equals(nkdIri)) {
-                    ownerChangeSet.toRemove.add(stmt);
+                if (stmt.getPredicate().equals(linkType.get().predicate())
+                        && object.isURIResource() && object.asResource().getURI().equals(nkdIri)) {
+                    link.add(stmt);
                 }
             }
         }
-        removeSnapshotRow(snapshot);
+        removeSnapshot(snapshot);
+        return link;
     }
 
-    /** Deletes the PG snapshot row. The copy lives only in PG, so there is no TDB2 triple to remove. */
-    private void removeSnapshotRow(NkdConceptSnapshotEntity snapshot) {
+    @Override
+    @Transactional
+    public void removeSnapshot(NkdConceptSnapshotEntity snapshot) {
         snapshotRepository.delete(snapshot);
         log.debug("Removed snapshot row for NKD copy {} (owner {})",
                 snapshot.getNkdIri(), snapshot.getOwningConcept().getConceptIri());
@@ -207,17 +209,15 @@ public class NkdSnapshotServiceImpl implements NkdSnapshotService {
     @Override
     @Transactional
     public void cascadeGraphDeletion(List<Long> conceptIds, String graphName) {
-        // Union of owner-FK rows (drift-proof — catches snapshots whose graph_name lags a rename) and any
-        // rows still tagged with the graph (belt-and-suspenders for orphans). Dedup by id before deleting.
-        Map<Long, NkdConceptSnapshotEntity> rows = new LinkedHashMap<>();
-        if (conceptIds != null && !conceptIds.isEmpty()) {
-            snapshotRepository.findByOwningConceptIdIn(conceptIds).forEach(r -> rows.put(r.getId(), r));
-        }
-        snapshotRepository.findByGraphName(graphName).forEach(r -> rows.put(r.getId(), r));
-        if (rows.isEmpty()) {
+        // By owner only, which every row has: a row whose graph_name lags a rename may name this graph and
+        // belong to another vocabulary's concept.
+        if (conceptIds == null || conceptIds.isEmpty()) {
             return;
         }
-        List<NkdConceptSnapshotEntity> toDelete = List.copyOf(rows.values());
+        List<NkdConceptSnapshotEntity> toDelete = snapshotRepository.findByOwningConceptIdIn(conceptIds);
+        if (toDelete.isEmpty()) {
+            return;
+        }
         snapshotRepository.deleteAll(toDelete);
         log.debug("Ontology-deletion cascade: removed {} snapshot row(s) for graph {}", toDelete.size(), graphName);
     }

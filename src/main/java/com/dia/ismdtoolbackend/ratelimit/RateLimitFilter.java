@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.util.Optional;
 
 /**
- * Applies {@link RateLimiter} in the security chains that serve anonymous callers. The caller is the signed-in
+ * Applies {@link RateLimiter} in every security chain. The caller is the signed-in
  * user's id where the chain authenticated one, otherwise the client address from {@link ClientIpResolver}.
  * Not a bean, so it runs only in the chains that add it, never as a servlet filter of its own.
  */

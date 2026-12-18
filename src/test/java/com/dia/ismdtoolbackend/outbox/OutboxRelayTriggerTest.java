@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.outbox;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.dia.ismdtoolbackend.testsupport.pg.PgTestData;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowIT;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowTestBase;
 import org.apache.jena.rdf.model.Model;
@@ -56,6 +58,15 @@ class OutboxRelayTriggerTest extends OutboxFlowTestBase {
         return tdb2.dataset().getNamedModel(GRAPH).contains(triple(literal));
     }
 
+    @Autowired
+    private PgTestData data;
+
+    /** A write is queued only for a graph some vocabulary owns. */
+    @BeforeEach
+    void createVocabulary() {
+        data.createOntology("g", GRAPH);
+    }
+
     @Test
     void nudge_drainsRowAfterCommit() {
         txTemplate.executeWithoutResult(tx -> {
@@ -97,7 +108,7 @@ class OutboxRelayTriggerTest extends OutboxFlowTestBase {
         outboxConfig.setBatchSize(1); // force multiple passes so the backstop's drain-loop is exercised
         txTemplate.executeWithoutResult(tx -> {
             writer.enqueueUpsert(GRAPH, A, Set.of(), Set.of(triple("One")));
-            writer.enqueueUpsert(GRAPH + "/pojem/b", GRAPH + "/pojem/b", Set.of(),
+            writer.enqueueUpsert(GRAPH, GRAPH + "/pojem/b", Set.of(),
                     Set.of(triple("Two"))); // different aggregate so both are head-of-queue
         });
 

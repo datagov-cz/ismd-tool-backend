@@ -7,8 +7,9 @@ import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.StmtIterator;
+import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
-import org.apache.jena.vocabulary.SKOS;
+import org.apache.jena.vocabulary.XSD;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -49,13 +50,11 @@ public class NkdLinkDetector {
 
         SnapshotLinkType hierarchyType = hierarchyLinkType(conceptType);
         if (hierarchyType != null) {
-            Property hierarchyPred = hierarchyType == SnapshotLinkType.BROADER_CLASS
-                    ? RDFS.subClassOf : RDFS.subPropertyOf;
-            collectExternalObjects(concept, hierarchyPred, graphScheme, hierarchyType, out);
+            collectExternalObjects(concept, graphScheme, hierarchyType, out);
         }
-        collectExternalObjects(concept, SKOS.exactMatch, graphScheme, SnapshotLinkType.EXACT_MATCH, out);
+        collectExternalObjects(concept, graphScheme, SnapshotLinkType.EXACT_MATCH, out);
         if (conceptType == ConceptType.VZTAH) {
-            collectExternalObjects(concept, RDFS.range, graphScheme, SnapshotLinkType.RANGE_TARGET, out);
+            collectExternalObjects(concept, graphScheme, SnapshotLinkType.RANGE_TARGET, out);
         }
         return out;
     }
@@ -69,6 +68,9 @@ public class NkdLinkDetector {
      * VZTAH: a VLASTNOST's range is an XSD datatype, while a VZTAH's is a class and is snapshotted as
      * {@link SnapshotLinkType#RANGE_TARGET} by {@link #allowedTargets} instead of rejected here.
      *
+     * <p>A datatype ({@code xsd:}, {@code rdf:}, {@code rdfs:} vocabulary, e.g. a VLASTNOST's {@code xsd:string}
+     * range) is never an NKD concept, so it is not a candidate.
+     *
      * @param conceptType the subject's type; null is treated conservatively (range still collected).
      */
     public List<String> forbiddenDomainRangeTargets(String conceptIri, ConceptType conceptType,
@@ -79,12 +81,17 @@ public class NkdLinkDetector {
         if (conceptType != ConceptType.VZTAH) {
             collectExternalObjectIris(concept, RDFS.range, graphScheme, out);
         }
+        out.removeIf(NkdLinkDetector::isW3cVocabulary);
         return out;
     }
 
-    private void collectExternalObjects(Resource concept, Property predicate, String graphScheme,
-                                        SnapshotLinkType linkType, List<LinkTarget> out) {
-        StmtIterator it = concept.getModel().listStatements(concept, predicate, (RDFNode) null);
+    private static boolean isW3cVocabulary(String iri) {
+        return iri.startsWith(XSD.getURI()) || iri.startsWith(RDF.getURI()) || iri.startsWith(RDFS.getURI());
+    }
+
+    private void collectExternalObjects(Resource concept, String graphScheme, SnapshotLinkType linkType,
+                                        List<LinkTarget> out) {
+        StmtIterator it = concept.getModel().listStatements(concept, linkType.predicate(), (RDFNode) null);
         try {
             while (it.hasNext()) {
                 RDFNode object = it.next().getObject();

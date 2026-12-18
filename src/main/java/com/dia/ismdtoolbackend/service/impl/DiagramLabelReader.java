@@ -3,6 +3,7 @@ package com.dia.ismdtoolbackend.service.impl;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramSummaryDto;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
 import com.dia.ismdtoolbackend.service.OntologyLabelLookup;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -40,7 +41,7 @@ class DiagramLabelReader {
                 row.getGraphName(),
                 ontologyLabel,
                 (int) row.getNodeCount(),
-                row.getUpdatedAt() != null ? row.getUpdatedAt().toString() : null);
+                StoredTimestamps.format(row.getUpdatedAt()));
     }
 
     /** The summary with its ontology's label filled in. */

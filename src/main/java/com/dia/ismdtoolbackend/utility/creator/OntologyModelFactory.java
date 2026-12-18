@@ -4,8 +4,8 @@ import com.dia.ismdtoolbackend.models.OntologyCreateModel;
 import com.dia.ismdtoolbackend.ofn.OfnDates;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.DataTypeConverter;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
+import com.dia.ismdtoolbackend.utility.validation.ValidVocabulary;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
@@ -19,16 +19,18 @@ import java.util.Map;
 
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 
-/** Builds a new vocabulary's own triples: its three types, name, description and creation time. */
+/** Builds a validated new vocabulary's own triples: its three types, name, description and creation time. */
 public final class OntologyModelFactory {
     private OntologyModelFactory() {}
 
-    public static OntModel create(String ontologyIRI, OntologyCreateModel ontologyCreateModel) {
-        return create(ontologyIRI, ontologyCreateModel, Clock.systemUTC());
+    public static Model create(ValidVocabulary vocabulary) {
+        return create(vocabulary, Clock.systemUTC());
     }
 
-    static OntModel create(String ontologyIRI, OntologyCreateModel ontologyCreateModel, Clock clock) {
-        OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+    static Model create(ValidVocabulary vocabulary, Clock clock) {
+        String ontologyIRI = vocabulary.iri();
+        OntologyCreateModel ontologyCreateModel = vocabulary.model();
+        Model model = ModelFactory.createDefaultModel();
         model.setNsPrefix("cz", "https://slovník.gov.cz/");
         model.setNsPrefix("rdf", RDF.getURI());
         model.setNsPrefix("rdfs", RDFS.getURI());
@@ -37,8 +39,7 @@ public final class OntologyModelFactory {
         model.setNsPrefix("čas", OfnIris.CAS);
         model.setNsPrefix("slovníky", OfnIris.SLOVNIKY);
 
-        model.createOntology(ontologyIRI);
-        Resource ontologyResource = model.getResource(ontologyIRI);
+        Resource ontologyResource = model.createResource(ontologyIRI);
 
         if (ontologyCreateModel.getNameModel() != null && ontologyCreateModel.getNameModel().getName() != null) {
             addLangValues(ontologyResource, SKOS.prefLabel, ontologyCreateModel.getNameModel().getName());

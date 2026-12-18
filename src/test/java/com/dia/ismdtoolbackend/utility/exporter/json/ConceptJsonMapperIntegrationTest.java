@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +26,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("Full vocabulary with multiple concept types processes correctly")
     void fullVocabulary_multipleTypes() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource osoba = addOwlClass(model, "osoba", "Osoba");
         addDefinition(osoba, model, "Fyzická osoba", "cs");
         Resource adresa = addOwlClass(model, "adresa", "Adresa");
@@ -45,7 +45,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("processConceptByIri returns full property set")
     void processConceptByIri_fullPropertySet() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource parent = addOwlClass(model, "subjekt", "Subjekt");
         Resource osoba = addOwlClass(model, "osoba", "Osoba");
         addDefinition(osoba, model, "Fyzická nebo právnická osoba", "cs");
@@ -70,7 +70,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("processAllConcepts maps each concept as processConceptByIri does")
     void allConcepts_matchesIndividual() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         addOwlClass(model, "osoba", "Osoba");
         addOwlClass(model, "adresa", "Adresa");
         addObjectProperty(model, "ma-adresu", "má adresu", null, null);
@@ -88,7 +88,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("Concept with all governance and metadata properties")
     void fullGovernanceAndMetadata() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "udaj", "Testovací údaj");
         addGovernanceProperties(concept, model, "otevřená data", "automaticky", "identifikační");
         addMetadataProperties(concept, model, true, "A123", "ISEO");
@@ -109,7 +109,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("IRI is always present in result")
     void iriAlwaysPresent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "minimal", "Minimální");
         ModelStructure structure = createModelStructure(model);
 
@@ -121,7 +121,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("Type list always contains Pojem and Koncept")
     void typeAlwaysContainsPojemAndKoncept() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "test", "Test");
         ModelStructure structure = createModelStructure(model);
 
@@ -136,7 +136,7 @@ class ConceptJsonMapperIntegrationTest {
     @Test
     @DisplayName("processAllConcepts handles mixed concept quality gracefully")
     void mixedConceptQuality() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         // Well-formed concept
         addOwlClass(model, "osoba", "Osoba");
         // Minimal concept (just skos:Concept + pojem)

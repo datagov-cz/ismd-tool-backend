@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
 import com.dia.ismdtoolbackend.controller.dto.OntologyDetailMetadataDto;
 import com.dia.ismdtoolbackend.config.NkdConfig;
 import com.dia.ismdtoolbackend.controller.dto.GetOntologyDto;
@@ -22,13 +23,14 @@ import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.vocabulary.RDF;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Reads a vocabulary's detail: structure, deviations, foreign member counts, link snapshots and concept lists. */
@@ -74,6 +76,7 @@ class OntologyDetailReader {
         List<com.dia.ismdtoolbackend.models.concept.ConceptMetadataModel> conceptModels =
                 conceptMetadataEntities.stream().map(conceptMetadataMapper::toDto).toList();
         metadataModel.setConcepts(conceptModels);
+        keepOwnedConcepts(detailModel, conceptMetadataEntities);
 
         GetOntologyDto result = new GetOntologyDto();
         // Single source of truth: conceptCount on both projections of the
@@ -98,7 +101,6 @@ class OntologyDetailReader {
     LoadedOntologyDetail loadOntologyDetail(String ontologySlug) {
         Optional<OntologyMetadataEntity> ontologyMetadataOpt = ontologyMetadataRepository.findBySlug(ontologySlug);
         if (ontologyMetadataOpt.isEmpty()) {
-            log.error("ontologySlug {} not found", ontologySlug);
             throw new OntologyNotFoundException("Metadata slovníku s názvem " + ontologySlug + " nebyla nalezena.");
         }
 
@@ -162,6 +164,23 @@ class OntologyDetailReader {
         }
     }
 
+    /**
+     * Lists only concepts with a metadata row. The graph also holds concept-typed subjects the vocabulary does not
+     * own: foreign concepts and excluded ones still referenced after upload, kept as context.
+     */
+    private static void keepOwnedConcepts(OntologyDetailModel detailModel, List<ConceptMetadataEntity> owned) {
+        if (detailModel.getConcepts() == null) {
+            return;
+        }
+        Set<String> ownedIris = owned.stream()
+                .map(ConceptMetadataEntity::getConceptIri)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        detailModel.setConcepts(detailModel.getConcepts().stream()
+                .filter(concept -> ownedIris.contains(concept.getIri()))
+                .toList());
+    }
+
     private record LoadedOntologyDetail(
             OntologyMetadataEntity metadataEntity,
             Model rawModel,
@@ -206,10 +225,10 @@ class OntologyDetailReader {
 
     List<MinimalConceptDto> getConceptsByIri(String ontologyIri, SearchSource source) {
         if (ontologyIri == null || ontologyIri.isBlank()) {
-            throw new OntologyException("IRI slovníku musí být zadáno.");
+            throw new OntologyInputException("IRI slovníku musí být zadáno.");
         }
         if (source == null) {
-            throw new OntologyException("Zdroj (source) musí být zadán.");
+            throw new OntologyInputException("Zdroj (source) musí být zadán.");
         }
 
         return switch (source) {
@@ -248,7 +267,9 @@ class OntologyDetailReader {
                         ConceptMetadataEntity::getSlug,
                         (a, b) -> a));
 
+        // Only concepts with a metadata row, as in the detail (keepOwnedConcepts).
         return concepts.stream()
+                .filter(c -> slugByIri.containsKey(c.getIri()))
                 .map(c -> MinimalConceptDto.builder()
                         .iri(c.getIri())
                         .slug(slugByIri.get(c.getIri()))

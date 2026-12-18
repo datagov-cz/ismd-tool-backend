@@ -1,10 +1,12 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.audit.DeleteAuditWriter;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramSummaryDto;
 import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.DiagramNameConflictException;
 import com.dia.ismdtoolbackend.repository.DiagramRepository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -19,6 +21,7 @@ class DiagramLifecycleOperation {
     private final DiagramRepository diagramRepository;
     private final DiagramScopeReader scopeReader;
     private final DiagramSnapshotReader snapshotReader;
+    private final DeleteAuditWriter deleteAuditWriter;
 
     DiagramSnapshot commitNewDiagram(String ontologySlug, String name) {
         OntologyMetadataEntity ontology = scopeReader.requireOntology(ontologySlug);
@@ -79,7 +82,7 @@ class DiagramLifecycleOperation {
                 ontology.getGraphName(),
                 null,
                 diagram.getNodes().size(),
-                diagram.getUpdatedAt() != null ? diagram.getUpdatedAt().toString() : null);
+                StoredTimestamps.format(diagram.getUpdatedAt()));
     }
 
     /**
@@ -104,9 +107,11 @@ class DiagramLifecycleOperation {
         return base + " " + UUID.randomUUID();
     }
 
-    /** Deletes one diagram. Nodes, waypoints and staged edits cascade with it; concepts do not. */
+    /** Deletes one diagram and records it. Nodes, waypoints and staged edits cascade with it; concepts do not. */
     void deleteDiagram(String ontologySlug, Long diagramId) {
         OntologyMetadataEntity ontology = scopeReader.requireOntology(ontologySlug);
-        diagramRepository.delete(scopeReader.requireDiagramOf(ontology, ontologySlug, diagramId));
+        DiagramEntity diagram = scopeReader.requireDiagramOf(ontology, ontologySlug, diagramId);
+        deleteAuditWriter.diagram(diagramId, diagram.getName(), ontologySlug, ontology.getGraphName());
+        diagramRepository.delete(diagram);
     }
 }

@@ -2,7 +2,6 @@ package com.dia.ismdtoolbackend.utility.creator;
 
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 
 import java.util.List;
@@ -12,7 +11,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 /** Writes agenda, AIS, sharing, acquisition and content type, and the PPDF flag. */
 final class ConceptGovernanceWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
 
     ConceptGovernanceWriter(ConceptBuildContext context) {
         this.ontModel = context.ontModel();

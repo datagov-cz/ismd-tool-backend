@@ -5,8 +5,11 @@ import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static com.dia.ismdtoolbackend.testsupport.rdf.RdfAssert.assertIsomorphic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 class ExcludedConceptPruningTest {
 
@@ -23,15 +26,73 @@ class ExcludedConceptPruningTest {
                 <https://slovník.gov.cz/jiný/pojem/x> a skos:Concept .
                 """);
 
-        int pruned = ExcludedConceptPruning.apply(model, V);
+        ExcludedConceptPruning.Result result = ExcludedConceptPruning.apply(model, V);
 
-        assertThat(pruned).isEqualTo(2);
+        assertThat(result.pruned()).isEqualTo(2);
+        assertThat(result.referencers())
+                .containsExactly(entry(Ttl.POJEM + "odkazovaný", List.of(Ttl.POJEM + "člen")));
         assertIsomorphic("""
                 pojem:člen a skos:Concept ; skos:inScheme <https://slovník.gov.cz/datový/test-slovník> ;
                     rdfs:subClassOf pojem:odkazovaný .
                 pojem:odkazovaný a skos:Concept ; skos:prefLabel "Rodič"@cs .
                 <https://slovník.gov.cz/jiný/pojem/x> a skos:Concept .
                 """, model);
+    }
+
+    @Test
+    void referencesAmongExcludedConcepts_keepNothing_chainsAndCyclesIncluded() {
+        Model model = Ttl.parse("""
+                pojem:vztah a slovníky:pojem ; rdfs:domain pojem:beta ; rdfs:range pojem:alfa .
+                pojem:alfa a slovníky:pojem ; skos:prefLabel "Alfa"@cs .
+                pojem:beta a slovníky:pojem ; skos:prefLabel "Beta"@cs .
+                pojem:gama a slovníky:pojem ; rdfs:subClassOf pojem:delta .
+                pojem:delta a slovníky:pojem ; rdfs:subClassOf pojem:gama .
+                pojem:údaj a slovníky:pojem ;
+                    l111:je-vymezen-ustanovením-stanovujícím-jeho-neveřejnost [ skos:related pojem:epsilon ] .
+                pojem:epsilon a slovníky:pojem .
+                """);
+
+        ExcludedConceptPruning.Result result = ExcludedConceptPruning.apply(model, V);
+
+        assertThat(result.pruned()).isEqualTo(7);
+        assertThat(result.referencers()).isEmpty();
+        assertThat(model.isEmpty()).isTrue();
+    }
+
+    @Test
+    void excludedConceptsHangingFromAKeptResource_stay_chainIncluded() {
+        Model model = Ttl.parse("""
+                pojem:člen a skos:Concept ; skos:inScheme <https://slovník.gov.cz/datový/test-slovník> ;
+                    rdfs:subClassOf pojem:rodič .
+                pojem:rodič a slovníky:pojem ; rdfs:subClassOf pojem:prarodič .
+                pojem:prarodič a slovníky:pojem ; skos:prefLabel "Prarodič"@cs .
+                pojem:jiný a slovníky:pojem .
+                [] skos:related pojem:jiný .
+                """);
+
+        ExcludedConceptPruning.Result result = ExcludedConceptPruning.apply(model, V);
+
+        assertThat(result.pruned()).isZero();
+        assertThat(result.referencers()).containsOnly(
+                entry(Ttl.POJEM + "rodič", List.of(Ttl.POJEM + "člen")),
+                entry(Ttl.POJEM + "prarodič", List.of(Ttl.POJEM + "rodič")),
+                entry(Ttl.POJEM + "jiný", List.of()));
+    }
+
+    @Test
+    void referencersResolveBlankNodesToTheConceptTheyHangFrom_distinctAndSorted() {
+        Model model = Ttl.parse("""
+                pojem:b-člen a skos:Concept ; skos:inScheme <https://slovník.gov.cz/datový/test-slovník> ;
+                    rdfs:subClassOf [ owl:onProperty pojem:odmítnutá ; owl:someValuesFrom pojem:odmítnutá ] .
+                pojem:a-člen a skos:Concept ; skos:inScheme <https://slovník.gov.cz/datový/test-slovník> ;
+                    rdfs:range pojem:odmítnutá .
+                pojem:odmítnutá a slovníky:pojem .
+                """);
+
+        ExcludedConceptPruning.Result result = ExcludedConceptPruning.apply(model, V);
+
+        assertThat(result.referencers()).containsExactly(
+                entry(Ttl.POJEM + "odmítnutá", List.of(Ttl.POJEM + "a-člen", Ttl.POJEM + "b-člen")));
     }
 
     @Test

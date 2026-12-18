@@ -4,6 +4,8 @@ package com.dia.ismdtoolbackend.query;
 import com.dia.ismdtoolbackend.enums.RelationType;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
@@ -35,6 +37,32 @@ class NKDSPARQLSearchQueryTest {
         assertThat(query).contains("\"osoba*\"");
         assertThat(query).contains("LIMIT 20");
         assertThat(query).contains("OFFSET 0");
+    }
+
+    /** Virtuoso FT370 rejects a wildcard word under 4 characters, so a shorter last word matches whole. */
+    @ParameterizedTest(name = "''{0}'' -> {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            osob          | osob*
+            dat           | dat
+            zák           | zák
+            právní akt    | právní akt
+            akt právní    | akt právní*
+            """)
+    void bifContainsPhrase_wildcardsOnlyLastWordOfFourOrMore(String term, String phrase) {
+        assertThat(NKDSPARQLSearchQuery.bifContainsPhrase(term)).isEqualTo("'\"" + phrase + "\"'");
+    }
+
+    @Test
+    void allSearchQueries_threeCharTerm_carryNoWildcard() {
+        List<String> queries = List.of(
+                NKDSPARQLSearchQuery.buildOntologySearchQuery("dat", "cs", 20, 0, SAMPLE_CANDIDATE_IRIS),
+                NKDSPARQLSearchQuery.buildOntologySearchCountQuery("dat", SAMPLE_CANDIDATE_IRIS),
+                NKDSPARQLSearchQuery.buildConceptSearchQuery("dat", "cs", 20, 0, null, null, null),
+                NKDSPARQLSearchQuery.buildConceptSearchCountQuery("dat", null, null, null));
+
+        assertThat(queries).allSatisfy(query -> assertThat(query)
+                .contains("bif:contains '\"dat\"'")
+                .doesNotContain("dat*"));
     }
 
     @Test
@@ -210,19 +238,31 @@ class NKDSPARQLSearchQueryTest {
     }
 
     @Test
-    void sanitizeSearchTerm_removesQuotes() {
-        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te\"st")).isEqualTo("test");
-        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te'st")).isEqualTo("test");
+    void sanitizeSearchTerm_replacesLiteralBreakingCharactersWithSpace() {
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te\"st")).isEqualTo("te st");
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te'st")).isEqualTo("te st");
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te\\st")).isEqualTo("te st");
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te<s>t")).isEqualTo("te s t");
+    }
+
+    /** Virtuoso free-text operators inside the phrase make NKD reject the whole query. */
+    @Test
+    void sanitizeSearchTerm_stripsFreeTextOperators() {
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("budova* AND (stavba | pozemek) ~ x, y & z"))
+                .isEqualTo("budova AND stavba pozemek x y z");
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("e-Sbírka")).isEqualTo("e Sbírka");
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("  *  ")).isEmpty();
     }
 
     @Test
-    void sanitizeSearchTerm_removesAngleBrackets() {
-        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te<s>t")).isEqualTo("test");
+    void sanitizeSearchTerm_collapsesWhitespace() {
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm(" stavba \t\n pozemek ")).isEqualTo("stavba pozemek");
     }
 
     @Test
-    void sanitizeSearchTerm_removesBackslashes() {
-        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("te\\st")).isEqualTo("test");
+    void sanitizeSearchTerm_keepsDigitsAndDecomposedDiacritics() {
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("zákon 111/2009")).isEqualTo("zákon 111 2009");
+        assertThat(NKDSPARQLSearchQuery.sanitizeSearchTerm("c\u030Cesky")).isEqualTo("c\u030Cesky");
     }
 
     @Test

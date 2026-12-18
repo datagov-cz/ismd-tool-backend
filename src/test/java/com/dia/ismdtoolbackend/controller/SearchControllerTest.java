@@ -72,7 +72,7 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/search").param("q", "osoba"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value("Search completed successfully"))
+                .andExpect(jsonPath("$.message").value("Vyhledávání úspěšně provedeno."))
                 .andExpect(jsonPath("$.data.results[0].iri").value("https://example.org/concept/1"))
                 .andExpect(jsonPath("$.data.results[0].type").value("CONCEPT"))
                 .andExpect(jsonPath("$.data.returnedCount").value(1))
@@ -136,21 +136,21 @@ class SearchControllerTest {
     @Test
     void search_anonymousWithSourceISMD_returns401() throws Exception {
         when(searchService.search("osoba", null, SearchSource.ISMD, 20, 0, "cs", null, null, null))
-                .thenThrow(new SecurityException("Authentication required to search ISMD resources"));
+                .thenThrow(new SecurityException("Vyhledávání ve slovnících ISMD je dostupné jen přihlášeným uživatelům."));
 
         mockMvc.perform(get("/api/search")
                         .param("q", "osoba")
                         .param("source", "ISMD"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
-                .andExpect(jsonPath("$.message").value("Authentication required to search ISMD resources"));
+                .andExpect(jsonPath("$.message").value("Vyhledávání ve slovnících ISMD je dostupné jen přihlášeným uživatelům."));
     }
 
-    /** Boundaries: q needs 4 characters after trimming (FE validation and Virtuoso FT370), limit is 1..100. */
+    /** Boundaries: q needs 3 characters after trimming (matches FE validation), limit is 1..100. */
     @ParameterizedTest(name = "q=''{0}'' limit={1} offset={2}")
     @CsvSource(delimiter = '|', textBlock = """
             osoba    | 100 | 0
-            osob     | 1   | 0
+            oso      | 1   | 0
             """)
     void search_boundaryValues_areAccepted(String q, int limit, int offset) throws Exception {
         when(searchService.search(q, null, null, limit, offset, "cs", null, null, null)).thenReturn(emptyResponse());
@@ -167,13 +167,13 @@ class SearchControllerTest {
 
     @ParameterizedTest(name = "q=''{0}'' limit={1} offset={2}")
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
-            a        | 20  | 0  | Search query must be at least 4 characters long
-            oso      | 20  | 0  | Search query must be at least 4 characters long
-            "  oso  "| 20  | 0  | Search query must be at least 4 characters long
-            ""       | 20  | 0  | Search query must be at least 4 characters long
-            osoba    | 101 | 0  | Limit must be between 1 and 100
-            osoba    | 0   | 0  | Limit must be between 1 and 100
-            osoba    | 20  | -1 | Offset must be non-negative
+            a        | 20  | 0  | Hledaný text musí mít alespoň 3 znaky.
+            os       | 20  | 0  | Hledaný text musí mít alespoň 3 znaky.
+            "  os  " | 20  | 0  | Hledaný text musí mít alespoň 3 znaky.
+            ""       | 20  | 0  | Hledaný text musí mít alespoň 3 znaky.
+            osoba    | 101 | 0  | Parametr limit musí být v rozsahu 1 až 100.
+            osoba    | 0   | 0  | Parametr limit musí být v rozsahu 1 až 100.
+            osoba    | 20  | -1 | Parametr offset nesmí být záporný.
             """)
     void search_invalidValues_rejectedBeforeService(String q, int limit, int offset, String message) throws Exception {
         mockMvc.perform(get("/api/search")

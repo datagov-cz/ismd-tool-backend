@@ -1,8 +1,12 @@
 package com.dia.ismdtoolbackend.repository;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.dia.ismdtoolbackend.entity.DiagramEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -10,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
+
+    long countByOntologyMetadataId(Long ontologyMetadataId);
 
     /** Every diagram of an ontology, oldest first. */
     List<DiagramEntity> findByOntologyMetadataIdOrderByIdAsc(Long ontologyMetadataId);
@@ -46,6 +52,27 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
                                           @Param("userId") String userId);
 
     /**
+     * One page of the all-diagrams list, most recently updated first; {@code userId} as in
+     * {@link #findSummaries}. The id ends the order so diagrams saved in the same instant page stably.
+     */
+    @Query(value = """
+            select d.id as diagramId, d.name as name, o.slug as slug, o.graphName as graphName,
+                   d.updatedAt as updatedAt, count(n.id) as nodeCount
+            from DiagramEntity d
+            join d.ontologyMetadata o
+            left join d.nodes n
+            where (:userId is null or o.userId = :userId)
+            group by d.id, d.name, o.slug, o.graphName, d.updatedAt
+            order by d.updatedAt desc nulls last, d.id desc
+            """,
+            countQuery = """
+            select count(d) from DiagramEntity d
+            join d.ontologyMetadata o
+            where (:userId is null or o.userId = :userId)
+            """)
+    Page<DiagramSummaryRow> findSummaryPage(@Param("userId") String userId, Pageable pageable);
+
+    /**
      * A diagram, resolved only if it belongs to the given ontology. The endpoints authorize the slug and
      * leave the diagram id unconstrained, so filtering on both columns is the guard against reaching
      * another ontology's diagram through your own slug.
@@ -73,8 +100,10 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
      *   <li><b>VZTAH</b> — a {@code diagram_edges} row whose {@code edge_key} is the VZTAH's own IRI. The
      *       composite {@code edge|KIND|src|tgt} keys of hierarchy edges never equal a bare IRI, so equality
      *       alone distinguishes them.</li>
-     *   <li><b>VLASTNOST</b> — an entry in some node's {@code visible_properties_json}, reported with that
-     *       node's class as {@code hostClassIri}.</li>
+     *   <li><b>VLASTNOST</b> — a node of a class that may host its row: its live domain, or a domain staged
+     *       for it on that diagram, unless the node lists it in {@code hidden_properties_json}. Reported with
+     *       that node's class as {@code hostClassIri}; the caller keeps the one host the canvas renders, which
+     *       depends on whether it may see the staged edit.</li>
      * </ul>
      *
      * <p>Two predicates are load-bearing for index matching, neither redundant:
@@ -85,9 +114,8 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
      *       expression — it does not rewrite {@code col = $1} into {@code md5(col) = md5($1)} — so without
      *       this the index is dead weight and the branch seq-scans {@code diagram_edges}. The raw equality
      *       stays alongside it as the recheck that makes an md5 collision harmless.</li>
-     *   <li>{@code LIKE '[%'} is {@code idx_diagram_nodes_visible_properties}' partial-index predicate;
-     *       omitting it stops the planner matching that index. It also guards the cast, which throws on a
-     *       malformed row rather than returning false.</li>
+     *   <li>{@code LIKE '[%'} and {@code LIKE '{%'} guard the JSON casts, which throw on a malformed row
+     *       rather than returning false.</li>
      * </ul>
      *
      * <p>A concept may be drawn on one diagram in two ways, each its own row, which is why the caller keys
@@ -115,12 +143,22 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
             from ismd_schema.diagram_nodes n
             join ismd_schema.diagrams d on d.id = n.diagram_id
             join ismd_schema.ontologies o on o.id = d.ontology_metadata_id
-            where n.visible_properties_json like '[%'
-              and n.visible_properties_json::jsonb @> cast(:conceptIriJson as jsonb)
+            where :isProperty = true
+              and (n.concept_iri = cast(:liveDomain as varchar)
+                   or exists (select 1 from ismd_schema.diagram_pending_edits p
+                              where p.diagram_id = n.diagram_id
+                                and p.concept_iri = :conceptIri
+                                and p.pending_edit_json like '{%'
+                                and p.pending_edit_json::jsonb ->> 'domain' = n.concept_iri))
+              and case when n.hidden_properties_json like '[%'
+                       then not (n.hidden_properties_json::jsonb @> cast(:conceptIriJson as jsonb))
+                       else true end
             order by diagramId asc
             """)
     List<ConceptUsageRow> findConceptUsage(@Param("conceptIri") String conceptIri,
-                                           @Param("conceptIriJson") String conceptIriJson);
+                                           @Param("conceptIriJson") String conceptIriJson,
+                                           @Param("isProperty") boolean isProperty,
+                                           @Param("liveDomain") String liveDomain);
 
     /** Names identify a canvas to the user, so they are unique within one ontology. */
     boolean existsByOntologyMetadataIdAndName(Long ontologyMetadataId, String name);
@@ -152,6 +190,7 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
      * <p>{@code ORDER BY} is total ({@code d.id} is unique), which is what makes LIMIT/OFFSET stable —
      * an unordered paginated search silently hides rows (see {@code search_unordered_pagination_hid_drafts}).
      */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT d.id AS diagramId, d.name AS name, o.slug AS slug, o.graph_name AS graphName,
                    o.is_published AS isPublished, d.updated_at AS updatedAt
@@ -169,6 +208,7 @@ public interface DiagramRepository extends JpaRepository<DiagramEntity, Long> {
                                                 @Param("offset") int offset);
 
     /** Total matches for {@link #searchByOntologyText}, for the paging header. */
+    @QueryHints(@QueryHint(name = SearchQueries.TIMEOUT_HINT, value = SearchQueries.TIMEOUT_MS))
     @Query(value = """
             SELECT COUNT(*) FROM ismd_schema.diagrams d
             JOIN ismd_schema.ontologies o ON o.id = d.ontology_metadata_id

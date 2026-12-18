@@ -36,7 +36,7 @@ public enum SearchType {
             }
         }
         throw new IllegalArgumentException(
-                "Unknown search type: " + value + ". Valid values: ONTOLOGY, CONCEPT, CLASS, PROPERTY, RELATIONSHIP, DIAGRAM"
+                "Neznámý typ vyhledávání: " + value + ". Platné hodnoty: ONTOLOGY, CONCEPT, CLASS, PROPERTY, RELATIONSHIP, DIAGRAM"
         );
     }
 

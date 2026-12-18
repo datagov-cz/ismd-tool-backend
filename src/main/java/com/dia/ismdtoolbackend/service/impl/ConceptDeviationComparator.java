@@ -58,10 +58,7 @@ public class ConceptDeviationComparator {
 
         boolean hasDeviations = false;
 
-        // Name is intentionally not compared: an OFN concept's IRI is derived from its name, so an
-        // IRI-matched pair shares a name by construction. A name deviation could only arise from NKD
-        // publishing a stale IRI (data corruption) and is not actionable — syncing it would regenerate
-        // the IRI and break the twin match. See WorkingCopySyncFields (název is not syncable either).
+        hasDeviations |= set(builder::name, local.getName(), published.getName());
         hasDeviations |= set(builder::types, local.getTypes(), published.getTypes());
         hasDeviations |= set(builder::alternativeName, local.getAlternativeName(), published.getAlternativeName());
         hasDeviations |= set(builder::definition, local.getDefinition(), published.getDefinition());

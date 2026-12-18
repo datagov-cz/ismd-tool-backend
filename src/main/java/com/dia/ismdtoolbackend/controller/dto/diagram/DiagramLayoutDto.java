@@ -46,12 +46,21 @@ public record DiagramLayoutDto(
             @NotNull @Valid PositionDto position,
             String parentId,
             Boolean collapsed,
-            List<String> visibleProperties
+            List<String> visibleProperties,
+            /* VLASTNOSTi removed from this class cell; null keeps what is stored, [] clears it. */
+            List<String> hiddenProperties
     ) {
 
         public Node {
             collapsed = collapsed != null && collapsed;
             visibleProperties = visibleProperties != null ? List.copyOf(visibleProperties) : null;
+            hiddenProperties = hiddenProperties != null ? List.copyOf(hiddenProperties) : null;
+        }
+
+        /** A node that leaves the stored hidden properties untouched. */
+        public Node(String id, PositionDto position, String parentId, Boolean collapsed,
+                    List<String> visibleProperties) {
+            this(id, position, parentId, collapsed, visibleProperties, null);
         }
     }
 

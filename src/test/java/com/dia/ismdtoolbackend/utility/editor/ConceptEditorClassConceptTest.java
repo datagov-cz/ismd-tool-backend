@@ -45,7 +45,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     private static final Property CONTENT_TYPE = Ttl.property(OFN_NAMESPACE + TYP_OBSAHU);
     private static final Property AGENDA = Ttl.property(DEFAULT_NS + AGENDOVY_104 + AGENDA_LONG);
     private static final Property EXACT_MATCH = SKOS.exactMatch;
-    private static final Property IN_TEZAURUS = Ttl.property(DEFAULT_NS + "inTezaurus");
 
     /** Seeds {@link #CONCEPT} as a class labelled "Třída" plus the given Turtle predicate-object list. */
     private void seedClass(String extraPredicates) {
@@ -64,7 +63,7 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     class Rename {
 
         @Test
-        void newNameMovesEveryTripleToTheIriDerivedFromTheIdentifier() {
+        void newNameMovesEveryTripleToTheIriDerivedFromTheName_identifierIgnored() {
             String oldIri = "https://slovnik.gov.cz/pojem/old-class";
             Ttl.add(model, "<" + oldIri + "> a skos:Concept ; skos:prefLabel \"Old name\"@cs .");
             classConceptEditModel.setNameModel(Texts.name("cs", "New name"));
@@ -72,11 +71,64 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
 
             ConceptEditor.EditResult result = conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);
 
-            String newIri = DEFAULT_NS + "pojem/id-1";
+            String newIri = DEFAULT_NS + "pojem/new-name";
             assertThat(result.iriChanged).isTrue();
             assertThat(result.newConceptIRI).isEqualTo(newIri);
             assertThat(model.isIsomorphicWith(Ttl.parse(
                     "<" + newIri + "> a skos:Concept ; skos:prefLabel \"New name\"@cs ."))).isTrue();
+        }
+
+        @Test
+        void englishOnlyNameEdit_keepsTheIri() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("en", "Car"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+            assertThat(result.newConceptIRI).isEqualTo(iri);
+            assertThat(model.isIsomorphicWith(Ttl.parse(
+                    "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs, \"Car\"@en ."))).isTrue();
+        }
+
+        @Test
+        void aNameUnderABlankTag_replacesTheCzechName() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("", "Vůz"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+            String newIri = DEFAULT_NS + "pojem/vůz";
+            assertThat(result.newConceptIRI).isEqualTo(newIri);
+            assertThat(model.isIsomorphicWith(Ttl.parse(
+                    "<" + newIri + "> a skos:Concept ; skos:prefLabel \"Vůz\"@cs ."))).isTrue();
+        }
+
+        @Test
+        void withKeepIri_aNewCzechNameOnlyChangesTheLabel() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("cs", "Automobil"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null,
+                    candidate -> false, true);
+
+            assertThat(result.iriChanged).isFalse();
+            assertThat(result.newConceptIRI).isEqualTo(iri);
+            assertThat(model.isIsomorphicWith(Ttl.parse(
+                    "<" + iri + "> a skos:Concept ; skos:prefLabel \"Automobil\"@cs ."))).isTrue();
+        }
+
+        @Test
+        void czechNameUnderABlankTag_renames() {
+            String iri = DEFAULT_NS + "pojem/auto";
+            Ttl.add(model, "<" + iri + "> a skos:Concept ; skos:prefLabel \"Auto\"@cs .");
+            classConceptEditModel.setNameModel(Texts.name("", "Automobil"));
+
+            ConceptEditor.EditResult result = conceptEditor.editConcept(iri, classConceptEditModel, model, null);
+
+            assertThat(result.newConceptIRI).isEqualTo(DEFAULT_NS + "pojem/automobil");
         }
 
         @Test
@@ -168,16 +220,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
 
             assertThat(iris(model, CONCEPT, SHARING))
                     .containsExactlyInAnyOrder(SHARING_ITEMS + "nesdílené", SHARING_ITEMS + "veřejně-přístupné");
-        }
-
-        @Test
-        void inTezaurusIsNotWrittenToRdf() {
-            seedClass("");
-            classConceptEditModel.setInTezaurus(Boolean.TRUE);
-
-            edit();
-
-            assertThat(literals(model, CONCEPT, IN_TEZAURUS)).isEmpty();
         }
     }
 
@@ -457,6 +499,6 @@ class ConceptEditorClassConceptTest extends ConceptEditorTestBase {
     void missingConceptIsRejected() {
         assertThatThrownBy(ConceptEditorClassConceptTest.this::edit)
                 .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Concept with IRI " + CONCEPT + " not found in the model");
+                .hasMessage("Pojem " + CONCEPT + " v úložišti RDF chybí.");
     }
 }

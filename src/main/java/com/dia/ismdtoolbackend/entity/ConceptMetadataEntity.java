@@ -52,9 +52,6 @@ public class ConceptMetadataEntity {
     @Column(name = "is_published")
     private Boolean isPublished;
 
-    @Column(name = "in_tezaurus")
-    private Boolean inTezaurus;
-
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ontology_metadata_id", nullable = false)
     private OntologyMetadataEntity ontologyMetadata;
@@ -66,4 +63,8 @@ public class ConceptMetadataEntity {
     @LastModifiedDate
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /** Edit revision of the concept. Changed only by the repository's {@code incrementRevision}, never by a save. */
+    @Column(name = "revision", nullable = false, insertable = false, updatable = false)
+    private long revision;
 }

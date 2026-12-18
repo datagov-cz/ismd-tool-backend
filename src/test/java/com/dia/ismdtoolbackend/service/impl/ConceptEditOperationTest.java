@@ -1,7 +1,13 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
+import com.dia.ismdtoolbackend.testsupport.security.SignedInAdmin;
+import com.dia.ismdtoolbackend.exception.RdfDataMissingException;
+import com.dia.ismdtoolbackend.exception.ConceptNotFoundException;
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
+import com.dia.ismdtoolbackend.entity.NkdConceptSnapshotEntity;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
@@ -15,11 +21,9 @@ import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.service.NkdSnapshotService;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor.EditResult;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -32,8 +36,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -52,6 +54,7 @@ import static com.dia.ismdtoolbackend.service.impl.ConceptServiceTestData.GRAPH_
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anySet;
@@ -66,6 +69,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@ExtendWith(SignedInAdmin.class)
 class ConceptEditOperationTest {
 
     private static final String NKD_SUPERCLASS = "https://slovník.gov.cz/agendový/104/pojem/nadrazena";
@@ -115,7 +119,7 @@ class ConceptEditOperationTest {
     /** The concept row and its graph load, and the editor answers {@code result}. */
     private void givenEditorReturns(EditResult result) {
         givenEditableConcept();
-        when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+        when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any(), anyBoolean()))
                 .thenReturn(result);
     }
 
@@ -137,6 +141,27 @@ class ConceptEditOperationTest {
 
     private Statement prefLabel(String value) {
         return graph.createStatement(conceptResource, SKOS.prefLabel, value);
+    }
+
+    @Nested
+    class KeepIri {
+
+        @Test
+        void anOrdinaryEditMayRename() {
+            editCommitting(unchanged());
+
+            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), any(), eq(false));
+        }
+
+        @Test
+        void theSyncPathKeepsTheIri() {
+            givenEditorReturns(unchanged());
+            when(conceptMetadataRepository.save(any(ConceptMetadataEntity.class))).thenReturn(concept);
+
+            operation.editConcept(CONCEPT_ID, editModel, false);
+
+            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), any(), eq(true));
+        }
     }
 
     @Nested
@@ -165,28 +190,30 @@ class ConceptEditOperationTest {
             verify(outboxWriter, never()).enqueueUpsert(anyString(), eq(newIri), anySet(), anySet());
         }
 
+        /** A dropped snapshot loses its row only; the edit queues exactly the editor's delta. */
         @Test
-        void addsTheNkdSnapshotDeltaToTheEnqueuedChangeSet() {
+        void aSnapshotWhoseTargetBecameOwnedKeepsTheOwnersLink() {
             graph.add(conceptResource, RDFS.subClassOf, graph.createResource(NKD_SUPERCLASS));
-            Statement copyTriple = graph.createStatement(
-                    graph.createResource(NKD_SUPERCLASS), RDFS.label, graph.createLiteral("NKD copy"));
-            doAnswer(inv -> {
-                OwnerChangeSet changeSet = inv.getArgument(3);
-                changeSet.toAdd.add(copyTriple);
-                return null;
-            }).when(nkdSnapshotService).createOrRefreshSnapshot(any(), eq(NKD_SUPERCLASS), anyString(), any());
+            ConceptMetadataEntity workingCopy = new ConceptMetadataEntity();
+            workingCopy.setConceptIri(NKD_SUPERCLASS);
+            workingCopy.setGraphName(GRAPH_NAME);
+            when(conceptMetadataRepository.findByGraphNameAndConceptIriIn(eq(GRAPH_NAME), anyList()))
+                    .thenReturn(List.of(workingCopy));
+            NkdConceptSnapshotEntity stale = new NkdConceptSnapshotEntity();
+            stale.setNkdIri(NKD_SUPERCLASS);
+            when(nkdSnapshotService.findForConcept(CONCEPT_ID)).thenReturn(List.of(stale));
 
             editCommitting(unchanged());
 
-            verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), anySet(), addedCaptor.capture());
-            assertThat(addedCaptor.getValue()).contains(copyTriple);
+            verify(nkdSnapshotService).removeSnapshot(stale);
+            verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), eq(Set.of()), eq(Set.of()));
         }
 
         @Test
         void enqueuesAndSavesNothingWhenTheLinkReconcileRejects() {
             graph.add(conceptResource, RDFS.domain, graph.createResource(NKD_SUPERCLASS));
             givenEditorReturns(unchanged());
-            when(nkdSparqlClient.getPublishedResourcesList(anyList())).thenReturn(List.of(NKD_SUPERCLASS));
+            when(nkdSparqlClient.findPublishedAmong(anyList())).thenReturn(java.util.Optional.of(java.util.Set.of(NKD_SUPERCLASS)));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
                     .isInstanceOf(OntologyValidationException.class);
@@ -225,7 +252,7 @@ class ConceptEditOperationTest {
             LocalDateTime before = LocalDateTime.now().minusDays(1);
             concept.setUpdatedAt(before);
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any(), anyBoolean()))
                     .thenThrow(new ConceptValidationException("neplatný vstup"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
@@ -262,6 +289,8 @@ class ConceptEditOperationTest {
         @Test
         void savesTheEditedName() {
             editModel.setNameModel(Texts.name("cs", "Updated Concept Name"));
+            graph.removeAll(conceptResource, SKOS.prefLabel, null).add(conceptResource, SKOS.prefLabel,
+                    graph.createLiteral("Updated Concept Name", "cs"));
 
             editCommitting(unchanged());
 
@@ -269,16 +298,18 @@ class ConceptEditOperationTest {
             assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Updated Concept Name");
         }
 
-        @ParameterizedTest
-        @ValueSource(booleans = {true, false})
-        void savesTheEditedInTezaurus(boolean inTezaurus) {
-            concept.setInTezaurus(!inTezaurus);
-            editModel.setInTezaurus(inTezaurus);
+        /** An English-only payload leaves the Czech name stored, so the row keeps it too. */
+        @Test
+        void savesTheStoredCzechNameWhenThePayloadCarriesOnlyEnglish() {
+            editModel.setNameModel(Texts.name("en", "English"));
+            graph.removeAll(conceptResource, SKOS.prefLabel, null)
+                    .add(conceptResource, SKOS.prefLabel, graph.createLiteral("English", "en"))
+                    .add(conceptResource, SKOS.prefLabel, graph.createLiteral("Český", "cs"));
 
             editCommitting(unchanged());
 
             verify(conceptMetadataRepository).save(savedCaptor.capture());
-            assertThat(savedCaptor.getValue().getInTezaurus()).isEqualTo(inTezaurus);
+            assertThat(savedCaptor.getValue().getConceptName()).isEqualTo("Český");
         }
 
         @Test
@@ -286,7 +317,7 @@ class ConceptEditOperationTest {
             editModel.setExactMatch(List.of("https://example.org/pojem/osoba/"));
             List<List<String>> seenByEditor = new ArrayList<>();
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any(), anyBoolean()))
                     .thenAnswer(inv -> {
                         seenByEditor.add(List.copyOf(inv.<ConceptEditModel>getArgument(1).getExactMatch()));
                         return unchanged();
@@ -302,7 +333,7 @@ class ConceptEditOperationTest {
         @Test
         void iriUniquenessExcludesTheEditedConcept() {
             editCommitting(unchanged());
-            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), iriTakenCaptor.capture());
+            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), iriTakenCaptor.capture(), anyBoolean());
             Predicate<String> iriTaken = iriTakenCaptor.getValue();
 
             when(conceptMetadataRepository.findByConceptIri("http://example.org/pojem/x"))
@@ -327,7 +358,7 @@ class ConceptEditOperationTest {
             graph.add(graph.createResource(leftover), RDF.type, OWL2.Class);
             graph.add(conceptResource, RDFS.seeAlso, graph.createResource(referencedOnly));
             editCommitting(unchanged());
-            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), iriTakenCaptor.capture());
+            verify(conceptEditor).editConcept(anyString(), any(), any(Model.class), anyString(), iriTakenCaptor.capture(), anyBoolean());
             Predicate<String> iriTaken = iriTakenCaptor.getValue();
 
             assertThat(iriTaken.test(leftover)).isTrue();
@@ -364,7 +395,7 @@ class ConceptEditOperationTest {
             when(conceptMetadataRepository.findWithLockById(CONCEPT_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(ConceptNotFoundException.class)
                     .hasMessageContaining("nebyla nalezena");
             verify(jenaTDB2Repository, never()).fetchGraph(anyString());
         }
@@ -375,9 +406,9 @@ class ConceptEditOperationTest {
             when(jenaTDB2Repository.fetchGraph(GRAPH_NAME)).thenReturn(ModelFactory.createDefaultModel());
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
-                    .isInstanceOf(OntologyException.class)
-                    .hasMessageContaining("prázdný");
-            verify(conceptEditor, never()).editConcept(anyString(), any(), any(), anyString(), any());
+                    .isInstanceOf(RdfDataMissingException.class)
+                    .hasMessageContaining("úložišti RDF chybí");
+            verify(conceptEditor, never()).editConcept(anyString(), any(), any(), anyString(), any(), anyBoolean());
         }
 
         @Test
@@ -388,38 +419,31 @@ class ConceptEditOperationTest {
             when(jenaTDB2Repository.fetchGraph(GRAPH_NAME)).thenReturn(otherGraph);
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
-                    .isInstanceOf(OntologyException.class)
-                    .hasMessageContaining("nebyl nalezen");
-            verify(conceptEditor, never()).editConcept(anyString(), any(), any(), anyString(), any());
+                    .isInstanceOf(RdfDataMissingException.class)
+                    .hasMessageContaining("je evidován, ale ve slovníku");
+            verify(conceptEditor, never()).editConcept(anyString(), any(), any(), anyString(), any(), anyBoolean());
         }
     }
 
     @Nested
     class OfnSafetyNet {
 
-        /** The editor has applied its own delta to the fetched model; the gate sees the NKD delta too. */
+        /** The gate sees the concept with the editor's delta applied, before anything is queued. */
         @Test
         void checksTheConceptAsItWillBeStoredBeforeQueueing() {
-            graph.add(conceptResource, RDFS.subClassOf, graph.createResource(NKD_SUPERCLASS));
-            Statement copyTriple = graph.createStatement(
-                    graph.createResource(NKD_SUPERCLASS), RDFS.label, graph.createLiteral("NKD copy"));
-            doAnswer(inv -> {
-                OwnerChangeSet changeSet = inv.getArgument(3);
-                changeSet.toAdd.add(copyTriple);
-                return null;
-            }).when(nkdSnapshotService).createOrRefreshSnapshot(any(), eq(NKD_SUPERCLASS), anyString(), any());
-            AtomicBoolean gateSawTheNkdDelta = new AtomicBoolean();
+            Statement added = prefLabel("New");
+            AtomicBoolean gateSawTheDelta = new AtomicBoolean();
             doAnswer(inv -> {
                 Model checked = inv.getArgument(0);
-                gateSawTheNkdDelta.set(checked.contains(copyTriple));
+                gateSawTheDelta.set(checked.contains(added));
                 verifyNoInteractions(outboxWriter);
                 return null;
             }).when(ofnWriteGate).requireWritableConcepts(any(Model.class), eq(GRAPH_NAME), eq(List.of(CONCEPT_IRI)));
 
-            editCommitting(unchanged());
+            editCommitting(new EditResult(CONCEPT_IRI, false, Set.of(), Set.of(added)));
 
-            assertThat(gateSawTheNkdDelta).isTrue();
-            assertThat(graph.contains(copyTriple)).as("the fetched model is left as the editor made it").isFalse();
+            assertThat(gateSawTheDelta).isTrue();
+            assertThat(graph.contains(added)).as("the fetched model is left as the editor made it").isFalse();
             verify(outboxWriter).enqueueUpsert(eq(GRAPH_NAME), eq(CONCEPT_IRI), anySet(), anySet());
         }
 
@@ -478,7 +502,7 @@ class ConceptEditOperationTest {
             }
 
             private void givenTheEditorAdds(Statement added) {
-                when(conceptEditor.editConcept(eq(OWNED_IRI), eq(editModel), any(Model.class), eq(OWNED_GRAPH), any()))
+                when(conceptEditor.editConcept(eq(OWNED_IRI), eq(editModel), any(Model.class), eq(OWNED_GRAPH), any(), anyBoolean()))
                         .thenReturn(new EditResult(OWNED_IRI, false, Set.of(), Set.of(added)));
             }
 
@@ -517,13 +541,24 @@ class ConceptEditOperationTest {
     class Failures {
 
         @Test
+        void keepsAnInputErrorFromTheEditorUnwrapped() {
+            givenEditableConcept();
+            OntologyInputException invalid = new OntologyInputException("Neplatné IRI číselníku: x");
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any(), anyBoolean()))
+                    .thenThrow(invalid);
+
+            assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel)).isSameAs(invalid);
+            verifyNoInteractions(outboxWriter);
+        }
+
+        @Test
         void wrapsAnEditorFailure() {
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any(), anyBoolean()))
                     .thenThrow(new RuntimeException("Editor error"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyProcessingException.class)
                     .hasMessageContaining("Nepodařilo se upravit pojem");
             verifyNoInteractions(outboxWriter);
         }
@@ -532,7 +567,7 @@ class ConceptEditOperationTest {
         @Test
         void passesAValidationFailureThroughUnwrapped() {
             givenEditableConcept();
-            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any()))
+            when(conceptEditor.editConcept(eq(CONCEPT_IRI), eq(editModel), any(Model.class), eq(GRAPH_NAME), any(), anyBoolean()))
                     .thenThrow(new ConceptValidationException("Neplatné hodnoty v úpravě pojmu: exactMatch"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
@@ -549,8 +584,37 @@ class ConceptEditOperationTest {
                     .thenThrow(new RuntimeException("DB error"));
 
             assertThatThrownBy(() -> operation.editConcept(CONCEPT_ID, editModel))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyProcessingException.class)
                     .hasMessageContaining("Nepodařilo se aktualizovat metadata pojmu");
+        }
+    }
+
+    /** The edit's NKD answers are fetched before its transaction, for every link the reconcile will check. */
+    @Nested
+    class NkdPrefetch {
+
+        /** A field the edit leaves null keeps its stored link; the prefetch must cover that link too. */
+        @Test
+        void coversTheConceptsCurrentLinks_notOnlyTheIrisTheEditNames() {
+            when(conceptMetadataRepository.findById(CONCEPT_ID)).thenReturn(java.util.Optional.of(concept));
+            when(jenaTDB2Repository.fetchLinkTargets(CONCEPT_IRI, GRAPH_NAME)).thenReturn(List.of(NKD_SUPERCLASS));
+            when(nkdSparqlClient.findPublishedAmong(anyList()))
+                    .thenReturn(java.util.Optional.of(Set.of(NKD_SUPERCLASS)));
+
+            com.dia.ismdtoolbackend.service.snapshot.NkdLookup nkd = operation.prefetchNkd(CONCEPT_ID, editModel);
+
+            assertThat(nkd.publishedAmong(List.of(NKD_SUPERCLASS))).contains(Set.of(NKD_SUPERCLASS));
+            verify(nkdSparqlClient).fetchPublishedConceptWithScheme(NKD_SUPERCLASS);
+        }
+
+        @Test
+        void aMissingConceptRowAnswersNothing() {
+            when(conceptMetadataRepository.findById(CONCEPT_ID)).thenReturn(java.util.Optional.empty());
+
+            com.dia.ismdtoolbackend.service.snapshot.NkdLookup nkd = operation.prefetchNkd(CONCEPT_ID, editModel);
+
+            assertThat(nkd.publishedAmong(List.of(NKD_SUPERCLASS))).isEmpty();
+            org.mockito.Mockito.verifyNoInteractions(nkdSparqlClient);
         }
     }
 }

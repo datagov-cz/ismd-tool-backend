@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Statement reads and staged rewrites shared by the concept field updaters. */
 final class ConceptEditStatements {

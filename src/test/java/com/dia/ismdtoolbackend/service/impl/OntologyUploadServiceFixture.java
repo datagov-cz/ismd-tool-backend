@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.ofn.OfnConfiguration;
 import com.dia.ismdtoolbackend.ofn.OfnSpecification;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.client.ValidationClient;
+import com.dia.ismdtoolbackend.client.validation.ValidationConversionClient;
 import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
@@ -42,9 +43,12 @@ public final class OntologyUploadServiceFixture {
     private OntologyMetadataRepository ontologyMetadataRepository = mock(OntologyMetadataRepository.class);
     private ConceptMetadataRepository conceptMetadataRepository = mock(ConceptMetadataRepository.class);
     private ValidationClient validationClient = mock(ValidationClient.class);
+    private ValidationConversionClient conversionClient = mock(ValidationConversionClient.class);
     private ValidationReportRepository validationReportRepository = mock(ValidationReportRepository.class);
     private JenaTDB2Repository jenaTDB2Repository = mock(JenaTDB2Repository.class);
     private PublishedResourceUtil publishedResourceUtil = mock(PublishedResourceUtil.class);
+    private com.dia.ismdtoolbackend.outbox.OutboxEntryRepository outboxRepository =
+            mock(com.dia.ismdtoolbackend.outbox.OutboxEntryRepository.class);
     /** {@code null} builds the real gate over {@link #conceptMetadataRepository}. */
     @Getter(AccessLevel.NONE)
     @Setter(AccessLevel.NONE)
@@ -68,15 +72,16 @@ public final class OntologyUploadServiceFixture {
         OntologyUploadTransactions transactions = new OntologyUploadTransactions(
                 ontologyMetadataRepository, validationReportRepository, metadataWriter);
         return new OntologyUploadServiceImpl(
-                new UploadFileReader(MAX_FILE_SIZE, PARSE_TIMEOUT_SECONDS),
-                new UploadVocabularyLock(),
+                new UploadFileReader(MAX_FILE_SIZE, PARSE_TIMEOUT_SECONDS, conversionClient),
+                new VocabularyLock(),
                 roleResolver,
                 gate,
                 publishedResourceUtil,
                 jenaTDB2Repository,
                 metadataWriter,
                 transactions,
-                new UploadValidationRunner(validationClient, transactions, validationExecutor));
+                new UploadValidationRunner(validationClient, transactions, validationExecutor),
+                new UploadGraphGuard(outboxRepository, jenaTDB2Repository));
     }
 
     /** The real OFN gate, as the application configures it. */

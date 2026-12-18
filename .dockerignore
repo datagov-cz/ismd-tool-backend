@@ -17,6 +17,9 @@ docker-compose*.yml
 Dockerfile
 .dockerignore
 docker/
+!docker/fuseki/fuseki-entrypoint.sh
+!docker/fuseki/fuseki-supervise.sh
+!docker/fuseki/fuseki-health.sh
 
 # Local env / secrets
 .env

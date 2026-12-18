@@ -1,5 +1,14 @@
 package com.dia.ismdtoolbackend.controller;
 
+import com.dia.ismdtoolbackend.enums.ErrorCode;
+import com.dia.ismdtoolbackend.controller.dto.ResolveConceptsRequest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import com.dia.ismdtoolbackend.utility.paging.PageParams;
+import com.dia.ismdtoolbackend.models.OntologyListSort;
+import com.dia.ismdtoolbackend.models.OntologyListQuery;
+import com.dia.ismdtoolbackend.controller.dto.PageDto;
+import com.dia.ismdtoolbackend.exception.RdfDataMissingException;
 import com.dia.ismdtoolbackend.models.OntologyRef;
 import com.dia.ismdtoolbackend.controller.dto.OntologyUploadResultDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyDetailMetadataDto;
@@ -159,8 +168,20 @@ class OntologyControllerTest {
         mockMvc.perform(post("/api/ontology/check-iri")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Neplatná data v požadavku: Název je povinný."));
         verifyNoInteractions(ontologyService);
+    }
+
+    @Test
+    @WithMockSecurityUser(userId = "user123")
+    void validationDefaultMessage_isCzechWhateverTheBrowserLanguage() throws Exception {
+        mockMvc.perform(post(RESOLVE_URL)
+                        .header("Accept-Language", "en")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"iris\":[\" \"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Neplatná data v požadavku: iris[0]: nesmí být prázdná"));
     }
 
     @Test
@@ -605,7 +626,7 @@ class OntologyControllerTest {
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorCode").value("UPLOAD_RDF_STORE_FAILED"))
-                .andExpect(jsonPath("$.message").value("Uložení slovníku do RDF úložiště (TDB2) selhalo: connection refused"));
+                .andExpect(jsonPath("$.message").value(ErrorCode.UPLOAD_RDF_STORE_FAILED.getDefaultMessage()));
     }
 
     @Test
@@ -620,7 +641,7 @@ class OntologyControllerTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorCode").value("UPLOAD_METADATA_SAVE_FAILED"))
-                .andExpect(jsonPath("$.message").value("Uložení metadat slovníku selhalo: DB failure"));
+                .andExpect(jsonPath("$.message").value(ErrorCode.UPLOAD_METADATA_SAVE_FAILED.getDefaultMessage()));
     }
 
     @Test
@@ -650,7 +671,7 @@ class OntologyControllerTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorCode").value("UPLOAD_FAILED"))
-                .andExpect(jsonPath("$.message").value("Zpracování RDF souboru bylo přerušeno."));
+                .andExpect(jsonPath("$.message").value(ErrorCode.UPLOAD_FAILED.getDefaultMessage()));
     }
 
     @Test
@@ -679,6 +700,7 @@ class OntologyControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.errorCode").value("ONTOLOGY_NOT_FOUND"))
                 .andExpect(jsonPath("$.message").value("Slovník s ID 999 nebyl nalezen"));
     }
 
@@ -804,10 +826,42 @@ class OntologyControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(editModel)))
                 .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("ONTOLOGY_NOT_FOUND"))
                 .andExpect(jsonPath("$.message").value("Slovník nebyl nalezen"));
     }
 
+    @Test
+    @WithMockSecurityUser(userId = "user123")
+    void testEditOntology_RdfDataMissing() throws Exception {
+        Long ontologyId = 1L;
+        String message = "Slovník https://example.org/s je evidován, ale jeho data v úložišti RDF chybí.";
+
+        when(ontologyService.editOntology(eq(ontologyId), any()))
+                .thenThrow(new RdfDataMissingException(message));
+
+        mockMvc.perform(patch("/api/ontology/{ontologyId}/edit", ontologyId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new OntologyEditModel())))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.errorCode").value("RDF_DATA_MISSING"))
+                .andExpect(jsonPath("$.message").value(message));
+    }
+
     // ========== Download Ontology Tests ==========
+
+    @Test
+    void testDownloadOntology_RdfDataMissing() throws Exception {
+        String message = "Slovník https://example.org/s je evidován, ale jeho data v úložišti RDF chybí.";
+
+        when(ontologyDownloadService.downloadOntology(1L, "ttl"))
+                .thenThrow(new RdfDataMissingException(message));
+
+        mockMvc.perform(get("/api/ontology/{ontologyId}/download", 1L)
+                        .param("format", "ttl"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.errorCode").value("RDF_DATA_MISSING"))
+                .andExpect(jsonPath("$.message").value(message));
+    }
 
     @Test
     void testDownloadOntology_TurtleFormat() throws Exception {
@@ -1126,7 +1180,7 @@ class OntologyControllerTest {
 
         mockMvc.perform(get("/api/ontology/{slug}/validation-report", slug))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.message").value("Během načítání zprávy z kontroly došlo k chybě"));
+                .andExpect(jsonPath("$.message").value(ErrorCode.VALIDATION_REPORT_FAILED.getDefaultMessage()));
     }
 
     // ========== Get Ontology List Tests ==========
@@ -1144,22 +1198,25 @@ class OntologyControllerTest {
         ontology2.setGraphName("http://example.org/ontology2");
         ontology2.setSlug("ontology-2");
 
-        when(ontologyService.getAll(null, null))
-                .thenReturn(java.util.List.of(ontology1, ontology2));
+        when(ontologyService.list(eq(new OntologyListQuery(null, null, null, null, null, null)), eq(new PageParams(20, 0))))
+                .thenReturn(new PageDto<>(List.of(ontology1, ontology2), 2, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(2))
-                .andExpect(jsonPath("$.data[0].id").value(1))
-                .andExpect(jsonPath("$.data[0].graphName").value("http://example.org/ontology1"))
-                .andExpect(jsonPath("$.data[0].conceptCount").value(7))
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.limit").value(20))
+                .andExpect(jsonPath("$.data.offset").value(0))
+                .andExpect(jsonPath("$.data.items[0].id").value(1))
+                .andExpect(jsonPath("$.data.items[0].graphName").value("http://example.org/ontology1"))
+                .andExpect(jsonPath("$.data.items[0].conceptCount").value(7))
                 // The public list names no owner and carries no comments.
-                .andExpect(jsonPath("$.data[0].user").doesNotExist())
-                .andExpect(jsonPath("$.data[0].comments").doesNotExist())
-                .andExpect(jsonPath("$.data[1].id").value(2))
-                .andExpect(jsonPath("$.data[1].graphName").value("http://example.org/ontology2"))
+                .andExpect(jsonPath("$.data.items[0].user").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].comments").doesNotExist())
+                .andExpect(jsonPath("$.data.items[1].id").value(2))
+                .andExpect(jsonPath("$.data.items[1].graphName").value("http://example.org/ontology2"))
                 .andExpect(jsonPath("$.message").value("Žádost o seznam slovníků proběhla úspěšně."));
     }
 
@@ -1170,17 +1227,17 @@ class OntologyControllerTest {
         ontology1.setId(1L);
         ontology1.setGraphName("http://example.org/ontology1");
 
-        when(ontologyService.getAll(userId, null))
-                .thenReturn(java.util.List.of(ontology1));
+        when(ontologyService.list(eq(new OntologyListQuery(userId, null, null, null, null, null)), eq(new PageParams(20, 0))))
+                .thenReturn(new PageDto<>(List.of(ontology1), 1, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list")
                         .param("userId", userId))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].id").value(1))
-                .andExpect(jsonPath("$.data[0].user").doesNotExist())
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(1))
+                .andExpect(jsonPath("$.data.items[0].user").doesNotExist())
                 .andExpect(jsonPath("$.message").value("Žádost o seznam slovníků proběhla úspěšně."));
     }
 
@@ -1191,16 +1248,16 @@ class OntologyControllerTest {
         ontology1.setGraphName("http://example.org/ontology1");
         ontology1.setIsPublished(true);
 
-        when(ontologyService.getAll(null, true))
-                .thenReturn(java.util.List.of(ontology1));
+        when(ontologyService.list(eq(new OntologyListQuery(null, true, null, null, null, null)), eq(new PageParams(20, 0))))
+                .thenReturn(new PageDto<>(List.of(ontology1), 1, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list")
                         .param("isPublished", "true"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].isPublished").value(true))
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].isPublished").value(true))
                 .andExpect(jsonPath("$.message").value("Žádost o seznam slovníků proběhla úspěšně."));
     }
 
@@ -1216,30 +1273,32 @@ class OntologyControllerTest {
         ontology2.setSlug("ontology-2");
         ontology2.setGraphName("http://example.org/ontology2");
 
-        when(ontologyService.getBySlugs(java.util.List.of("ontology-1", "ontology-2")))
-                .thenReturn(java.util.List.of(ontology1, ontology2));
+        when(ontologyService.list(
+                eq(new OntologyListQuery(null, null, List.of("ontology-1", "ontology-2"), null, null, null)),
+                eq(new PageParams(20, 0))))
+                .thenReturn(new PageDto<>(List.of(ontology1, ontology2), 2, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list")
                         .param("slugs", "ontology-1", "ontology-2"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(2))
-                .andExpect(jsonPath("$.data[0].slug").value("ontology-1"))
-                .andExpect(jsonPath("$.data[1].slug").value("ontology-2"))
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].slug").value("ontology-1"))
+                .andExpect(jsonPath("$.data.items[1].slug").value("ontology-2"))
                 .andExpect(jsonPath("$.message").value("Žádost o seznam slovníků proběhla úspěšně."));
     }
 
     @Test
     void testGetOntologyList_EmptyResult() throws Exception {
-        when(ontologyService.getAll(null, null))
-                .thenReturn(java.util.List.of());
+        when(ontologyService.list(eq(new OntologyListQuery(null, null, null, null, null, null)), eq(new PageParams(20, 0))))
+                .thenReturn(new PageDto<>(List.of(), 0, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(0))
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items.length()").value(0))
                 .andExpect(jsonPath("$.message").value("Žádost o seznam slovníků proběhla úspěšně."));
     }
 
@@ -1251,19 +1310,58 @@ class OntologyControllerTest {
         ontology1.setGraphName("http://example.org/ontology1");
         ontology1.setIsPublished(true);
 
-        when(ontologyService.getAll(userId, true))
-                .thenReturn(java.util.List.of(ontology1));
+        when(ontologyService.list(eq(new OntologyListQuery(userId, true, null, null, null, null)), eq(new PageParams(20, 0))))
+                .thenReturn(new PageDto<>(List.of(ontology1), 1, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list")
                         .param("userId", userId)
                         .param("isPublished", "true"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].user").doesNotExist())
-                .andExpect(jsonPath("$.data[0].isPublished").value(true))
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].user").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].isPublished").value(true))
                 .andExpect(jsonPath("$.message").value("Žádost o seznam slovníků proběhla úspěšně."));
+    }
+
+    @Test
+    void testGetOntologyList_forwardsEveryFilterAndThePage() throws Exception {
+        when(ontologyService.list(any(), any())).thenReturn(new PageDto<>(List.of(), 41, 10, 30));
+
+        mockMvc.perform(get("/api/ontology/list")
+                        .param("userId", "user123")
+                        .param("graphName", "http://example.org/ontology1")
+                        .param("q", "slovník")
+                        .param("sort", "UPDATED")
+                        .param("limit", "10")
+                        .param("offset", "30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalCount").value(41))
+                .andExpect(jsonPath("$.data.limit").value(10))
+                .andExpect(jsonPath("$.data.offset").value(30));
+
+        verify(ontologyService).list(
+                new OntologyListQuery("user123", null, List.of(), "http://example.org/ontology1", "slovník",
+                        OntologyListSort.UPDATED),
+                new PageParams(10, 30));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"limit,0", "limit,101", "offset,-1"})
+    void testGetOntologyList_outOfRangePage_isBadRequest(String param, String value) throws Exception {
+        mockMvc.perform(get("/api/ontology/list").param(param, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_ARGUMENT"));
+        verifyNoInteractions(ontologyService);
+    }
+
+    @Test
+    void testGetOntologyList_unknownSort_isBadRequest() throws Exception {
+        mockMvc.perform(get("/api/ontology/list").param("sort", "SIZE"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_PARAMETER"));
+        verifyNoInteractions(ontologyService);
     }
 
     // ========== Validate Ontology Tests ==========
@@ -1394,6 +1492,7 @@ class OntologyControllerTest {
     // ========== Get Concepts By IRI Tests ==========
 
     @Test
+    @WithMockSecurityUser(userId = "user123")
     void testGetConceptsByIri_IsmdSuccess_includesSlug() throws Exception {
         String iri = "http://example.org/test-ontology";
 
@@ -1419,6 +1518,18 @@ class OntologyControllerTest {
                 .andExpect(jsonPath("$.data[0].name.cs").value("Foo"))
                 .andExpect(jsonPath("$.data[0].conceptType").value("TRIDA"))
                 .andExpect(jsonPath("$.message").value("Seznam pojmů byl úspěšně načten."));
+    }
+
+    /** ISMD vocabularies are drafts or working copies; an anonymous caller gets NKD only. */
+    @Test
+    void testGetConceptsByIri_IsmdAnonymous_401WithoutServiceCall() throws Exception {
+        mockMvc.perform(get("/api/ontology/concepts")
+                        .param("iri", "http://example.org/test-ontology")
+                        .param("source", "ISMD"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+
+        verify(ontologyService, never()).getConceptsByIri(any(), any());
     }
 
     @Test
@@ -1465,17 +1576,18 @@ class OntologyControllerTest {
     }
 
     @Test
+    @WithMockSecurityUser(userId = "user123")
     void testGetConceptsByIri_ServiceNotFoundRelayed() throws Exception {
         String iri = "http://example.org/missing";
 
         when(ontologyService.getConceptsByIri(iri, SearchSource.ISMD))
-                .thenThrow(new org.apache.jena.ontology.OntologyException(
+                .thenThrow(new com.dia.ismdtoolbackend.exception.OntologyNotFoundException(
                         "Slovník s IRI " + iri + " nebyl nalezen."));
 
         mockMvc.perform(get("/api/ontology/concepts")
                         .param("iri", iri)
                         .param("source", "ISMD"))
-                .andExpect(status().isInternalServerError())
+                .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(jsonPath("$.message").value("Slovník s IRI " + iri + " nebyl nalezen."));
@@ -1499,6 +1611,7 @@ class OntologyControllerTest {
     }
 
     @Test
+    @WithMockSecurityUser(userId = "user123")
     void testGetConceptsByIri_UnsupportedSourceRelayed() throws Exception {
         String iri = "http://example.org/x";
 
@@ -1561,15 +1674,15 @@ class OntologyControllerTest {
 
     /** An empty {@code slugs} parameter is no filter: the plain list is served. */
     @Test
-    void testGetOntologyList_EmptySlugs_fallsBackToGetAll() throws Exception {
-        when(ontologyService.getAll(null, null)).thenReturn(List.of());
+    void testGetOntologyList_EmptySlugs_isNoFilter() throws Exception {
+        when(ontologyService.list(any(), any())).thenReturn(new PageDto<>(List.of(), 0, 20, 0));
 
         mockMvc.perform(get("/api/ontology/list").param("slugs", ""))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(0));
+                .andExpect(jsonPath("$.data.items.length()").value(0));
 
-        verify(ontologyService).getAll(null, null);
-        verify(ontologyService, never()).getBySlugs(any());
+        verify(ontologyService).list(new OntologyListQuery(null, null, List.of(), null, null, null),
+                new PageParams(20, 0));
     }
 
     // ========== Resolve concept references ==========
@@ -1643,5 +1756,28 @@ class OntologyControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("REQUEST_VALIDATION_FAILED"));
 
         verifyNoInteractions(referencedConceptResolutionEngine);
+    }
+
+    @Test
+    void resolveConcepts_batchAtTheCap_isAccepted_andOneOver_returns400() throws Exception {
+        when(referencedConceptResolutionEngine.resolveAllForDisplay(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(java.util.Map.of());
+
+        mockMvc.perform(post(RESOLVE_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(irisBody(ResolveConceptsRequest.MAX_IRIS)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post(RESOLVE_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(irisBody(ResolveConceptsRequest.MAX_IRIS + 1)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("REQUEST_VALIDATION_FAILED"));
+    }
+
+    private static String irisBody(int count) {
+        return java.util.stream.IntStream.range(0, count)
+                .mapToObj(i -> "\"https://x/pojem/p" + i + "\"")
+                .collect(java.util.stream.Collectors.joining(",", "{\"iris\":[", "]}"));
     }
 }

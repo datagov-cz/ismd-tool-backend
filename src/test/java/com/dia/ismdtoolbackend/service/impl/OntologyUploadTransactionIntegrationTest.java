@@ -4,7 +4,10 @@ import com.dia.ismdtoolbackend.ofn.OfnConfiguration;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.IsmdToolBackendApplication;
 import com.dia.ismdtoolbackend.client.ValidationClient;
+import com.dia.ismdtoolbackend.client.validation.ValidationConversionClient;
 import com.dia.ismdtoolbackend.config.AsyncConfig;
+import com.dia.ismdtoolbackend.controller.dto.OntologyUploadResultDto;
+import com.dia.ismdtoolbackend.controller.dto.RejectedConceptDto;
 import com.dia.ismdtoolbackend.config.JpaAuditingConfig;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
@@ -14,6 +17,7 @@ import com.dia.ismdtoolbackend.exception.OntologyUploadInProgressException;
 import com.dia.ismdtoolbackend.exception.OntologyUploadMetadataException;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.OntologyMetadataMapperImpl;
+import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
@@ -22,7 +26,9 @@ import com.dia.ismdtoolbackend.testsupport.pg.PostgresIntegrationTestBase;
 import com.dia.ismdtoolbackend.testsupport.pg.TransactionTemplateConfig;
 import com.dia.ismdtoolbackend.utility.detail.OntologyDetailExtractor;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.vocabulary.SKOS;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,10 +83,10 @@ import static org.mockito.Mockito.when;
 @EntityScan(basePackageClasses = ConceptMetadataEntity.class)
 @EnableJpaRepositories(basePackageClasses = ConceptMetadataRepository.class)
 @Import({JpaAuditingConfig.class, TransactionTemplateConfig.class, AsyncConfig.class,
-        OntologyUploadServiceImpl.class, UploadFileReader.class, UploadVocabularyLock.class,
+        OntologyUploadServiceImpl.class, UploadFileReader.class, VocabularyLock.class,
         OfnConfiguration.class, OfnWriteGate.class,
         UploadConceptRoleResolver.class, UploadConceptGate.class, UploadMetadataWriter.class,
-        UploadValidationRunner.class, OntologyUploadTransactions.class,
+        UploadValidationRunner.class, OntologyUploadTransactions.class, UploadGraphGuard.class,
         OntologyUploadTransactionIntegrationTest.Beans.class})
 // NOT_SUPPORTED: the upload opens its own transactions, as it does behind a real request.
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -91,22 +97,25 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
     private static final String TURTLE = "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
             + " @prefix skos: <http://www.w3.org/2004/02/skos/core#> ."
             + " @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> ."
-            + " <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ."
-            + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY + "> .";
+            + " <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Upload\"@cs ."
+            + " <" + CONCEPT + "> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel \"Osoba\"@cs ; skos:inScheme <" + VOCABULARY + "> .";
 
     @Autowired private OntologyUploadServiceImpl uploadService;
     @Autowired private OntologyMetadataRepository ontologyRepository;
     @Autowired private ConceptMetadataRepository conceptRepository;
     @Autowired private TransactionTemplate txTemplate;
+    /** Outbox state is not under test here; no unapplied rows. */
+    @MockitoBean private com.dia.ismdtoolbackend.outbox.OutboxEntryRepository outboxRepository;
     @MockitoBean private JenaTDB2Repository jenaTDB2Repository;
     @MockitoBean private ValidationClient validationClient;
+    @MockitoBean private ValidationConversionClient conversionClient;
     @MockitoBean private PublishedResourceUtil publishedResourceUtil;
     /** A spy on the real mapper, so a test can make one {@code toDto} call fail. */
     @MockitoSpyBean private OntologyMetadataMapper ontologyMetadataMapper;
 
     @BeforeEach
     void setUp() {
-        when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any())).thenReturn(List.of());
+        when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(List.of());
         when(validationClient.requestValidationLenient(anyString(), anyString())).thenReturn(Optional.empty());
     }
 
@@ -118,13 +127,81 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
         assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
     }
 
+    /** The IRI does not follow the name, so its last part may be an old name. */
+    @Test
+    void upload_storesTheCzechLabelAsTheName_orTheIriTail() throws Exception {
+        String renamed = TURTLE.replace("\"Osoba\"@cs", "\"Fyzická osoba\"@cs, \"Person\"@en");
+        String longOne = VOCABULARY + "/pojem/dlouhý";
+        String tooLong = " <" + longOne + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
+                + "> ; skos:prefLabel \"" + "a".repeat(256) + "\"@cs .";
+
+        uploadService.uploadFromFile(file(renamed + tooLong), "user", null, null);
+
+        assertThat(conceptRepository.findByConceptIri(CONCEPT).orElseThrow().getConceptName()).isEqualTo("Fyzická osoba");
+        assertThat(conceptRepository.findByConceptIri(CONCEPT).orElseThrow().getSlug()).isEqualTo("upload-tx-osoba");
+        assertThat(conceptRepository.findByConceptIri(longOne).orElseThrow().getConceptName()).isEqualTo("dlouhý");
+    }
+
+    @Test
+    void upload_rejectsAConceptWithoutACzechName() throws Exception {
+        String english = VOCABULARY + "/pojem/jen-anglicky";
+        String unnamed = " <" + english + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY
+                + "> ; skos:prefLabel \"Only English\"@en .";
+
+        uploadService.uploadFromFile(file(TURTLE + unnamed), "user", null, null);
+
+        assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
+        assertThat(conceptRepository.findByConceptIri(english)).isEmpty();
+    }
+
+    @Test
+    void upload_rejectsAConceptWhoseIriIsTooLongAndKeepsTheRest() throws Exception {
+        String tooLong = VOCABULARY + "/pojem/" + "a".repeat(230);
+        String turtle = TURTLE + " <" + tooLong + "> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <"
+                + VOCABULARY + "> .";
+
+        var result = uploadService.uploadFromFile(file(turtle), "user", null, null);
+
+        assertThat(result.rejectedConcepts()).singleElement().satisfies(rejected -> {
+            assertThat(rejected.iri()).isEqualTo(tooLong);
+            assertThat(rejected.reason()).contains("příliš dlouhé");
+        });
+        assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
+        assertThat(conceptRepository.findByConceptIri(tooLong)).isEmpty();
+    }
+
+    /** A renamed vocabulary keeps its slug, so only its graph name says the uploaded IRI is taken. */
+    @Test
+    void upload_refusesAnIriARenamedVocabularyHoldsBeforeWritingTheGraph() {
+        OntologyMetadataEntity renamed = new OntologyMetadataEntity();
+        renamed.setSlug("puvodni-nazev");
+        renamed.setGraphName(VOCABULARY);
+        renamed.setUserId("owner");
+        renamed.setIsPublished(false);
+        ontologyRepository.saveAndFlush(renamed);
+
+        assertThatThrownBy(() -> uploadService.uploadFromFile(file(), "user", null, null))
+                .isInstanceOf(OntologyAlreadyExistsException.class);
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any());
+    }
+
+    @Test
+    void upload_refusesAVocabularyWhoseIriIsTooLongBeforeWritingTheGraph() {
+        String turtle = TURTLE.replace(VOCABULARY, VOCABULARY + "b".repeat(230));
+
+        assertThatThrownBy(() -> uploadService.uploadFromFile(file(turtle), "user", null, null))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining("příliš dlouhé");
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any());
+    }
+
     @Test
     void upload_holdsNoTransactionWhileWritingTheGraph() throws Exception {
         AtomicReference<Boolean> transactionActive = new AtomicReference<>();
         doAnswer(invocation -> {
             transactionActive.set(TransactionSynchronizationManager.isActualTransactionActive());
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         uploadService.uploadFromFile(file(), "user", null, null);
 
@@ -177,7 +254,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
             firstIsWritingTheGraph.countDown();
             letTheFirstFinish.await(10, TimeUnit.SECONDS);
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
 
         ExecutorService uploads = Executors.newSingleThreadExecutor();
         try {
@@ -193,7 +270,7 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
             uploads.shutdownNow();
         }
 
-        verify(jenaTDB2Repository, times(1)).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, times(1)).putOntologyModel(anyString(), any(Model.class));
         verify(jenaTDB2Repository, never()).deleteGraph(anyString());
         // The vocabulary is free again, and now reported as the duplicate it is.
         assertThatThrownBy(() -> uploadService.uploadFromFile(file(), "user", null, null))
@@ -232,6 +309,36 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
         verify(jenaTDB2Repository).deleteGraph(VOCABULARY);
     }
 
+    /**
+     * The metadata loop reads only {@code slovníky:pojem} subjects. An owned subject with {@code skos:inScheme} but
+     * without that type is rejected by the OFN gate and pruned, so no owned RDF is stored without a Postgres row.
+     */
+    @Test
+    void ownedSubjectWithoutPojemType_isRejectedAndNotStoredAsOwned() throws Exception {
+        String skosOnly = VOCABULARY + "/pojem/jen-skos";
+        String owlOnly = VOCABULARY + "/pojem/jen-owl";
+        String turtle = TURTLE
+                + " <" + skosOnly + "> a skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY + "> ."
+                + " <" + owlOnly + "> a owl:Class ; skos:inScheme <" + VOCABULARY + "> .";
+        AtomicReference<Model> stored = new AtomicReference<>();
+        doAnswer(invocation -> {
+            stored.set(ModelFactory.createDefaultModel().add((Model) invocation.getArgument(1)));
+            return null;
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
+
+        OntologyUploadResultDto result = uploadService.uploadFromFile(
+                new MockMultipartFile("file", "slovnik.ttl", "text/turtle", turtle.getBytes(StandardCharsets.UTF_8)),
+                "user", null, null);
+
+        assertThat(result.rejectedConcepts()).extracting(RejectedConceptDto::iri)
+                .containsExactlyInAnyOrder(skosOnly, owlOnly);
+        for (String iri : List.of(skosOnly, owlOnly)) {
+            assertThat(stored.get().contains(stored.get().getResource(iri), SKOS.inScheme)).as(iri).isFalse();
+            assertThat(conceptRepository.findByConceptIri(iri)).as(iri).isEmpty();
+        }
+        assertThat(conceptRepository.findByConceptIri(CONCEPT)).isPresent();
+    }
+
     /** Another writer commits a vocabulary row after this upload's existence check, during the graph write. */
     private void createdMeanwhile(String slug, String graphName) {
         doAnswer(invocation -> {
@@ -244,11 +351,15 @@ class OntologyUploadTransactionIntegrationTest extends PostgresIntegrationTestBa
                 ontologyRepository.saveAndFlush(other);
             });
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
     }
 
     private static MockMultipartFile file() {
-        return new MockMultipartFile("file", "slovnik.ttl", "text/turtle", TURTLE.getBytes(StandardCharsets.UTF_8));
+        return file(TURTLE);
+    }
+
+    private static MockMultipartFile file(String turtle) {
+        return new MockMultipartFile("file", "slovnik.ttl", "text/turtle", turtle.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Polls for a value the validation thread produces; {@code null} if it never arrives. */

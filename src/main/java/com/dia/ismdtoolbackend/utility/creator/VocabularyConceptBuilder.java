@@ -6,7 +6,7 @@ import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.DescriptionModel;
 import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.concept.*;
-import com.dia.ismdtoolbackend.utility.validation.ConceptCreateValidator;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
@@ -21,7 +21,7 @@ public final class VocabularyConceptBuilder {
 
     public record PreparedConcepts(List<ConceptCreateModel> concepts, Map<String, String> conceptIris) {}
 
-    public static PreparedConcepts prepare(OntologyCreateWithConceptsRequestDto request, String graph, String userId) {
+    public static PreparedConcepts prepare(OntologyCreateWithConceptsRequestDto request, String graph) {
         if (request.classes().size() + request.attributes().size() + request.relationships().size() > 1000) {
             throw invalid("Najednou lze vytvořit nejvýše 1000 pojmů.");
         }
@@ -35,19 +35,19 @@ public final class VocabularyConceptBuilder {
                 case SUBJECT -> "subjekt práva";
                 case OBJECT -> "objekt práva";
             });
-            add(models, c.ref(), model, graph, c.name(), c.definition(), c.explanation(), c.legalAct(), userId);
+            add(models, c.ref(), model, graph, c.name(), c.definition(), c.explanation(), c.legalAct());
             classRefs.add(c.ref());
         }
         for (var a : request.attributes()) {
             PropertyConceptModel model = new PropertyConceptModel();
             model.setConceptType("VLASTNOST");
             model.setDataType(a.dataType());
-            add(models, a.ref(), model, graph, a.name(), a.definition(), a.explanation(), a.legalAct(), userId);
+            add(models, a.ref(), model, graph, a.name(), a.definition(), a.explanation(), a.legalAct());
         }
         for (var r : request.relationships()) {
             RelationshipConceptModel model = new RelationshipConceptModel();
             model.setConceptType("VZTAH");
-            add(models, r.ref(), model, graph, r.name(), r.definition(), r.explanation(), r.legalAct(), userId);
+            add(models, r.ref(), model, graph, r.name(), r.definition(), r.explanation(), r.legalAct());
         }
 
         // Allocate all IRIs first so references can point forward to any selected class.
@@ -88,7 +88,7 @@ public final class VocabularyConceptBuilder {
 
     private static void add(Map<String, ConceptCreateModel> models, String ref, ConceptCreateModel model,
                             String graph, Map<String, String> name, Map<String, String> definition,
-                            Map<String, String> explanation, String legalAct, String userId) {
+                            Map<String, String> explanation, String legalAct) {
         if (ref == null || ref.isBlank() || isAbsoluteIri(ref)) throw invalid("Neplatná dočasná reference: " + ref);
         if (models.putIfAbsent(ref, model) != null) throw invalid("Duplicitní reference: " + ref);
         NameModel nameModel = new NameModel();
@@ -107,7 +107,10 @@ public final class VocabularyConceptBuilder {
         }
         model.setDefiningLegalSource(legalAct == null ? List.of() : List.of(legalAct));
         ConceptIriNormalizer.normalize(model);
-        ConceptCreateValidator.validate(model, userId);
+        // The concept IRI comes from the name, so the labels are checked here; ConceptCreator validates the
+        // complete model.
+        var problems = ConceptInputValidator.validateLabels(model);
+        if (!problems.isEmpty()) throw invalid("Pojem " + ref + ": " + ConceptInputValidator.join(problems));
     }
 
     private static String resolveClass(AiConceptReferenceDto reference, Set<String> classRefs,

@@ -1,10 +1,12 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.audit.DeleteAuditWriter;
 import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.config.NkdConfig;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapperImpl;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
+import com.dia.ismdtoolbackend.outbox.GraphWriteLock;
 import com.dia.ismdtoolbackend.outbox.OutboxEntryRepository;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
@@ -38,6 +40,8 @@ import static org.mockito.Mockito.mock;
 @Accessors(fluent = true, chain = true)
 public final class ConceptServiceFixture {
 
+    private DiagramIriMover diagramIriMover = mock(DiagramIriMover.class);
+    RenamedIriReferences renamedIriReferences = mock(RenamedIriReferences.class);
     private ConceptMetadataRepository conceptMetadataRepository = mock(ConceptMetadataRepository.class);
     private OntologyMetadataRepository ontologyMetadataRepository = mock(OntologyMetadataRepository.class);
     private MetadataTouchService metadataTouchService = mock(MetadataTouchService.class);
@@ -56,12 +60,17 @@ public final class ConceptServiceFixture {
     private ReferencedConceptsEnricher referencedConceptsEnricher = mock(ReferencedConceptsEnricher.class);
     private OutboxWriter outboxWriter = mock(OutboxWriter.class);
     private OutboxEntryRepository outboxRepository = mock(OutboxEntryRepository.class);
+    private GraphWriteLock graphWriteLock = mock(GraphWriteLock.class);
     private OutboxRelayTrigger outboxRelayTrigger = mock(OutboxRelayTrigger.class);
+    DeleteAuditWriter deleteAuditWriter = mock(DeleteAuditWriter.class);
     private NkdSnapshotService nkdSnapshotService = mock(NkdSnapshotService.class);
     private NkdSnapshotWarmer nkdSnapshotWarmer = mock(NkdSnapshotWarmer.class);
     private WorkingCopyDeviationServiceImpl workingCopyDeviationService = mock(WorkingCopyDeviationServiceImpl.class);
     /** Real: pure, and finds no links in data without external NKD triples. */
     private NkdLinkDetector nkdLinkDetector = new NkdLinkDetector();
+    /** Over a mock manager the edit runs without a transaction; PG tests pass one over the real manager. */
+    private ConceptWriteTransaction writeTransaction =
+            new ConceptWriteTransaction(mock(org.springframework.transaction.PlatformTransactionManager.class));
     private WorkingCopySyncFields syncFields = new WorkingCopySyncFields();
     private NkdConfig nkdConfig = new NkdConfig();
     /** Real: pure, so every create and edit test also passes the OFN safety net. */
@@ -74,26 +83,33 @@ public final class ConceptServiceFixture {
                 buildCreateOperation(),
                 editOperation,
                 buildDeleteOperation(),
-                new WorkingCopySyncOperation(conceptMetadataRepository, jenaTDB2Repository, nkdSparqlClient,
-                        deviationComparator, syncFields, accessGuard(), editOperation, detailReader),
-                detailReader);
+                buildSyncOperation(editOperation, detailReader),
+                detailReader,
+                writeTransaction);
+    }
+
+    WorkingCopySyncOperation buildSyncOperation(ConceptEditOperation editOperation, ConceptDetailReader detailReader) {
+        return new WorkingCopySyncOperation(conceptMetadataRepository, jenaTDB2Repository, nkdSparqlClient,
+                deviationComparator, syncFields, accessGuard(), editOperation, detailReader);
     }
 
     ConceptCreateOperation buildCreateOperation() {
         return new ConceptCreateOperation(conceptMetadataRepository, ontologyMetadataRepository, metadataTouchService,
                 conceptMetadataMapper, conceptCreator, outboxWriter, outboxRelayTrigger, initialGraphGuard(), ofnWriteGate,
-                jenaTDB2Repository);
+                jenaTDB2Repository, buildNkdLinkReconciler());
     }
 
     ConceptEditOperation buildEditOperation() {
         return new ConceptEditOperation(conceptMetadataRepository, jenaTDB2Repository,
                 metadataTouchService, conceptMetadataMapper, conceptEditor, outboxWriter, outboxRelayTrigger,
-                accessGuard(), initialGraphGuard(), buildNkdLinkReconciler(), ofnWriteGate);
+                accessGuard(), initialGraphGuard(), buildNkdLinkReconciler(), ofnWriteGate, diagramIriMover,
+                renamedIriReferences);
     }
 
     ConceptDeleteOperation buildDeleteOperation() {
         return new ConceptDeleteOperation(conceptMetadataRepository, jenaTDB2Repository, metadataTouchService,
-                nkdSnapshotService, outboxWriter, outboxRelayTrigger, accessGuard(), initialGraphGuard());
+                nkdSnapshotService, outboxWriter, outboxRelayTrigger, accessGuard(), initialGraphGuard(),
+                deleteAuditWriter, graphWriteLock);
     }
 
     ConceptDetailReader buildDetailReader() {
@@ -113,5 +129,24 @@ public final class ConceptServiceFixture {
 
     private InitialGraphGuard initialGraphGuard() {
         return new InitialGraphGuard(outboxRepository);
+    }
+
+    /**
+     * Answers every concept the request refers to as one of {@code graph}'s, for tests about something else;
+     * the reference rule has its own tests.
+     */
+    public ConceptServiceFixture referencedConceptsExistIn(String graph) {
+        org.mockito.Mockito.lenient().when(conceptMetadataRepository.findByConceptIriIn(org.mockito.ArgumentMatchers.anyList()))
+                .thenAnswer(inv -> {
+                    java.util.List<String> iris = inv.getArgument(0);
+                    return iris.stream().map(iri -> {
+                        com.dia.ismdtoolbackend.entity.ConceptMetadataEntity c =
+                                new com.dia.ismdtoolbackend.entity.ConceptMetadataEntity();
+                        c.setConceptIri(iri);
+                        c.setGraphName(graph);
+                        return c;
+                    }).toList();
+                });
+        return this;
     }
 }

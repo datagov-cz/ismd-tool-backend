@@ -275,7 +275,7 @@ class OfnConformanceGateTest {
     @Test
     void conceptsWithoutAnIri_areExcludedOneByOne() {
         ObjectNode incomplete = třída("a");
-        incomplete.remove("iri");                                      // only T3: kept as a draft
+        incomplete.remove("iri");                                      // required of every concept
         ObjectNode invalid = třída("b");
         invalid.remove("iri");
         invalid.putArray("typ").add("Koncept").add("Třída");          // fails the schema
@@ -284,10 +284,34 @@ class OfnConformanceGateTest {
         GateResult result = gate.apply(vocabulary(incomplete, invalid, complete));
 
         assertThat(result.document().get("pojmy")).extracting(concept -> concept.get("název").get("cs").asText())
-                .containsExactly("a", "c");
-        assertThat(result.issuesOfKind(Kind.CONCEPT_EXCLUDED)).hasSize(1);
+                .containsExactly("c");
+        assertThat(result.issuesOfKind(Kind.CONCEPT_EXCLUDED)).hasSize(2);
+        assertThat(result.issuesOfKind(Kind.CONCEPT_INCOMPLETE)).isEmpty();
+    }
+
+    /** The schema requires a Czech name of every concept, so a concept without one is not a draft. */
+    @Test
+    void conceptWithoutACzechName_isExcluded_whileOneWithoutItsRangeIsADraft() {
+        ObjectNode nameless = třída("a");
+        nameless.remove("název");
+        ObjectNode english = třída("b");
+        english.putObject("název").put("en", "B");
+        ObjectNode draft = vlastnost("v", "c");
+        draft.remove("obor-hodnot");
+
+        GateResult result = gate.apply(vocabulary(nameless, english, třída("c"), draft));
+
+        assertThat(result.issuesOfKind(Kind.CONCEPT_EXCLUDED)).extracting(ConformanceIssue::message).containsExactly(
+                "pojem nesplňuje OFN schéma: chybí povinné pole název",
+                "pojem nesplňuje OFN schéma: chybí povinné pole cs v /název");
         assertThat(result.issuesOfKind(Kind.CONCEPT_INCOMPLETE)).singleElement()
-                .satisfies(issue -> assertThat(issue.message()).contains("iri"));
+                .satisfies(issue -> assertThat(issue.message()).contains("obor-hodnot"));
+    }
+
+    @Test
+    void onlyTheFieldsEveryVariantRequiresAreMandatory() {
+        assertThat(OfnSpecification.bundled().requiredOfEveryConcept()).containsExactlyInAnyOrder(
+                List.of("iri"), List.of("typ"), List.of("název"), List.of("název", "cs"));
     }
 
     @Test

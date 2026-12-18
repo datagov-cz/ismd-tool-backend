@@ -1,10 +1,12 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
+
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import com.dia.ismdtoolbackend.models.OntologyEditModel;
 import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.query.Dataset;
 import org.apache.jena.query.DatasetFactory;
 import org.apache.jena.rdf.model.Model;
@@ -179,7 +181,7 @@ class OntologyEditorTest {
 
             assertThatThrownBy(() -> ontologyEditor.editOntology(edit("New ontology", null), model, OLD_NS, OLD_IRI))
                     .isExactlyInstanceOf(OntologyValidationException.class)
-                    .hasMessage("Ontology with IRI " + NEW_IRI + " already exists in the model");
+                    .hasMessage("Slovník " + NEW_IRI + " už v úložišti RDF existuje.");
             assertThat(model.isIsomorphicWith(before)).isTrue();
         }
     }
@@ -246,15 +248,39 @@ class OntologyEditorTest {
         }
 
         @Test
-        void nameWithoutCzechFallsBackToAnotherLanguageForTheIri() {
+        void aNameEditOfAVocabularyWithoutCzech_mustAddCzech() {
             Ttl.add(model, "<%s> skos:prefLabel \"Vocabulary\"@en .".formatted(OLD_IRI));
+            OntologyEditModel editModel = new OntologyEditModel();
+            editModel.setNameModel(Texts.name("en", "New ontology"));
+
+            assertThatThrownBy(() -> ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI))
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessage(OntologyInputValidator.NAME_CZECH);
+            assertModelIs("<%s> skos:prefLabel \"Vocabulary\"@en .".formatted(OLD_IRI));
+        }
+
+        @Test
+        void englishOnlyEditOfAVocabularyWithACzechName_keepsTheIri() {
+            Ttl.add(model, "<%s> skos:prefLabel \"Old name\"@cs .".formatted(OLD_IRI));
             OntologyEditModel editModel = new OntologyEditModel();
             editModel.setNameModel(Texts.name("en", "New ontology"));
 
             OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
 
+            assertThat(result.iriChanged).isFalse();
+            assertModelIs("<%s> skos:prefLabel \"Old name\"@cs, \"New ontology\"@en .".formatted(OLD_IRI));
+        }
+
+        @Test
+        void aNameUnderABlankTag_replacesTheCzechName() {
+            Ttl.add(model, "<%s> skos:prefLabel \"Old name\"@cs .".formatted(OLD_IRI));
+            OntologyEditModel editModel = new OntologyEditModel();
+            editModel.setNameModel(Texts.name("", "New ontology"));
+
+            OntologyEditor.EditResult result = ontologyEditor.editOntology(editModel, model, OLD_NS, OLD_IRI);
+
             assertThat(result.newOntologyIRI).isEqualTo(NEW_IRI);
-            assertModelIs("<%s> skos:prefLabel \"New ontology\"@en .".formatted(NEW_IRI));
+            assertModelIs("<%s> skos:prefLabel \"New ontology\"@cs .".formatted(NEW_IRI));
         }
 
         @Test
@@ -275,7 +301,7 @@ class OntologyEditorTest {
         void vocabularyMissingFromTheModelIsRejected() {
             assertThatThrownBy(() -> ontologyEditor.editOntology(edit("X", null), model, OLD_NS, OLD_IRI))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Ontology with IRI " + OLD_IRI + " not found in the model");
+                    .hasMessage("Slovník " + OLD_IRI + " v úložišti RDF chybí.");
         }
 
         @Test
@@ -299,17 +325,24 @@ class OntologyEditorTest {
                     "<%s> skos:prefLabel \"Slovník\"@cs .".formatted(OLD_IRI)));
             Model txnModel = dataset.getDefaultModel();
             Model before = dataset.calculateRead(() -> ModelFactory.createDefaultModel().add(txnModel));
+            // The validator reads the description first; the staging read fails.
             OntologyEditModel failing = new OntologyEditModel() {
+                private int reads;
+
                 @Override
                 public com.dia.ismdtoolbackend.models.DescriptionModel getDescriptionModel() {
-                    throw new IllegalStateException("boom");
+                    if (reads++ > 0) {
+                        throw new IllegalStateException("boom");
+                    }
+                    return null;
                 }
             };
 
             assertThatThrownBy(() -> ontologyEditor.editOntology(failing, txnModel, OLD_NS, OLD_IRI))
-                    .isExactlyInstanceOf(OntologyException.class)
-                    .hasMessage("Failed to edit ontology: " + OLD_IRI + " - boom")
-                    .hasRootCauseInstanceOf(IllegalStateException.class);
+                    .isExactlyInstanceOf(OntologyProcessingException.class)
+                    .hasMessage("Failed to edit ontology: " + OLD_IRI)
+                    .hasRootCauseInstanceOf(IllegalStateException.class)
+                    .hasRootCauseMessage("boom");
             assertThat(dataset.isInTransaction()).isFalse();
             assertThat(dataset.calculateRead(() -> txnModel.isIsomorphicWith(before))).isTrue();
         }

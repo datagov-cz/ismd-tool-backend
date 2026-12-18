@@ -9,6 +9,7 @@ import com.dia.ismdtoolbackend.enums.SearchSource;
 import com.dia.ismdtoolbackend.enums.SearchType;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
+import com.dia.ismdtoolbackend.utility.StoredTimestamps;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -80,7 +81,7 @@ class IsmdConceptSearchTest {
                 assertThat(row.getDefinition()).isEqualTo("Definice z Fuseki");
                 assertThat(row.getMatchedBy()).isEqualTo(MatchedBy.BOTH);
                 assertThat(row.getSource()).isEqualTo(SearchSource.ISMD);
-                assertThat(row.getLastModified()).isEqualTo(UPDATED.toString());
+                assertThat(row.getLastModified()).isEqualTo(StoredTimestamps.format(UPDATED));
             });
             assertThat(degraded).isFalse();
         }
@@ -145,7 +146,7 @@ class IsmdConceptSearchTest {
                 assertThat(row.getConceptType()).isEqualTo(ConceptType.TRIDA);
                 assertThat(row.getOntologyIri()).isEqualTo(GRAPH);
                 assertThat(row.getIsPublished()).isTrue();
-                assertThat(row.getLastModified()).isEqualTo(UPDATED.toString());
+                assertThat(row.getLastModified()).isEqualTo(StoredTimestamps.format(UPDATED));
                 assertThat(row.getMatchedBy()).isNull();
             });
         }

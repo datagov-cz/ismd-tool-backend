@@ -4,6 +4,7 @@ import com.dia.ismdtoolbackend.client.NkdSparqlClient;
 import com.dia.ismdtoolbackend.controller.dto.ResolvedConceptDto;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.enums.SearchSource;
+import com.dia.ismdtoolbackend.outbox.OutboxAppliedListener;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.utility.security.SparqlIriValidator;
@@ -59,7 +60,7 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class ReferencedConceptResolutionEngine {
+public class ReferencedConceptResolutionEngine implements OutboxAppliedListener {
 
     public static final String CACHE_NAME = "conceptMetadataResolution";
 
@@ -76,6 +77,28 @@ public class ReferencedConceptResolutionEngine {
      * clash with a real (default-mode) IRI key.
      */
     private static final String NKD_ONLY_CACHE_PREFIX = "nkd-only::";
+
+    /**
+     * An ISMD write reached Fuseki: entries resolved from ISMD (or embedding an ISMD domain/range) may be stale, so
+     * they go. NKD-resolved entries stay: an ISMD write does not change them.
+     */
+    @Override
+    public void outboxApplied() {
+        Cache cache = cacheManager.getCache(CACHE_NAME);
+        if (cache == null) {
+            return;
+        }
+        if (cache.getNativeCache() instanceof com.github.benmanes.caffeine.cache.Cache<?, ?> entries) {
+            entries.asMap().values().removeIf(value -> !(value instanceof ResolvedConceptDto dto) || namesIsmd(dto));
+        } else {
+            cache.clear();
+        }
+    }
+
+    static boolean namesIsmd(ResolvedConceptDto dto) {
+        return dto != null && (dto.source() == SearchSource.ISMD
+                || namesIsmd(dto.resolvedDomain()) || namesIsmd(dto.resolvedRange()));
+    }
 
     public Map<String, ResolvedConceptDto> resolveAll(List<String> iris) {
         return resolveAll(iris, null);

@@ -94,9 +94,8 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
 
     @BeforeEach
     void setUp() {
-        // No authenticated principal by default: the materialize tests drive the service as a non-request
-        // caller, which the ownership assertion deliberately lets through.
-        SecurityContextHolder.clearContext();
+        // Materialize runs as the requesting user; the vocabulary owner unless a test signs in someone else.
+        authenticateAs(USER, false);
         OntologyMetadataEntity ontology = data.createOntology("g-ontology", GRAPH, USER, false);
         // Staged edits hang off a diagram; this is the ontology's first one.
         diagramId = data.createDiagram(ontology, "Test diagram");
@@ -319,7 +318,7 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
         ConceptMetadataEntity rel = create(relModel("em vztah", a.getConceptIri(), b.getConceptIri()));
         String relIri = rel.getConceptIri();
 
-        String match = "https://slovnik.gov.cz/g/pojem/jiny";
+        String match = "https://slovnik.gov.cz/jiny-slovnik/pojem/jiny";
         DiagramPendingEdit overlay = new DiagramPendingEdit();
         overlay.setExactMatch(List.of(match));
         stageNode(relIri, overlay);
@@ -404,6 +403,31 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
 
     // The mirror of the above: an unresolvable FOREIGN domain stays tolerated. It becomes an ordinary triple
     // object, so tightening the guard to "must resolve" would break legitimate cross-vocabulary references.
+    /** A range repointed at a deleted class of the vocabulary is refused by the concept validator, not written. */
+    @Test
+    void materialize_rangeTargetDeletedFromOwnGraph_isAValidationFailure_andWritesNoDanglingTriple() {
+        ConceptMetadataEntity a = create(classModel("Gone A"));
+        ConceptMetadataEntity b = create(classModel("Gone B"));
+        ConceptMetadataEntity gone = create(classModel("Gone C"));
+        ConceptMetadataEntity rel = create(relModel("gone vztah", a.getConceptIri(), b.getConceptIri()));
+        String goneIri = gone.getConceptIri();
+        conceptService.deleteConcept(gone.getId());
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setDomain(a.getConceptIri());
+        overlay.setRange(goneIri);
+        stageNode(rel.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).isEmpty();
+        assertThat(result.failed()).singleElement().satisfies(f -> {
+            assertThat(f.error()).isEqualTo(DiagramFailureCode.VALIDATION);
+            assertThat(f.message()).contains("range='" + goneIri + "'");
+        });
+        assertThat(objectsOf(rel.getConceptIri(), RDFS.range)).containsExactly(b.getConceptIri());
+        assertThat(stagedEdit(rel.getConceptIri())).isNotNull();
+    }
+
     @Test
     void materialize_domainTargetForeignAndUnresolvable_isStillApplied() {
         ConceptMetadataEntity owner = create(classModel("Foreign Owner"));
@@ -603,8 +627,8 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
         // One findByDiagramId builds and classifies the whole work-list.
         verify(pendingEditRepo, times(1)).findByDiagramId(diagramId);
         // The old shape issued ~44 of these for 10 rows just to order them; now only the applier's own
-        // per-change lookup remains (one per staged edit).
-        verify(pendingEditRepo, atMost(10)).findByDiagramIdAndConceptIri(any(), any());
+        // per-change lookups remain: one in the NKD prefetch, one in the change's transaction.
+        verify(pendingEditRepo, atMost(20)).findByDiagramIdAndConceptIri(any(), any());
     }
 
     /**
@@ -641,6 +665,68 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
      * A failed change reports the op it was classified as, never null. The op comes from the up-front
      * work-list classification rather than a re-read, which could find the row already gone.
      */
+    /** An op-6 marker on a class is refused: run, it would delete the class and report success. */
+    @Test
+    void op6StagedOnAClass_isAValidationFailure_andTheClassSurvives() {
+        ConceptMetadataEntity klass = create(classModel("Guard Class"));
+        ConceptMetadataEntity target = create(classModel("Guard Target"));
+        ConceptMetadataEntity broader = create(classModel("Guard Broader"));
+        List<String> before = triplesOf(graph(), klass.getConceptIri());
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        DiagramPendingEdit.ConvertToHierarchy marker = new DiagramPendingEdit.ConvertToHierarchy();
+        marker.setAddBroaderOn(target.getConceptIri());
+        marker.setBroader(broader.getConceptIri());
+        overlay.setConvertToHierarchy(marker);
+        stageNode(klass.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).isEmpty();
+        assertThat(result.failed()).singleElement().satisfies(f -> {
+            assertThat(f.error()).isEqualTo(DiagramFailureCode.VALIDATION);
+            assertThat(f.message()).contains("convertToHierarchy");
+        });
+        assertThat(conceptRepo.findById(klass.getId())).as("the class is not deleted").isPresent();
+        assertThat(triplesOf(graph(), klass.getConceptIri())).isEqualTo(before);
+        assertThat(objectsOf(target.getConceptIri(), RDFS.subClassOf)).isEmpty();
+        assertThat(stagedEdit(klass.getConceptIri())).as("kept for the user to discard").isNotNull();
+    }
+
+    /** A field the type cannot hold fails instead of being dropped from an edit reported as applied. */
+    @Test
+    void aBroaderOverlayOnAVztah_isAValidationFailure_notASilentNoOp() {
+        ConceptMetadataEntity a = create(classModel("Guard A"));
+        ConceptMetadataEntity b = create(classModel("Guard B"));
+        ConceptMetadataEntity rel = create(relModel("guard vztah", a.getConceptIri(), b.getConceptIri()));
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setBroaderConcept(List.of(b.getConceptIri()));
+        stageNode(rel.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).isEmpty();
+        assertThat(result.failed()).singleElement()
+                .satisfies(f -> assertThat(f.error()).isEqualTo(DiagramFailureCode.VALIDATION));
+        assertThat(stagedEdit(rel.getConceptIri())).isNotNull();
+    }
+
+    @Test
+    void oneEndOfAVztah_reportsChangeRelationshipEnd() {
+        ConceptMetadataEntity a = create(classModel("End A"));
+        ConceptMetadataEntity b = create(classModel("End B"));
+        ConceptMetadataEntity c = create(classModel("End C"));
+        ConceptMetadataEntity rel = create(relModel("end vztah", a.getConceptIri(), b.getConceptIri()));
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setDomain(c.getConceptIri());
+        stageNode(rel.getConceptIri(), overlay);
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.materialized()).singleElement()
+                .satisfies(m -> assertThat(m.op()).isEqualTo(DiagramOp.CHANGE_RELATIONSHIP_END));
+        assertThat(objectsOf(rel.getConceptIri(), RDFS.domain)).containsExactly(c.getConceptIri());
+    }
+
     @Test
     void aFailedChange_reportsItsOp() {
         ConceptMetadataEntity a = create(classModel("Op A"));
@@ -662,6 +748,27 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
             assertThat(f.error()).isEqualTo(DiagramFailureCode.STALE_BASE);
             assertThat(f.op()).as("a failure must still name its op").isEqualTo(DiagramOp.CHANGE_HIERARCHY_TYPE);
         });
+    }
+
+    /** A failure is reported with the work-list's op, so the work-list must classify by type too. */
+    @Test
+    void aFailedChangeOnOneEndOfAVztah_reportsChangeRelationshipEnd() {
+        ConceptMetadataEntity a = create(classModel("Failed End A"));
+        ConceptMetadataEntity b = create(classModel("Failed End B"));
+        ConceptMetadataEntity rel = create(relModel("failed end vztah", a.getConceptIri(), a.getConceptIri()));
+        DiagramPendingEdit overlay = new DiagramPendingEdit();
+        overlay.setRange(b.getConceptIri());
+        stageNode(rel.getConceptIri(), overlay);
+        txTemplate.executeWithoutResult(tx -> {
+            DiagramPendingEdit staged = stagedEdit(rel.getConceptIri());
+            staged.setBaseUpdatedAt(LocalDateTime.of(2000, 1, 1, 0, 0));
+            restage(rel.getConceptIri(), staged);
+        });
+
+        MaterializeResultDto result = materializeService.materialize(diagramId, ontologyId());
+
+        assertThat(result.failed()).singleElement()
+                .satisfies(f -> assertThat(f.op()).isEqualTo(DiagramOp.CHANGE_RELATIONSHIP_END));
     }
 
     // ADVERSARIAL REVIEW FINDING #3 — op-6 / stale-base collision, now FIXED (op-6 ordered last).
@@ -1048,6 +1155,25 @@ class DiagramMaterializeIntegrationTest extends OutboxFlowTestBase {
 
         assertThat(triplesOf(victimGraph(), victimConcept.getConceptIri()))
                 .as("victim concept untouched by the refused service-layer calls").isEqualTo(before);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    /** Without a signed-in user the service layer refuses: no system path edits or deletes concepts. */
+    @Test
+    void editAndDelete_withoutAUser_areRefused() {
+        ConceptMetadataEntity a = create(classModel("Anonymous Target"));
+        SecurityContextHolder.clearContext();
+
+        ClassConceptEditModel edit = new ClassConceptEditModel();
+        edit.setConceptType(ConceptType.TRIDA.getValue());
+        assertThatThrownBy(() -> conceptService.editConcept(a.getId(), edit))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> conceptService.deleteConcept(a.getId()))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     /** The owner is unaffected — the assertion gates non-owners, not the legitimate edit path. */

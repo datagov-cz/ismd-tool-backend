@@ -78,4 +78,13 @@ public interface DiagramPendingEditRepository extends JpaRepository<DiagramPendi
     int deleteConflictingExceptWinner(@Param("ontologyId") Long ontologyId,
                                       @Param("winnerDiagramId") Long winnerDiagramId,
                                       @Param("conceptIris") Collection<String> conceptIris);
+
+    /**
+     * The staged edits, on any diagram, of the named concepts or naming an IRI of the namespace.
+     * A wildcard character in the namespace only widens the match; the caller compares whole IRIs.
+     */
+    @Query("select e from DiagramPendingEditEntity e join fetch e.diagram where e.conceptIri in :conceptIris "
+            + "or e.conceptIri like concat(:namespace, '%') or e.pendingEditJson like concat('%', :namespace, '%')")
+    List<DiagramPendingEditEntity> findNaming(@Param("namespace") String namespace,
+                                              @Param("conceptIris") Collection<String> conceptIris);
 }

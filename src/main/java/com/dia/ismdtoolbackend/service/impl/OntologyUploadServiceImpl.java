@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.service.search.OntologyGraphNames;
 import com.dia.ismdtoolbackend.controller.dto.OntologySummaryDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyUploadResultDto;
 import com.dia.ismdtoolbackend.controller.dto.RejectedConceptDto;
@@ -16,10 +17,11 @@ import com.dia.ismdtoolbackend.utility.validation.ConceptRoleConflict;
 import com.dia.ismdtoolbackend.utility.upload.ExcludedConceptPruning;
 import com.dia.ismdtoolbackend.utility.upload.InSchemeStamping;
 import com.dia.ismdtoolbackend.utility.upload.UploadGraphNameResolver;
+import com.dia.ismdtoolbackend.utility.validation.OntologyInputValidator;
 import com.dia.ismdtoolbackend.utility.upload.UploadIriNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.riot.Lang;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
@@ -44,7 +46,7 @@ import java.util.stream.Collectors;
 public class OntologyUploadServiceImpl implements OntologyUploadService {
 
     private final UploadFileReader fileReader;
-    private final UploadVocabularyLock vocabularyLock;
+    private final VocabularyLock vocabularyLock;
     private final UploadConceptRoleResolver roleResolver;
     private final UploadConceptGate uploadConceptGate;
     private final PublishedResourceUtil deviationChecker;
@@ -52,6 +54,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
     private final UploadMetadataWriter metadataWriter;
     private final OntologyUploadTransactions transactions;
     private final UploadValidationRunner validationRunner;
+    private final UploadGraphGuard graphGuard;
 
     @Override
     public Lang determineRDFFormat(MultipartFile file) {
@@ -60,12 +63,13 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
 
     @Override
     @CacheEvict(cacheNames = {ReferencedConceptResolutionEngine.CACHE_NAME,
-            WorkingCopyDeviationServiceImpl.LOCAL_CONCEPT_PROJECTION_CACHE}, allEntries = true)
+            WorkingCopyDeviationServiceImpl.LOCAL_CONCEPT_PROJECTION_CACHE, OntologyGraphNames.CACHE_NAME},
+            allEntries = true)
     public OntologyUploadResultDto uploadFromFile(MultipartFile file, String userId,
                                                   NormalizeMode normalizeMode,
                                                   List<String> conceptsToNormalize) throws IOException, OntologyUploadException {
-        OntModel finalModel = fileReader.read(file);
-        UploadVocabularyLock.Claim claim = null;
+        Model finalModel = fileReader.read(file);
+        VocabularyLock.Claim claim = null;
         try {
             // The upload is stored as uploaded. Each step below is one class; nothing else repairs data.
             // 1. Trailing slashes off IRIs, so every later step sees the corrected ones.
@@ -78,9 +82,12 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             String graphName = UploadGraphNameResolver.resolve(finalModel);
             log.info("Uploading final model with {} statements to graph: {}", finalModel.size(), graphName);
 
+            OntologyInputValidator.validateUploaded(finalModel, graphName);
+
             // One upload per vocabulary at a time, so the existence check below is reliable.
             claim = vocabularyLock.claim(graphName);
-            metadataWriter.checkSlugUniqueness(graphName);
+            metadataWriter.requireNotStored(graphName);
+            graphGuard.requireNoUnappliedWrites(graphName);
 
             // 3. skos:inScheme for owned concepts lacking it, only as the user decided (asks when undecided).
             Set<String> chosen = InSchemeStamping.chosen(finalModel, graphName, normalizeMode, conceptsToNormalize);
@@ -101,7 +108,8 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             Map<String, List<String>> domainRangeTargets =
                     uploadConceptGate.foreignDomainRangeTargets(finalModel, graphName, ownedConcepts);
             List<String> publishedConceptIris = deviationChecker.checkPublishedResourcesInNKD(finalModel,
-                    domainRangeTargets.values().stream().flatMap(List::stream).collect(Collectors.toSet()));
+                    domainRangeTargets.values().stream().flatMap(List::stream).collect(Collectors.toSet()),
+                    domainRangeTargets.keySet());
             if (!publishedConceptIris.isEmpty()) {
                 log.info("Model contains published resources: {}", publishedConceptIris.size());
             }
@@ -113,13 +121,18 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
             roleResolver.excludeRejectedConcepts(finalModel, graphName, rejectedConcepts);
 
             // 5. Excluded concepts nothing references are removed, so "no PG row ⇒ no owned RDF" holds.
-            ExcludedConceptPruning.apply(finalModel, graphName);
+            //    A rejected concept kept as a reference names the concepts that keep it.
+            Map<String, List<String>> referencers = ExcludedConceptPruning.apply(finalModel, graphName).referencers();
+            rejectedConcepts = rejectedConcepts.stream()
+                    .map(rejected -> rejected.withReferencedBy(referencers.getOrDefault(rejected.iri(), List.of())))
+                    .toList();
 
             // Serialized before anything is stored, so a failure here leaves no data behind.
-            String ontologyContent = fileReader.convertOntModelToTtl(finalModel);
+            String ontologyContent = fileReader.convertModelToTtl(finalModel);
 
             // 6. Save RDF data to TDB2 first — if this fails, no metadata exists, clean exit
             try {
+                graphGuard.warnIfGraphHoldsData(graphName);
                 jenaTDB2Repository.putOntologyModel(graphName, finalModel);
             } catch (Exception e) {
                 throw new OntologyUploadRdfStoreException(
@@ -143,7 +156,7 @@ public class OntologyUploadServiceImpl implements OntologyUploadService {
                     }
                 }
                 // Reports a vocabulary created meanwhile as the duplicate it is.
-                metadataWriter.checkSlugUniqueness(graphName);
+                metadataWriter.requireNotStored(graphName);
                 throw new OntologyUploadMetadataException(
                         "Uložení metadat slovníku selhalo: " + e.getMessage(), e);
             }

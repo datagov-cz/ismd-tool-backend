@@ -1,11 +1,17 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.OntologyAlreadyExistsException;
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
 import com.dia.ismdtoolbackend.ofn.ConformanceIssue;
 import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import java.util.List;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import org.mockito.MockedStatic;
+import com.dia.ismdtoolbackend.utility.creator.OntologyModelFactory;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckRequestDto;
 import com.dia.ismdtoolbackend.controller.dto.OntologyIriCheckResponseDto;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
@@ -19,7 +25,6 @@ import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -49,6 +54,7 @@ import static com.dia.ismdtoolbackend.testsupport.fixtures.Texts.name;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -67,6 +73,7 @@ class OntologyCreateOperationTest {
     private ConceptMetadataRepository conceptMetadataRepository;
     private JenaTDB2Repository jenaTDB2Repository;
     private OutboxWriter outboxWriter;
+    private com.dia.ismdtoolbackend.client.NkdSparqlClient nkdSparqlClient;
 
     private OntologyCreateOperation operation;
 
@@ -77,6 +84,7 @@ class OntologyCreateOperationTest {
         conceptMetadataRepository = fixture.conceptMetadataRepository();
         jenaTDB2Repository = fixture.jenaTDB2Repository();
         outboxWriter = fixture.outboxWriter();
+        nkdSparqlClient = fixture.nkdSparqlClient();
         operation = fixture.createOperation();
     }
 
@@ -158,13 +166,25 @@ class OntologyCreateOperationTest {
         }
 
         @Test
+        void aNameWithoutLetterOrDigit_isRefused_beforeAnythingIsWritten() {
+            OntologyCreateModel model = createModel();
+            model.setNameModel(name(Map.of("cs", "???")));
+
+            assertThatThrownBy(() -> operation.createOntology(model, USER_ID))
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessageContaining("písmeno nebo číslici");
+            verify(ontologyMetadataRepository, never()).save(any());
+            verify(outboxWriter, never()).enqueueCreateGraph(anyString(), any(Model.class));
+        }
+
+        @Test
         void sameSlugInAnotherNamespace_isUnavailable_andCreateConflicts() {
             OntologyMetadataEntity existing = ontologyEntity(2L, "https://other.example/" + SLUG);
             when(ontologyMetadataRepository.findBySlug(SLUG)).thenReturn(Optional.of(existing));
 
             assertThat(checkIri(createModel()).available()).isFalse();
             assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
-                    .isInstanceOf(OntologyCreationConflictException.class);
+                    .isInstanceOf(OntologyAlreadyExistsException.class);
             verify(ontologyMetadataRepository, never()).save(any());
         }
     }
@@ -186,24 +206,73 @@ class OntologyCreateOperationTest {
             verify(ontologyMetadataRepository).save(argThat(saved -> USER_ID.equals(saved.getUserId())));
         }
 
+        /** The holder may be another user's vocabulary with another name. */
         @Test
-        void existingIri_returnsTheExistingVocabularyUnchanged() {
+        void existingIri_isRefused() {
             when(ontologyMetadataRepository.findByGraphName(anyString())).thenReturn(Optional.of(ontologyEntity()));
-            when(conceptMetadataRepository.countByGraphName(GRAPH)).thenReturn(3L);
 
-            OntologySummaryDto result = operation.createOntology(createModel(), USER_ID);
-
-            assertThat(result.getId()).isEqualTo(ONTOLOGY_ID);
-            assertThat(result.getSlug()).isEqualTo(SLUG);
-            assertThat(result.getConceptCount()).isEqualTo(3);
+            assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                    .isInstanceOf(OntologyAlreadyExistsException.class)
+                    .hasMessageContaining(GRAPH);
             verify(ontologyMetadataRepository, never()).save(any(OntologyMetadataEntity.class));
+            verifyNoInteractions(outboxWriter);
+        }
+
+        /** The IRI is checked right after the validator: a taken one builds no RDF. */
+        @Test
+        void aTakenIri_isRefusedBeforeTheGraphIsBuilt() {
+            when(ontologyMetadataRepository.findByGraphName(anyString())).thenReturn(Optional.of(ontologyEntity()));
+
+            try (MockedStatic<OntologyModelFactory> factory = mockStatic(OntologyModelFactory.class)) {
+                assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                        .isInstanceOf(OntologyAlreadyExistsException.class);
+                assertThatThrownBy(() -> operation.createWithConcepts(
+                        com.dia.ismdtoolbackend.support.VocabularyCreationRequests.sample(), USER_ID))
+                        .isInstanceOf(OntologyAlreadyExistsException.class);
+                factory.verifyNoInteractions();
+            }
+            verify(conceptMetadataRepository, never()).findByConceptIri(anyString());
+        }
+
+        /**
+         * The request's own concepts are named by {@code ref}; an IRI in the new vocabulary's namespace names nothing
+         * the request creates, so it is refused rather than stored as a dangling reference.
+         */
+        @Test
+        void anIriIntoTheNewVocabulary_isRefusedBeforeTheGraphIsBuilt() {
+            var sample = com.dia.ismdtoolbackend.support.VocabularyCreationRequests.sample();
+            String ghost = com.dia.ismdtoolbackend.support.VocabularyCreationRequests.GRAPH + "/pojem/duch";
+            var r = sample.relationships().get(0);
+            var request = new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto(
+                    sample.ontology(), sample.classes(), sample.attributes(),
+                    List.of(new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto.RelationshipDto(
+                            r.ref(), r.sourceClass(),
+                            new com.dia.ismdtoolbackend.controller.dto.ai.AiConceptReferenceDto(null, ghost),
+                            r.name(), r.definition(), r.explanation(), r.legalAct())));
+
+            try (MockedStatic<OntologyModelFactory> factory = mockStatic(OntologyModelFactory.class)) {
+                assertThatThrownBy(() -> operation.createWithConcepts(request, USER_ID))
+                        .isInstanceOf(com.dia.ismdtoolbackend.exception.ConceptValidationException.class)
+                        .hasMessageContaining("pomocí ref: " + ghost);
+                factory.verifyNoInteractions();
+            }
+            verifyNoInteractions(outboxWriter);
+        }
+
+        /** A concurrent create took the slug between the check and the insert. */
+        @Test
+        void anIriTakenMeanwhile_isReportedAsTaken() {
+            doThrow(new org.springframework.dao.DuplicateKeyException("slug")).when(ontologyMetadataRepository).flush();
+
+            assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
+                    .isInstanceOf(OntologyAlreadyExistsException.class);
             verifyNoInteractions(outboxWriter);
         }
 
         @Test
         void nullRequest_throws() {
             assertThatThrownBy(() -> operation.createOntology(null, USER_ID))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyInputException.class)
                     .hasMessageContaining("prázdná");
         }
 
@@ -213,8 +282,9 @@ class OntologyCreateOperationTest {
             model.setNamespace("invalid iri with spaces");
 
             assertThatThrownBy(() -> operation.createOntology(model, USER_ID))
-                    .isInstanceOf(OntologyException.class);
-            verifyNoInteractions(outboxWriter);
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessageContaining("Neplatné IRI slovníku");
+            verifyNoInteractions(ontologyMetadataRepository, outboxWriter);
         }
 
         @Test
@@ -254,7 +324,7 @@ class OntologyCreateOperationTest {
                     .thenThrow(new RuntimeException("DB error"));
 
             assertThatThrownBy(() -> operation.createOntology(createModel(), USER_ID))
-                    .isInstanceOf(OntologyException.class)
+                    .isInstanceOf(OntologyProcessingException.class)
                     .hasMessageContaining("Nepodařilo se uložit metadata");
             verifyNoInteractions(jenaTDB2Repository, outboxWriter);
         }
@@ -301,6 +371,78 @@ class OntologyCreateOperationTest {
             when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class))).thenReturn(ontologyEntity());
 
             assertThat(operation.createOntology(model, USER_ID)).isNotNull();
+        }
+    }
+
+    /** AI create: a domain on a published NKD concept fails the whole request (per-concept reject if it proves common). */
+    @Nested
+    class NkdDomainRange {
+
+        private static final String NKD_CLASS = "https://slovník.gov.cz/generický/veřejný-sektor/pojem/adresa";
+        private static final String NKD_TARGET = "https://slovník.gov.cz/generický/veřejný-sektor/pojem/osoba";
+
+        /** {@code sample()} with the attribute's class and the relationship's target pointing at NKD. */
+        private com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto request() {
+            var sample = com.dia.ismdtoolbackend.support.VocabularyCreationRequests.sample();
+            var nkd = (java.util.function.Function<String, com.dia.ismdtoolbackend.controller.dto.ai.AiConceptReferenceDto>)
+                    iri -> new com.dia.ismdtoolbackend.controller.dto.ai.AiConceptReferenceDto(null, iri);
+            var a = sample.attributes().get(0);
+            var r = sample.relationships().get(0);
+            return new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto(sample.ontology(),
+                    sample.classes(),
+                    List.of(new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto.AttributeDto(
+                            a.ref(), nkd.apply(NKD_CLASS), a.name(), a.definition(), a.explanation(), a.legalAct(),
+                            a.dataType())),
+                    List.of(new com.dia.ismdtoolbackend.controller.dto.OntologyCreateWithConceptsRequestDto.RelationshipDto(
+                            r.ref(), r.sourceClass(), nkd.apply(NKD_TARGET), r.name(), r.definition(), r.explanation(),
+                            r.legalAct())));
+        }
+
+        @Test
+        void aDomainOnAPublishedNkdConceptFailsTheWholeRequest_andWritesNothing() {
+            when(nkdSparqlClient.findPublishedAmong(anyList())).thenReturn(Optional.of(java.util.Set.of(NKD_CLASS)));
+
+            assertThatThrownBy(() -> operation.createWithConcepts(request(), USER_ID))
+                    .isInstanceOf(OntologyValidationException.class)
+                    .hasMessageContaining(NKD_CLASS)
+                    .hasMessageContaining("/hmotnost");
+            verify(ontologyMetadataRepository, never()).save(any());
+            verify(conceptMetadataRepository, never()).saveAll(any());
+            verifyNoInteractions(outboxWriter);
+        }
+
+        /** Before the transaction: one publication check over the attribute domain; a relationship target is a range. */
+        @Test
+        void prefetchAsksAboutExternalLinkTargets() {
+            when(nkdSparqlClient.findPublishedAmong(anyList())).thenReturn(Optional.of(java.util.Set.of()));
+
+            operation.prefetchNkd(request());
+
+            verify(nkdSparqlClient).findPublishedAmong(List.of(NKD_CLASS, NKD_TARGET));
+            org.mockito.Mockito.verifyNoMoreInteractions(nkdSparqlClient);
+        }
+
+        @Test
+        void aPrefetchedAnswerIsUsedWithoutAskingNkdAgain() {
+            when(nkdSparqlClient.findPublishedAmong(anyList())).thenReturn(Optional.of(java.util.Set.of(NKD_CLASS)));
+            var nkd = operation.prefetchNkd(request());
+            org.mockito.Mockito.clearInvocations(nkdSparqlClient);
+
+            assertThatThrownBy(() -> operation.createWithConcepts(request(), USER_ID, nkd))
+                    .isInstanceOf(OntologyValidationException.class);
+            verifyNoInteractions(nkdSparqlClient);
+        }
+
+        /** Not published, or NKD not answering: the create goes on to save. */
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+        void otherwiseTheCreateProceedsToSave(boolean nkdAnswers) {
+            when(nkdSparqlClient.findPublishedAmong(anyList()))
+                    .thenReturn(nkdAnswers ? Optional.of(java.util.Set.of(NKD_TARGET)) : Optional.empty());
+            when(ontologyMetadataRepository.save(any(OntologyMetadataEntity.class)))
+                    .thenThrow(new IllegalStateException("reached save"));
+
+            assertThatThrownBy(() -> operation.createWithConcepts(request(), USER_ID)).hasMessageContaining("reached save");
         }
     }
 }

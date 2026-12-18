@@ -1,12 +1,8 @@
 package com.dia.ismdtoolbackend.utility.published;
 
+import com.dia.ismdtoolbackend.models.NameModel;
 import com.dia.ismdtoolbackend.models.OntologyDetailModel.ConceptDetailModel;
-import com.dia.ismdtoolbackend.models.concept.AltNameModel;
-import com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel;
-import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
-import com.dia.ismdtoolbackend.models.concept.PropertyConceptEditModel;
-import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
-import com.dia.ismdtoolbackend.models.concept.RelationshipConceptEditModel;
+import com.dia.ismdtoolbackend.models.concept.*;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -42,6 +38,9 @@ public class WorkingCopySyncFields {
      */
     public static final String TYPE_KEY = "typ";
 
+    /** The name. Syncing it keeps the IRI, so the concept stays linked to its twin. */
+    public static final String NAME_KEY = "název";
+
     /** The alt-name field. Syncable — a language may hold several alt labels and all are carried. */
     public static final String ALT_NAME_KEY = "alternativní-název";
 
@@ -54,6 +53,9 @@ public class WorkingCopySyncFields {
      */
     public static final String IS_PUBLIC_KEY = "veřejnost-údaje";
 
+    /** The privacy provisions, taken with {@link #IS_PUBLIC_KEY} when going private. */
+    public static final String PRIVACY_PROVISIONS_KEY = "ustanovení-dokládající-neveřejnost-údaje";
+
     /** One syncable characteristic: how to read its deviation, and how to apply NKD's value. */
     private record SyncableField(
             String key,
@@ -61,11 +63,9 @@ public class WorkingCopySyncFields {
             BiConsumer<ConceptEditModel, ConceptDetailModel> apply) {
     }
 
-    // "název" is deliberately absent: an OFN concept's IRI is derived from its name, so an IRI-matched
-    // working copy and its NKD twin share a name by construction. Syncing the name would regenerate the
-    // IRI to a value that no longer matches the twin, breaking the link (and severing the working copy).
-    // A name deviation is therefore never emitted (see ConceptDeviationComparator) and never syncable.
     private static final List<SyncableField> FIELDS = List.of(
+            new SyncableField(NAME_KEY, PublishedConceptDeviationModel::getName,
+                    (edit, nkd) -> edit.setNameModel(nameModel(nkd))),
             new SyncableField(ALT_NAME_KEY, PublishedConceptDeviationModel::getAlternativeName,
                     (edit, nkd) -> edit.setAltNameModel(altNameModel(nkd))),
             new SyncableField("definice", PublishedConceptDeviationModel::getDefinition,
@@ -108,7 +108,7 @@ public class WorkingCopySyncFields {
                     WorkingCopySyncFields::applyAis),
             new SyncableField("agenda", PublishedConceptDeviationModel::getAgenda,
                     WorkingCopySyncFields::applyAgenda),
-            new SyncableField("ustanovení-dokládající-neveřejnost-údaje",
+            new SyncableField(PRIVACY_PROVISIONS_KEY,
                     PublishedConceptDeviationModel::getPrivacyProvisions,
                     WorkingCopySyncFields::applyPrivacyProvisions));
 
@@ -147,6 +147,12 @@ public class WorkingCopySyncFields {
     }
 
     // --- value mapping ------------------------------------------------------------------------
+
+    private static NameModel nameModel(ConceptDetailModel nkd) {
+        NameModel m = new com.dia.ismdtoolbackend.models.NameModel();
+        m.setName(nkd.getName());
+        return m;
+    }
 
     /**
      * Maps NKD's {@code lang -> String | List} alt names onto the edit model's {@code lang -> List} shape.
@@ -191,9 +197,8 @@ public class WorkingCopySyncFields {
         }
     }
 
-    private static com.dia.ismdtoolbackend.models.concept.DefinitionModel definitionModel(ConceptDetailModel nkd) {
-        com.dia.ismdtoolbackend.models.concept.DefinitionModel m =
-                new com.dia.ismdtoolbackend.models.concept.DefinitionModel();
+    private static DefinitionModel definitionModel(ConceptDetailModel nkd) {
+        DefinitionModel m = new DefinitionModel();
         m.setDefinition(nkd.getDefinition());
         return m;
     }
@@ -221,33 +226,38 @@ public class WorkingCopySyncFields {
         }
     }
 
+    // NKD holds a governance value as its code-list item IRI; the edit takes the value the form sends.
     private static void applySharingMethods(ConceptEditModel edit, ConceptDetailModel nkd) {
+        List<String> sharing = nkd.getSharingMethods() == null ? null
+                : nkd.getSharingMethods().stream().map(ConceptValidationUtil::governanceValueOf).toList();
         if (edit instanceof ClassConceptEditModel c) {
-            c.setSharingMethod(nkd.getSharingMethods());
+            c.setSharingMethod(sharing);
         } else if (edit instanceof PropertyConceptEditModel p) {
-            p.setSharingMethod(nkd.getSharingMethods());
+            p.setSharingMethod(sharing);
         } else if (edit instanceof RelationshipConceptEditModel r) {
-            r.setSharingMethod(nkd.getSharingMethods());
+            r.setSharingMethod(sharing);
         }
     }
 
     private static void applyAcquisitionMethod(ConceptEditModel edit, ConceptDetailModel nkd) {
+        String acquisition = ConceptValidationUtil.governanceValueOf(nkd.getAcquisitionMethod());
         if (edit instanceof ClassConceptEditModel c) {
-            c.setAcquisitionMethod(nkd.getAcquisitionMethod());
+            c.setAcquisitionMethod(acquisition);
         } else if (edit instanceof PropertyConceptEditModel p) {
-            p.setAcquisitionMethod(nkd.getAcquisitionMethod());
+            p.setAcquisitionMethod(acquisition);
         } else if (edit instanceof RelationshipConceptEditModel r) {
-            r.setAcquisitionMethod(nkd.getAcquisitionMethod());
+            r.setAcquisitionMethod(acquisition);
         }
     }
 
     private static void applyContentType(ConceptEditModel edit, ConceptDetailModel nkd) {
+        String contentType = ConceptValidationUtil.governanceValueOf(nkd.getContentType());
         if (edit instanceof ClassConceptEditModel c) {
-            c.setContentType(nkd.getContentType());
+            c.setContentType(contentType);
         } else if (edit instanceof PropertyConceptEditModel p) {
-            p.setContentType(nkd.getContentType());
+            p.setContentType(contentType);
         } else if (edit instanceof RelationshipConceptEditModel r) {
-            r.setContentType(nkd.getContentType());
+            r.setContentType(contentType);
         }
     }
 
@@ -266,11 +276,12 @@ public class WorkingCopySyncFields {
 
     /**
      * Sets the object/subject role from the NKD twin. TRIDA-only — a no-op on VLASTNOST/VZTAH (they carry
-     * no such marker and never deviate here). Null when the NKD side has neither marker (nothing to write).
+     * no such marker and never deviate here). A twin with neither clears the role: blank, since null leaves it.
      */
     private static void applyObjectSubjectType(ConceptEditModel edit, ConceptDetailModel nkd) {
         if (edit instanceof ClassConceptEditModel c) {
-            c.setType(objectSubjectRole(nkd.getTypes()));
+            String role = objectSubjectRole(nkd.getTypes());
+            c.setType(role == null ? "" : role);
         }
     }
 

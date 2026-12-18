@@ -504,11 +504,11 @@ class DiagramContentResolverTest {
         }
 
         /**
-         * A curated property whose concept was deleted keeps its row, flagged. It has no PG type and no domain
-         * of its own, so the curating node is its home.
+         * A property whose concept was deleted keeps its row, flagged. It has no PG type and no domain of its
+         * own, so the node that last rendered it is its home.
          */
         @Test
-        void curatedProperty_whoseConceptWasDeleted_rendersStaleRow() {
+        void renderedProperty_whoseConceptWasDeleted_rendersStaleRow() {
             Map<String, List<DiagramDto.PropertyRow>> rows = resolving(live(concept(A)))
                     .propertyRows(List.of(nodeWith(A, PROP)), types(), Map.of());
 
@@ -584,9 +584,99 @@ class DiagramContentResolverTest {
         }
     }
 
-    /** A VLASTNOST is a row inside its domain class, rendered once the user has curated it onto the node. */
+    /** A VLASTNOST is a row inside its domain class whenever that class is on the canvas. */
     @Nested
     class PropertyRows {
+
+        /** A property created after its class was placed is not in the node's list, yet renders. */
+        @Test
+        void liveProperty_rendersInItsDomain_withoutBeingListedOnTheNode() {
+            Map<String, List<DiagramDto.PropertyRow>> rows =
+                    resolving(live(concept(A), property(PROP, A, "datum narození")))
+                            .propertyRows(List.of(node(A)), types(PROP, ConceptType.VLASTNOST), Map.of());
+
+            assertThat(rows.get(A)).singleElement().satisfies(r -> {
+                assertThat(r.iri()).isEqualTo(PROP);
+                assertThat(r.stale()).isFalse();
+                assertThat(r.label()).containsEntry("cs", "datum narození");
+            });
+        }
+
+        /** A class that hid a property renders no row for it, while its other properties still render. */
+        @Test
+        void propertyHiddenOnItsDomainClass_rendersNoRow() {
+            String other = "https://x/pojem/other";
+            Map<String, List<DiagramDto.PropertyRow>> rows =
+                    resolving(live(concept(A), property(PROP, A), property(other, A)))
+                            .propertyRows(List.of(hiding(node(A), PROP)),
+                                    types(Map.of(PROP, ConceptType.VLASTNOST, other, ConceptType.VLASTNOST)),
+                                    Map.of());
+
+            assertThat(rows.get(A)).extracting(DiagramDto.PropertyRow::iri).containsExactly(other);
+        }
+
+        /** Hiding is per class: once the domain is staged onto another class, the row renders there. */
+        @Test
+        void propertyHiddenOnOneClass_rendersInTheClassItWasMovedTo() {
+            Map<String, List<DiagramDto.PropertyRow>> rows = resolverStaging(PROP, domainOverlay(B),
+                    live(concept(A), concept(B), property(PROP, A)))
+                    .propertyRows(List.of(hiding(node(A), PROP), node(B)),
+                            types(PROP, ConceptType.VLASTNOST), Map.of());
+
+            assertThat(rows).containsOnlyKeys(B);
+            assertThat(rows.get(B)).singleElement().satisfies(r -> assertThat(r.hasPendingEdits()).isTrue());
+        }
+
+        /** Hidden on a class that is not its domain hides nothing. */
+        @Test
+        void propertyHiddenOnAnotherClass_stillRendersInItsDomain() {
+            Map<String, List<DiagramDto.PropertyRow>> rows = resolving(live(concept(A), concept(B), property(PROP, A)))
+                    .propertyRows(List.of(node(A), hiding(node(B), PROP)), types(PROP, ConceptType.VLASTNOST),
+                            Map.of());
+
+            assertThat(rows.get(A)).singleElement().satisfies(r -> assertThat(r.iri()).isEqualTo(PROP));
+        }
+
+        /** A deleted property the class hid does not come back as a stale row. */
+        @Test
+        void deletedPropertyHiddenByItsClass_rendersNoStaleRow() {
+            assertThat(resolving(live(concept(A)))
+                    .propertyRows(List.of(hiding(nodeWith(A, PROP), PROP)), types(), Map.of())).isEmpty();
+        }
+
+        /** A property listed on a class that is no longer its domain moves to its domain, rendered once. */
+        @Test
+        void propertyListedOnAnotherClass_rendersOnlyInItsLiveDomain() {
+            Map<String, List<DiagramDto.PropertyRow>> rows = resolving(live(concept(A), concept(B), property(PROP, B)))
+                    .propertyRows(List.of(nodeWith(A, PROP), node(B)), types(PROP, ConceptType.VLASTNOST), Map.of());
+
+            assertThat(rows).containsOnlyKeys(B);
+            assertThat(rows.get(B)).hasSize(1);
+        }
+
+        /** A domainless property dragged onto a class is staged there and renders before it is materialized. */
+        @Test
+        void domainlessProperty_withAStagedDomain_rendersPendingInThatClass() {
+            Map<String, List<DiagramDto.PropertyRow>> rows = resolverStaging(PROP, domainOverlay(A),
+                    live(concept(A), concept(PROP)))
+                    .propertyRows(List.of(node(A)), types(PROP, ConceptType.VLASTNOST), Map.of());
+
+            assertThat(rows.get(A)).singleElement().satisfies(r -> assertThat(r.hasPendingEdits()).isTrue());
+        }
+
+        /** RDF without a PG row is inert: the concept is not this ontology's, so it renders no row. */
+        @Test
+        void propertyInRdfWithoutAPgRow_rendersNoRow() {
+            assertThat(resolving(live(concept(A), property(PROP, A)))
+                    .propertyRows(List.of(node(A)), types(), Map.of())).isEmpty();
+        }
+
+        /** Properties are drawn from this ontology only, even when a foreign concept names an own class. */
+        @Test
+        void foreignProperty_rendersNoRow() {
+            assertThat(fixture(live(concept(A), property(PROP, A))).foreign(Set.of(PROP)).build()
+                    .propertyRows(List.of(node(A)), types(PROP, ConceptType.VLASTNOST), Map.of())).isEmpty();
+        }
 
         @Test
         void propertyBecomesARowInsideItsDomainClass_notAnEdge() {
@@ -610,7 +700,7 @@ class DiagramContentResolverTest {
         }
 
         @Test
-        void curatedIriThatIsNotAProperty_rendersNoRow() {
+        void listedIriThatIsNotAProperty_rendersNoRow() {
             ConceptDetailModel notAProperty = ConceptDetailModel.builder().iri(B).domain(A).build();
 
             assertThat(resolving(live(concept(A), notAProperty))
@@ -624,9 +714,9 @@ class DiagramContentResolverTest {
                     .isEmpty();
         }
 
-        /** Two classes curating the same property render it once, inside its domain. */
+        /** Two classes listing the same property render it once, inside its domain. */
         @Test
-        void propertyCuratedOnTwoNodes_rendersOnceInItsDomain() {
+        void propertyListedOnTwoNodes_rendersOnceInItsDomain() {
             Map<String, List<DiagramDto.PropertyRow>> rows = resolving(live(concept(A), concept(B), property(PROP, A)))
                     .propertyRows(List.of(nodeWith(A, PROP), nodeWith(B, PROP)),
                             types(PROP, ConceptType.VLASTNOST), Map.of());
@@ -792,11 +882,17 @@ class DiagramContentResolverTest {
         return n;
     }
 
-    /** A class node that renders the given curated property rows. */
+    /** A class node whose last-rendered property list is the given IRIs. */
     private static DiagramNodeEntity nodeWith(String iri, String... visibleProperties) {
         DiagramNodeEntity n = node(iri);
         n.setVisibleProperties(List.of(visibleProperties));
         return n;
+    }
+
+    /** The node, with the given properties removed from its cell. */
+    private static DiagramNodeEntity hiding(DiagramNodeEntity node, String... hiddenProperties) {
+        node.setHiddenProperties(List.of(hiddenProperties));
+        return node;
     }
 
     private static ConceptDetailModel concept(String iri) {

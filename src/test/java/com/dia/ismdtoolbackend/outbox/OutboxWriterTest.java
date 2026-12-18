@@ -1,5 +1,7 @@
 package com.dia.ismdtoolbackend.outbox;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.dia.ismdtoolbackend.testsupport.pg.PgTestData;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowIT;
 import com.dia.ismdtoolbackend.testsupport.pg.OutboxFlowTestBase;
 import org.apache.jena.rdf.model.Model;
@@ -9,6 +11,7 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
@@ -59,6 +62,15 @@ class OutboxWriterTest extends OutboxFlowTestBase {
         Resource subj = m.createResource(OutboxWriterTest.IRI);
         Property pred = m.createProperty(OutboxWriterTest.RDF_TYPE);
         return m.createStatement(subj, pred, m.createResource("http://www.w3.org/2004/02/skos/core#Concept"));
+    }
+
+    @Autowired
+    private PgTestData data;
+
+    /** A write is queued only for a graph some vocabulary owns. */
+    @BeforeEach
+    void createVocabulary() {
+        data.createOntology("g", GRAPH);
     }
 
     @Test
@@ -166,5 +178,26 @@ class OutboxWriterTest extends OutboxFlowTestBase {
                 .hasMessageContaining("active transaction");
 
         assertThat(repository.count()).isZero();
+    }
+
+    /** The rows a transaction enqueued, and no other's: a concept delete does not wait for its own. */
+    @Test
+    void enqueuedInTransaction_listsOnlyThisTransactionsRows() {
+        txTemplate.executeWithoutResult(tx -> writer.enqueueDeleteGraph(GRAPH));
+        Long earlier = repository.findAll().get(0).getId();
+        TransactionTemplate inner = new TransactionTemplate(txTemplate.getTransactionManager());
+        inner.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        txTemplate.executeWithoutResult(tx -> {
+            assertThat(writer.enqueuedInTransaction()).isEmpty();
+            Long own = writer.enqueueUpsert(GRAPH, IRI, Set.of(), Set.of(literalTriple(PREF_LABEL, "X"))).getId();
+            inner.executeWithoutResult(nested -> {
+                assertThat(writer.enqueuedInTransaction()).isEmpty();
+                assertThat(repository.existsUnappliedForGraphExcept(GRAPH, Set.of(-1L))).isTrue();
+            });
+            assertThat(writer.enqueuedInTransaction()).containsExactly(own);
+            assertThat(repository.existsUnappliedForGraphExcept(GRAPH, Set.of(own))).isTrue();
+            assertThat(repository.existsUnappliedForGraphExcept(GRAPH, Set.of(own, earlier))).isFalse();
+        });
     }
 }

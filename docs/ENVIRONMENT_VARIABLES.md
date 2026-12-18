@@ -95,6 +95,18 @@ NKD, RPP and e-Sbírka don't.
 A wrong or missing password doesn't stop startup: Fuseki calls fail with
 `Fuseki HTTP error (status 401)` in the log, and monitoring alerts on that line.
 
+### Fuseki image side
+
+The Fuseki image (`docker/fuseki/`) reads the same variable names through
+`fuseki-entrypoint.sh`, which writes `run/shiro.ini` before starting Fuseki:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FUSEKI_USERNAME` / `FUSEKI_PASSWORD` | empty | Set both to enforce Basic auth on everything except `/$/ping`. Allowed characters: `A-Z a-z 0-9 _ -`. |
+| `FUSEKI_AUTH_REQUIRED` | `false` | `true` makes the container refuse to start without credentials. Deployed environments set it, so a missing secret fails closed. |
+
+Neither set (local compose) keeps Fuseki open, as before. `/$/` admin paths stay localhost-only.
+
 ## Rate Limiting (Optional)
 
 | Variable | Default | Description |
@@ -105,7 +117,9 @@ A wrong or missing password doesn't stop startup: Fuseki calls fail with
 | `RATE_LIMIT_RESOLVE_PER_MINUTE` | `30` | Per-caller budget for `/api/ontology/concepts/resolve`. |
 | `RATE_LIMIT_SEARCH_PER_MINUTE` | `120` | Per-caller budget for search, NKD, NKOD and RPP search. |
 
-How to switch it on, and what to change when nginx is retired: [RATE_LIMITING.md](RATE_LIMITING.md).
+Any other `rate-limit.*` setting, including new endpoint groups, is set as `RATELIMIT_…` (for example
+`RATELIMIT_GROUPS_UPLOAD_PATHS`). How to switch it on, change the groups, and what to change when nginx is
+retired: [RATE_LIMITING.md](RATE_LIMITING.md).
 
 ## PG ↔ TDB2 Consistency: Outbox & Reconciler
 

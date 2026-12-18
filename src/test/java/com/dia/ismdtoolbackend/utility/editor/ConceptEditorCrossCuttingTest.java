@@ -39,7 +39,7 @@ class ConceptEditorCrossCuttingTest extends ConceptEditorTestBase {
         assertThat(updated.hasProperty(RDF.type, topType)).isFalse();
     }
     @Test
-    void editConcept_ShouldUseIdentifier_WhenIdentifierIsNonNull() {
+    void editConcept_ShouldIgnoreIdentifier_WhenRenaming() {
         String oldIri = DEFAULT_NS + "class-d1b";
         Resource existing = model.createResource(oldIri);
         existing.addProperty(SKOS.prefLabel, model.createLiteral("Old name", "cs"));
@@ -49,7 +49,7 @@ class ConceptEditorCrossCuttingTest extends ConceptEditorTestBase {
         classConceptEditModel.setNameModel(newName);
         classConceptEditModel.setIdentifier("CUSTOM-ID-123");
 
-        String expectedIri = DEFAULT_NS + "pojem/custom-id-123";
+        String expectedIri = DEFAULT_NS + "pojem/new-name-d1b";
 
         ConceptEditor.EditResult result =
                 conceptEditor.editConcept(oldIri, classConceptEditModel, model, null);

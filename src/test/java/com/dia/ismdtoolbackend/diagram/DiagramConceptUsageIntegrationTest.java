@@ -24,10 +24,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,7 +39,7 @@ import static org.mockito.Mockito.when;
  *
  * <p>The question sounds like one lookup but is three, because canvas membership is recorded in three
  * different places: a TŘÍDA is a {@code diagram_nodes} row, a VZTAH is a {@code diagram_edges} row keyed
- * by its own IRI, and a VLASTNOST is an entry inside its host class's {@code visible_properties_json}.
+ * by its own IRI, and a VLASTNOST is a row in a placed node of its domain class that has not hidden it.
  * A test that only covers classes would pass while the feature silently reports nothing for two thirds
  * of the concepts it is asked about, so each shape is asserted on its own.
  *
@@ -46,6 +48,8 @@ import static org.mockito.Mockito.when;
  */
 @DiagramServiceIT
 class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
+
+    private static final Predicate<String> ALL_VISIBLE = slug -> true;
 
     private static final String GRAPH = "https://slovnik.gov.cz/usage";
     private static final String SLUG = "usage-ontology";
@@ -91,7 +95,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
     void classOnACanvas_isReportedAsANode() {
         Long diagramId = diagram("Hlavní diagram", d -> node(d, CLASS_IRI));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         assertThat(usage.placements()).singleElement().satisfies(p -> {
             assertThat(p.diagramId()).isEqualTo(diagramId);
@@ -109,7 +113,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
     void relationshipOnACanvas_isReportedAsAnEdge() {
         Long diagramId = diagram("Vztahový pohled", d -> edge(d, VZTAH_IRI));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VZTAH_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VZTAH_IRI), ALL_VISIBLE);
 
         assertThat(usage.placements()).singleElement().satisfies(p -> {
             assertThat(p.diagramId()).isEqualTo(diagramId);
@@ -118,15 +122,16 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
     }
 
     /**
-     * A VLASTNOST is neither node nor edge: it is drawn as a row inside its host class's cell, so its
-     * membership lives in that node's visible-properties list. The host is reported because otherwise
-     * the user is told "it is on this diagram" with no way to find it.
+     * A VLASTNOST is neither node nor edge: it is drawn as a row inside its domain class's cell, so it is on
+     * every diagram that places that class. The host is reported because otherwise the user is told "it is
+     * on this diagram" with no way to find it.
      */
     @Test
     void propertyOnACanvas_isReportedAsAPropertyRowWithItsHostClass() {
-        Long diagramId = diagram("Vlastnostní pohled", d -> node(d, CLASS_IRI, List.of(VLASTNOST_IRI)));
+        liveDomain(CLASS_IRI);
+        Long diagramId = diagram("Vlastnostní pohled", d -> node(d, CLASS_IRI));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VLASTNOST_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VLASTNOST_IRI), ALL_VISIBLE);
 
         assertThat(usage.placements()).singleElement().satisfies(p -> {
             assertThat(p.diagramId()).isEqualTo(diagramId);
@@ -137,20 +142,45 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         });
     }
 
-    /**
-     * The property's host node existing is NOT enough — the class must actually list the property. An
-     * uncurated class shows no rows, so reporting it would send the user to a diagram that does not
-     * draw the concept at all.
-     */
+    /** A diagram without the property's domain class does not draw it, whatever its lists say. */
     @Test
-    void propertyNotListedByItsHostClass_isNotReported() {
-        diagram("Nekurátorovaný", d -> node(d, CLASS_IRI, List.of(OTHER_CLASS_IRI)));
+    void propertyWhoseDomainClassIsNotPlaced_isNotReported() {
+        liveDomain(CLASS_IRI);
+        diagram("Bez domény", d -> node(d, OTHER_CLASS_IRI, List.of(VLASTNOST_IRI)));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VLASTNOST_IRI));
+        assertThat(usageService.usageForSlug(slugOf(VLASTNOST_IRI), ALL_VISIBLE).placements()).isEmpty();
+    }
 
-        assertThat(usage.placements())
-                .as("a node whose list omits the property does not draw it")
-                .isEmpty();
+    /** A domain class that hid the property does not draw it. */
+    @Test
+    void propertyHiddenByItsDomainClass_isNotReported() {
+        liveDomain(CLASS_IRI);
+        diagram("Skrytá", d -> hiddenNode(d, CLASS_IRI, List.of(OTHER_CLASS_IRI, VLASTNOST_IRI)));
+
+        assertThat(usageService.usageForSlug(slugOf(VLASTNOST_IRI), ALL_VISIBLE).placements()).isEmpty();
+    }
+
+    /** A domain staged onto another class moves the row there on that diagram only. */
+    @Test
+    void propertyStagedOntoAnotherClass_isReportedInThatClass() {
+        liveDomain(CLASS_IRI);
+        Long staged = diagram("Přesunutá", d -> {
+            node(d, CLASS_IRI);
+            node(d, OTHER_CLASS_IRI);
+        });
+        Long untouched = diagram("Původní", d -> {
+            node(d, CLASS_IRI);
+            node(d, OTHER_CLASS_IRI);
+        });
+        DiagramPendingEdit move = new DiagramPendingEdit();
+        move.setDomain(OTHER_CLASS_IRI);
+        stage(staged, VLASTNOST_IRI, move);
+
+        assertThat(usageService.usageForSlug(slugOf(VLASTNOST_IRI), ALL_VISIBLE).placements())
+                .extracting(p -> p.diagramId(), p -> p.hostClass().iri(), p -> p.pending())
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(staged, OTHER_CLASS_IRI, true),
+                        org.assertj.core.groups.Tuple.tuple(untouched, CLASS_IRI, false));
     }
 
     // ---- the answer's shape ----------------------------------------------------------------------
@@ -160,7 +190,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
     void conceptOnNoCanvas_returnsEmptyPlacements_notAnError() {
         diagram("Jiný diagram", d -> node(d, OTHER_CLASS_IRI));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         assertThat(usage.conceptIri()).isEqualTo(CLASS_IRI);
         assertThat(usage.conceptName()).containsEntry("cs", "Zaměstnanec");
@@ -170,7 +200,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
     /** A concept on nothing must not pay for a hierarchy fetch — the empty answer is decided in PG. */
     @Test
     void conceptOnNoCanvas_doesNotTouchTheGraph() {
-        usageService.usageForSlug(slugOf(CLASS_IRI));
+        usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         verify(tdb2, never()).fetchConceptHierarchy(any(), any());
         verify(resolutionEngine, never()).resolveAll(any());
@@ -178,7 +208,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
 
     @Test
     void unknownSlug_isRejected() {
-        assertThatThrownBy(() -> usageService.usageForSlug("neexistujici-pojem"))
+        assertThatThrownBy(() -> usageService.usageForSlug("neexistujici-pojem", ALL_VISIBLE))
                 .isInstanceOf(EntityNotFoundException.class);
     }
 
@@ -188,7 +218,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         Long first = diagram("První", d -> node(d, CLASS_IRI));
         Long second = diagram("Druhý", d -> node(d, CLASS_IRI));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         assertThat(usage.placements()).extracting(DiagramConceptUsageDto.Placement::diagramId)
                 .containsExactlyInAnyOrder(first, second);
@@ -205,7 +235,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         diagram("B", d -> node(d, CLASS_IRI));
         diagram("C", d -> node(d, CLASS_IRI));
 
-        usageService.usageForSlug(slugOf(CLASS_IRI));
+        usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         verify(tdb2).fetchConceptHierarchy(any(), any());
         verify(resolutionEngine).resolveAll(any());
@@ -220,7 +250,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
                 new ConceptHierarchyLinks(List.of(PARENT_CLASS_IRI), List.of()));
         diagram("S hierarchií", d -> node(d, CLASS_IRI));
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         assertThat(usage.placements()).singleElement().satisfies(p -> {
             assertThat(p.broader()).singleElement()
@@ -245,7 +275,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         overlay.setBroaderConcept(List.of(OTHER_CLASS_IRI));
         stage(staged, VZTAH_IRI, overlay);
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VZTAH_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VZTAH_IRI), ALL_VISIBLE);
 
         assertThat(placement(usage, staged)).satisfies(p -> {
             assertThat(p.broader()).singleElement()
@@ -273,7 +303,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         overlay.setDomain(OTHER_CLASS_IRI);          // domain staged; hierarchy untouched
         stage(diagramId, VZTAH_IRI, overlay);
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VZTAH_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(VZTAH_IRI), ALL_VISIBLE);
 
         assertThat(placement(usage, diagramId)).satisfies(p -> {
             assertThat(p.domain()).isNotNull();
@@ -294,7 +324,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         overlay.setBroaderConcept(List.of());
         stage(diagramId, CLASS_IRI, overlay);
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         assertThat(placement(usage, diagramId).broader())
                 .as("staged [] clears the predicate rather than falling back to live")
@@ -318,7 +348,7 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         otherDiagram.setBroaderConcept(List.of(OTHER_CLASS_IRI));
         stage(theirs, CLASS_IRI, otherDiagram);        // same concept, different diagram
 
-        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI));
+        DiagramConceptUsageDto usage = usageService.usageForSlug(slugOf(CLASS_IRI), ALL_VISIBLE);
 
         assertThat(placement(usage, mine).pending())
                 .as("neither staged edit belongs to (this diagram, this concept)")
@@ -364,6 +394,21 @@ class DiagramConceptUsageIntegrationTest extends PostgresIntegrationTestBase {
         n.setPosY(0.0);
         n.setVisibleProperties(visibleProperties);
         diagram.addNode(n);
+    }
+
+    private void hiddenNode(DiagramEntity diagram, String conceptIri, List<String> hiddenProperties) {
+        DiagramNodeEntity n = new DiagramNodeEntity();
+        n.setConceptIri(conceptIri);
+        n.setPosX(0.0);
+        n.setPosY(0.0);
+        n.setHiddenProperties(hiddenProperties);
+        diagram.addNode(n);
+    }
+
+    /** The VLASTNOST's live {@code rdfs:domain}. */
+    private void liveDomain(String domain) {
+        when(tdb2.fetchConceptHierarchy(eq(VLASTNOST_IRI), any()))
+                .thenReturn(new ConceptHierarchyLinks(List.of(), List.of(), domain));
     }
 
     /** A VZTAH edge is keyed by its own concept IRI — that IS its canvas membership. */

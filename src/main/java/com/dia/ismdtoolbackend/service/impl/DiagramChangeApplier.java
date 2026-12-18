@@ -20,6 +20,7 @@ import com.dia.ismdtoolbackend.repository.DiagramEdgeRepository;
 import com.dia.ismdtoolbackend.repository.DiagramPendingEditRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
 import com.dia.ismdtoolbackend.service.ConceptService;
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.rdf.model.Model;
@@ -35,7 +36,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -69,12 +73,43 @@ public class DiagramChangeApplier {
     }
 
     /**
+     * The NKD answers the concept edit of this change needs, fetched now: call it outside any transaction,
+     * before {@link #applyChange}. Reads only. Whatever stops the change (no staged row, an unknown concept,
+     * a missing permission) is left for {@code applyChange} to report: this answers {@link NkdLookup#none()},
+     * and a staged edit that changes in between is answered as NKD not answering, never as "not published".
+     */
+    public NkdLookup prefetchNkd(Long diagramId, String conceptIri) {
+        try {
+            DiagramPendingEditEntity staged = pendingEditRepository
+                    .findByDiagramIdAndConceptIri(diagramId, conceptIri)
+                    .orElse(null);
+            if (staged == null || staged.getPendingEdit() == null) {
+                return NkdLookup.none();
+            }
+            DiagramPendingEdit overlay = staged.getPendingEdit();
+            if (classify(overlay, null) == DiagramOp.CONVERT_TO_HIERARCHY) {
+                DiagramPendingEdit.ConvertToHierarchy marker = overlay.getConvertToHierarchy();
+                ConceptMetadataEntity targetClass =
+                        conceptMetadataRepository.findByConceptIri(marker.getAddBroaderOn()).orElse(null);
+                return targetClass == null ? NkdLookup.none()
+                        : conceptService.prefetchEdit(targetClass.getId(), addBroaderEdit(targetClass, marker));
+            }
+            ConceptMetadataEntity concept = conceptMetadataRepository.findByConceptIri(conceptIri).orElse(null);
+            return concept == null ? NkdLookup.none()
+                    : conceptService.prefetchEdit(concept.getId(), buildEdit(overlay, concept.getConceptType()));
+        } catch (RuntimeException e) {
+            log.debug("No NKD prefetch for {} on diagram {}: {}", conceptIri, diagramId, e.getMessage());
+            return NkdLookup.none();
+        }
+    }
+
+    /**
      * Applies one concept's staged edit in a fresh transaction and clears it on success, throwing on any
      * failure for the caller to record as {@code failed}. Addressed by {@code (diagram, conceptIri)}, so a
-     * staged edit need not have a node.
+     * staged edit need not have a node. Reads NKD only through {@code nkd}, from {@link #prefetchNkd}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Outcome applyChange(Long diagramId, String conceptIri) {
+    public Outcome applyChange(Long diagramId, String conceptIri, NkdLookup nkd) {
         DiagramPendingEditEntity staged = pendingEditRepository
                 .findByDiagramIdAndConceptIri(diagramId, conceptIri)
                 .orElse(null);
@@ -84,15 +119,17 @@ public class DiagramChangeApplier {
             return new Outcome(null, Outcome.Kind.NOTHING_STAGED);
         }
         DiagramPendingEdit overlay = staged.getPendingEdit();
-        DiagramOp op = classify(overlay);
 
         ConceptMetadataEntity concept =
                 conceptMetadataRepository.findByConceptIri(conceptIri).orElse(null);
         if (concept == null) {
-            return new Outcome(op, Outcome.Kind.SKIPPED_STALE);
+            return new Outcome(classify(overlay, null), Outcome.Kind.SKIPPED_STALE);
         }
+        DiagramOp op = classify(overlay, concept.getConceptType());
         String ontologyGraphName = staged.getOntologyMetadata().getGraphName();
         requireGraphMatches(ontologyGraphName, concept.getGraphName(), concept.getConceptIri());
+        // Before the stale check: a field the type cannot hold stays wrong after a reload.
+        DiagramOverlayFields.requireApplicable(overlay, concept.getConceptType(), concept.getConceptIri());
 
         if (isStaleBase(concept, overlay)) {
             throw new DiagramStaleBaseException("Pojem byl mezitím upraven; načtěte diagram znovu.");
@@ -106,11 +143,11 @@ public class DiagramChangeApplier {
         List<EdgeRekey> rekeys = plannedEdgeRekeys(diagramId, concept, overlay);
 
         if (op == DiagramOp.CONVERT_TO_HIERARCHY) {
-            applyConvertToHierarchy(overlay, concept, ontologyGraphName);
+            applyConvertToHierarchy(overlay, concept, ontologyGraphName, nkd);
         } else {
             // Re-asserted here: a row staged earlier could name a concept that has since moved graphs.
             requireResolvedIriIsOwnGraph(ontologyGraphName, overlay.getDomain());
-            conceptService.editConcept(concept.getId(), buildEdit(overlay, concept.getConceptType()));
+            conceptService.editConcept(concept.getId(), buildEdit(overlay, concept.getConceptType()), nkd);
         }
         applyEdgeRekeys(rekeys);
         // Applied to RDF, so the staged row has served its purpose.
@@ -246,7 +283,7 @@ public class DiagramChangeApplier {
      * broader-edit too.
      */
     private void applyConvertToHierarchy(DiagramPendingEdit overlay, ConceptMetadataEntity vztah,
-                                         String diagramGraphName) {
+                                         String diagramGraphName, NkdLookup nkd) {
         DiagramPendingEdit.ConvertToHierarchy marker = overlay.getConvertToHierarchy();
         List<String> related =
                 jenaTDB2Repository.findRelatedConceptUris(vztah.getConceptIri(), vztah.getGraphName());
@@ -261,12 +298,18 @@ public class DiagramChangeApplier {
         // addBroaderOn is EDITED and must be ours; broader is only referenced, so it may be foreign.
         requireGraphMatches(diagramGraphName, targetClass.getGraphName(), targetClass.getConceptIri());
 
+        conceptService.editConcept(targetClass.getId(), addBroaderEdit(targetClass, marker), nkd);
+
+        conceptService.deleteConcept(vztah.getId());
+    }
+
+    /** Op 6's edit of the target class: its broader set with the marker's broader added. */
+    private ClassConceptEditModel addBroaderEdit(ConceptMetadataEntity targetClass,
+                                                 DiagramPendingEdit.ConvertToHierarchy marker) {
         ClassConceptEditModel addBroader = new ClassConceptEditModel();
         addBroader.setConceptType(ConceptType.TRIDA.getValue());
         addBroader.setBroaderConcept(mergedBroaderFor(targetClass, marker.getBroader()));
-        conceptService.editConcept(targetClass.getId(), addBroader);
-
-        conceptService.deleteConcept(vztah.getId());
+        return addBroader;
     }
 
     /**
@@ -309,13 +352,12 @@ public class DiagramChangeApplier {
      * express it.
      *
      * <p>An unresolvable IRI carrying our own graph's scheme is a different thing entirely: it was ours and
-     * the concept has since been deleted. Nothing downstream would catch it — {@code ConceptInputValidator}
-     * has no {@code domain}/{@code range} rule, and {@code validateConceptInGraph} asserts only the subject
-     * — so the edit would write a dangling {@code rdfs:domain} and the canvas would draw the property on a
-     * class that no longer exists. Staled instead, which tells the user to re-point and restage.
+     * the concept has since been deleted. The concept edit would refuse it too ({@code ConceptInputValidator
+     * .requireKnownReferences}, as {@code VALIDATION}); staled here first, which tells the user the canvas is
+     * out of date and to re-point and restage.
      *
      * <p>Applied to {@code domain} only — a {@code range} or hierarchy target is referenced rather than
-     * written, so a foreign one is legitimate.
+     * written, so a foreign one is legitimate; an own deleted one is left to the concept edit.
      */
     private void requireResolvedIriIsOwnGraph(String diagramGraphName, String conceptIri) {
         if (conceptIri == null) {
@@ -346,31 +388,39 @@ public class DiagramChangeApplier {
     // ---- op classification ----------------------------------------------------------------------
 
     /**
-     * Infers the op from the overlay's fields alone — the concept's type is deliberately not consulted,
-     * since the work-list classifies staged rows in one read and reaching the type would cost a query per
-     * row (see {@code DiagramMaterializeService.orderedWorkList}).
-     *
-     * <p>That makes the last branch a fallthrough bucket rather than a precise label. Op 4 and 5
-     * (change-parent, set-domain) are genuinely indistinguishable here — both carry only a domain on a
-     * VLASTNOST — but a <em>domain-only edit on a VZTAH</em> also lands there and reports as
-     * {@code CHANGE_PROPERTY_PARENT}, which names the wrong shape.
-     *
-     * <p><b>Label only.</b> The op is reporting metadata; the RDF written is driven by
-     * {@code buildEdit(overlay, conceptType)}, which does see the type, so nothing is misapplied. Fixing the
-     * label properly needs a new {@code DiagramOp} constant plus a concept-type lookup in the ordering path
-     * — a real trade against that single-read design, not a rename.
+     * Names the op from the overlay's fields and the concept's type. The op is reporting metadata, and op 6's
+     * place last in the work-list; the RDF written is driven by {@code buildEdit}. Op 6 needs no type, so a
+     * caller that only asks "is this op 6" may pass null; with no type, one end of a VZTAH reports as
+     * {@code CHANGE_PROPERTY_PARENT}.
      */
-    DiagramOp classify(DiagramPendingEdit overlay) {
+    DiagramOp classify(DiagramPendingEdit overlay, ConceptType type) {
         if (overlay.getConvertToHierarchy() != null) {
             return DiagramOp.CONVERT_TO_HIERARCHY;
         }
         if (overlay.getDomain() != null && overlay.getRange() != null) {
             return DiagramOp.SWAP_DIRECTION;
         }
+        if (type == ConceptType.VZTAH && (overlay.getDomain() != null || overlay.getRange() != null)) {
+            return DiagramOp.CHANGE_RELATIONSHIP_END;
+        }
         if (overlay.getBroaderConcept() != null || overlay.getExactMatch() != null) {
             return DiagramOp.CHANGE_HIERARCHY_TYPE;
         }
         return DiagramOp.CHANGE_PROPERTY_PARENT;
+    }
+
+    /** The stored type of each IRI that has a concept row, in one query; the work-list classifies with it. */
+    Map<String, ConceptType> typesOf(Collection<String> conceptIris) {
+        if (conceptIris.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, ConceptType> types = new HashMap<>();
+        for (ConceptMetadataEntity concept : conceptMetadataRepository.findByConceptIriIn(List.copyOf(conceptIris))) {
+            if (concept.getConceptType() != null) {
+                types.put(concept.getConceptIri(), concept.getConceptType());
+            }
+        }
+        return types;
     }
 
     // ---- field-scoped edit model ----------------------------------------------------------------

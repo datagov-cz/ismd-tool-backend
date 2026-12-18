@@ -1,6 +1,6 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +26,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("exactMatch produces ekvivalentní-pojem array")
     void exactMatch_producesArray() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         addExactMatch(concept, model, "http://eurovoc.europa.eu/100157");
         ModelStructure structure = createModelStructure(model);
@@ -43,7 +43,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("Multiple exactMatch values accumulate")
     void multipleExactMatches() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         addExactMatch(concept, model, "http://eurovoc.europa.eu/100157");
         addExactMatch(concept, model, "http://example.org/other");
@@ -59,7 +59,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("definující-ustanovení produces resource array")
     void definujiciUstanoveni() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         Resource law = model.createResource("https://zakon.example.org/sb/89-2012/par/23");
         addSourceProperty(concept, model, DEFINUJICI_USTANOVENI, law);
@@ -76,7 +76,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("související-ustanovení produces resource array")
     void souvisejiciUstanoveni() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         Resource law = model.createResource("https://zakon.example.org/sb/89-2012/par/24");
         addSourceProperty(concept, model, SOUVISEJICI_USTANOVENI, law);
@@ -90,7 +90,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("Non-legislative source with digital document object")
     void nonLegislativeSource_withDigitalDoc() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         Resource doc = addDigitalDocument(model, TEST_POJEM_NS + "doc1", "Dokument A", "https://example.org/doc.pdf");
 
@@ -111,7 +111,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("Digital document object has correct structure")
     void digitalDocumentStructure() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "test-dd", "TestDD");
         Resource doc = addDigitalDocument(model, "https://example.org/doc/1",
                 "Testovací dokument", "Popis dokumentu", "https://example.org/files/doc.pdf");
@@ -142,7 +142,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("No exactMatch → field absent")
     void noExactMatch_fieldAbsent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         ModelStructure structure = createModelStructure(model);
 
@@ -154,7 +154,7 @@ class ConceptSourcePropertyTest {
     @Test
     @DisplayName("No source properties → fields absent")
     void noSourceProperties_fieldsAbsent() {
-        OntModel model = createDefaultModel();
+        Model model = createDefaultModel();
         Resource concept = addOwlClass(model, "osoba", "Osoba");
         ModelStructure structure = createModelStructure(model);
 

@@ -18,7 +18,7 @@ import java.util.Set;
 import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 import static com.dia.ismdtoolbackend.constants.ExportConstants.Common.DEFAULT_LANG;
 import static com.dia.ismdtoolbackend.utility.editor.ConceptEditStatements.*;
-import static com.dia.ismdtoolbackend.utility.editor.RdfLangValues.removeAllByPredicate;
+import static com.dia.ismdtoolbackend.utility.RdfLangValues.removeAllByPredicate;
 
 /** Edits the legal and non-legal sources of a concept. */
 @Slf4j

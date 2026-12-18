@@ -49,11 +49,12 @@ class FullSchemaPostgresValidationTest extends PostgresIntegrationTestBase {
      * The graph_name index changesets guard themselves with an {@code indexExists} precondition and
      * {@code MARK_RAN}, so a misspelled table or column would silently mark itself applied and create
      * nothing — booting is not proof the index landed. graph_name backs {@code findByGraphName} on
-     * nearly every read path and, unlike slug/concept_iri, has no UNIQUE constraint to index it.
+     * nearly every read path; on ontologies its index is the unique constraint's.
      */
     @Test
     void graphNameIndexesExist() {
-        assertThat(countIndex("ontologies", "idx_ontologies_graph_name")).isEqualTo(1);
+        assertThat(countIndex("ontologies", "uq_ontologies_graph_name")).isEqualTo(1);
+        assertThat(countIndex("ontologies", "idx_ontologies_graph_name")).isZero();
         assertThat(countIndex("concepts", "idx_concepts_graph_name")).isEqualTo(1);
     }
 

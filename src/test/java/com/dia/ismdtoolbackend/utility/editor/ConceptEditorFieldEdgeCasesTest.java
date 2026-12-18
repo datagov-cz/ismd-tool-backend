@@ -1,6 +1,7 @@
 package com.dia.ismdtoolbackend.utility.editor;
 
 import com.dia.ismdtoolbackend.ofn.OfnIris;
+import com.dia.ismdtoolbackend.testsupport.fixtures.Texts;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.concept.ClassConceptEditModel;
@@ -414,6 +415,142 @@ class ConceptEditorFieldEdgeCasesTest {
         Resource linked = model.getResource(iri).getProperty(instanceDefinedBy).getObject().asResource();
         assertThat(linked.getProperty(datasetProp).getObject().asResource().getURI())
                 .isEqualTo("https://data.gov.cz/zdroj/datové-sady/17651921/5ccc4289");
+    }
+
+    // ---- a číselník shared by several classes of the vocabulary ----
+
+    private static final String SHARED = "https://data.mvcr.gov.cz/zdroj/číselníky/sdílený";
+    private static final String SHARED_DATASET = "https://data.gov.cz/zdroj/datové-sady/sdílená";
+
+    /** Two classes linked to one číselník; returns the číselník. */
+    private Resource seedSharedCodeList(String iri, String otherIri) {
+        seedNamedCodeList(seedClass(iri), SHARED, SHARED_DATASET);
+        return seedNamedCodeList(seedClass(otherIri), SHARED, SHARED_DATASET);
+    }
+
+    private ClassConceptEditModel codeListEdit(String codeListIri, String dataset) {
+        ClassConceptEditModel m = classModel();
+        m.setCodeListIri(codeListIri);
+        m.setCodeListDataset(dataset);
+        return m;
+    }
+
+    private void assertCodeListIntact(Resource codeList, String dataset) {
+        assertThat(codeList.hasProperty(RDF.type, model.getResource(OFN_NAMESPACE_LEGAL + CISELNIK))).isTrue();
+        assertThat(codeList.listProperties(model.createProperty(OFN_NAMESPACE_LEGAL + MA_V_NKOD_ZASTRESUJICI_DATOVOU_SADU))
+                .mapWith(st -> st.getResource().getURI()).toList()).containsExactly(dataset);
+    }
+
+    @Test
+    void sharedCodeList_clearingItOnOneClassKeepsItForTheOther() {
+        String iri = DEFAULT_NS + "shared-clear";
+        String other = DEFAULT_NS + "shared-clear-other";
+        Resource codeList = seedSharedCodeList(iri, other);
+
+        editor.editConcept(iri, codeListEdit("", ""), model, null);
+
+        Property link = model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM);
+        assertThat(model.getResource(iri).hasProperty(link)).isFalse();
+        assertThat(model.getResource(other).hasProperty(link, codeList)).isTrue();
+        assertCodeListIntact(codeList, SHARED_DATASET);
+    }
+
+    @Test
+    void sharedCodeList_switchingOneClassAwayKeepsItForTheOther() {
+        String iri = DEFAULT_NS + "shared-switch";
+        Resource codeList = seedSharedCodeList(iri, DEFAULT_NS + "shared-switch-other");
+
+        editor.editConcept(iri, codeListEdit("https://data.mvcr.gov.cz/zdroj/číselníky/novy",
+                "https://data.gov.cz/zdroj/datové-sady/nova"), model, null);
+
+        assertCodeListIntact(codeList, SHARED_DATASET);
+    }
+
+    @Test
+    void sharedCodeList_clearingItTogetherWithARenameKeepsItForTheOther() {
+        String iri = DEFAULT_NS + "shared-rename";
+        Resource codeList = seedSharedCodeList(iri, DEFAULT_NS + "shared-rename-other");
+        ClassConceptEditModel m = codeListEdit("", "");
+        m.setNameModel(Texts.name("cs", "Přejmenovaná třída"));
+
+        String renamed = editor.editConcept(iri, m, model, null).newConceptIRI;
+
+        assertThat(renamed).isNotEqualTo(iri);
+        assertThat(model.getResource(renamed).hasProperty(
+                model.createProperty(OFN_NAMESPACE + MA_INSTANCE_DEFINOVANE_CISELNIKEM))).isFalse();
+        assertCodeListIntact(codeList, SHARED_DATASET);
+    }
+
+    @Test
+    void sharedCodeList_isRemovedWithItsLastLink() {
+        String iri = DEFAULT_NS + "shared-last";
+        String other = DEFAULT_NS + "shared-last-other";
+        Resource codeList = seedSharedCodeList(iri, other);
+
+        editor.editConcept(iri, codeListEdit("", ""), model, null);
+        editor.editConcept(other, codeListEdit("", ""), model, null);
+
+        assertThat(model.containsResource(codeList)).isFalse();
+    }
+
+    @Test
+    void sharedCodeList_aNewDatasetReplacesTheOldOne() {
+        String iri = DEFAULT_NS + "shared-dataset";
+        Resource codeList = seedSharedCodeList(iri, DEFAULT_NS + "shared-dataset-other");
+
+        editor.editConcept(iri, codeListEdit(SHARED, "https://data.gov.cz/zdroj/datové-sady/nova"), model, null);
+
+        assertCodeListIntact(codeList, "https://data.gov.cz/zdroj/datové-sady/nova");
+    }
+
+    @Test
+    void sharedCodeList_joiningItWithANewDatasetReplacesTheOldOne() {
+        String iri = DEFAULT_NS + "shared-join";
+        seedClass(iri);
+        Resource codeList = seedNamedCodeList(seedClass(DEFAULT_NS + "shared-join-other"), SHARED, SHARED_DATASET);
+
+        editor.editConcept(iri, codeListEdit(SHARED, "https://data.gov.cz/zdroj/datové-sady/nova"), model, null);
+
+        assertCodeListIntact(codeList, "https://data.gov.cz/zdroj/datové-sady/nova");
+    }
+
+    @Test
+    void codeList_savingItUnchangedStagesNothing() {
+        String iri = DEFAULT_NS + "codelist-unchanged";
+        seedNamedCodeList(seedClass(iri), SHARED, SHARED_DATASET);
+
+        ConceptEditor.EditResult result = editor.editConcept(iri, codeListEdit(SHARED, SHARED_DATASET), model, null);
+
+        assertThat(result.statementsToAdd).isEmpty();
+        assertThat(result.statementsToRemove).isEmpty();
+    }
+
+    /** The last other link may be deleted before this edit reaches the store, and the číselník with it. */
+    @Test
+    void sharedCodeList_joiningItStagesAllItsStatements() {
+        String iri = DEFAULT_NS + "shared-join-full";
+        seedClass(iri);
+        seedNamedCodeList(seedClass(DEFAULT_NS + "shared-join-full-other"), SHARED, SHARED_DATASET);
+
+        ConceptEditor.EditResult result = editor.editConcept(iri, codeListEdit(SHARED, SHARED_DATASET), model, null);
+
+        assertThat(result.statementsToAdd).hasSize(3);
+        assertThat(result.statementsToRemove).isEmpty();
+    }
+
+    /** Nothing stops a číselník IRI from being a concept's own IRI; the concept must survive the link's removal. */
+    @Test
+    void codeListThatIsAlsoAConcept_losesOnlyItsCodeListStatements() {
+        String iri = DEFAULT_NS + "codelist-concept";
+        String concept = DEFAULT_NS + "a-concept";
+        seedNamedCodeList(seedClass(iri), concept, SHARED_DATASET);
+        Resource asConcept = seedClass(concept);
+
+        editor.editConcept(iri, codeListEdit("", ""), model, null);
+
+        assertThat(asConcept.hasProperty(RDF.type, OWL2.Class)).isTrue();
+        assertThat(asConcept.hasProperty(SKOS.prefLabel)).isTrue();
+        assertThat(asConcept.hasProperty(RDF.type, model.getResource(OFN_NAMESPACE_LEGAL + CISELNIK))).isFalse();
     }
 
     // ---- code-list completeness: both IRIs are mandatory together (class only) ----

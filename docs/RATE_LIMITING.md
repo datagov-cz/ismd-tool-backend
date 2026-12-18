@@ -30,7 +30,7 @@ ingress may append internal addresses. The frontend passes the header on unchang
 | Layer | Where | What it limits | Status |
 |---|---|---|---|
 | WAF rule `RateLimitPerClientIp` | App Gateway, `ismd-infrastructure/modules/shared_global/waf_policy.tf` | Every request, 600 per minute per client IP (`shared-global/main.tf`) | On |
-| Backend limiter | tool-backend, this repo | The expensive public endpoints, per endpoint group, per user or client IP | Off until switched on (below) |
+| Backend limiter | tool-backend, this repo | Any endpoint group set in configuration, per user or client IP | Off until switched on (below) |
 
 The WAF rule stops floods. The backend limiter protects the shared upstream budgets (above all the e-Sbírka
 REST key, which allows one call per 20 ms for the whole application) with limits per endpoint group, far below
@@ -46,12 +46,17 @@ REST key, which allows one call per 20 ms for the whole application) with limits
 | `resolve` | `/api/ontology/concepts/resolve` | 30 per minute |
 | `search` | `/api/search/**`, `/api/nkd/**`, `/api/nkod/**`, `/api/rpp/*/search` | 120 per minute |
 
-Only the public and search security chains are limited. Endpoints that need a login are not.
+The limiter runs on every endpoint; the groups alone decide what is limited, so any path can be limited by
+configuration (see "Changing the groups"). A request counts against at most one group, the first that matches:
+keep the groups' paths from overlapping.
 
 A caller is:
 
-- on `/api/search`, the signed-in user (Keycloak `sub`) when the request carries a token;
+- the signed-in user (Keycloak `sub`) on endpoints that require a login, and on `/api/search` when the request
+  carries a token;
 - otherwise the client IP found in `X-Forwarded-For` (the public endpoints never read the token).
+
+On endpoints that require a login, a request without a valid token is refused with `401` before it is counted.
 
 Over the limit, the response is `429` with a `Retry-After` header (seconds) and the usual error body:
 
@@ -88,6 +93,29 @@ Set as environment variables on the backend container app (`ismd-infrastructure/
 
 The default private ranges are
 `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.0.0/8,::1/128,fc00::/7`.
+
+Every setting of the limiter (`rate-limit.*` in `application.properties`) can also be set by an environment
+variable named by Spring's rule: upper case, `.` → `_`, dashes dropped. Those without a variable in the table:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RATELIMIT_MAXTRACKEDCALLERS` | `100000` | Most callers counted at once; the least recently seen are dropped first |
+| `RATELIMIT_GROUPS_<NAME>_PATHS` | see "What it limits" | Comma-separated path patterns of group `<name>`, inside the backend (no `/popisujeme`) |
+| `RATELIMIT_GROUPS_<NAME>_LIMIT` | see "What it limits" | Requests per period per caller; also the burst size |
+| `RATELIMIT_GROUPS_<NAME>_PERIOD` | `1m` | Period of the budget, e.g. `30s`, `5m`, `1h` |
+
+### Changing the groups
+
+No code change or new image is needed, only a new revision with changed variables. Settings are read at startup.
+
+- **Change an existing group** (`esbirka`, `resolve`, `search`): set its `_PATHS`, `_LIMIT` or `_PERIOD`
+  variable, e.g. `RATELIMIT_GROUPS_ESBIRKA_PERIOD=30s`.
+- **Add a group**: set at least `_PATHS` and `_LIMIT` under a new name (letters and digits only), e.g.
+  `RATELIMIT_GROUPS_UPLOAD_PATHS=/api/ontology/upload` and `RATELIMIT_GROUPS_UPLOAD_LIMIT=10`. It is added to
+  the groups above. A group without paths or with a limit below 1 stops the backend from starting, with the
+  group's name in the error.
+- **Take an endpoint out of limiting**: point its group's `_PATHS` at the paths that should stay limited. A
+  group cannot be deleted by a variable.
 
 ### Switching it on
 

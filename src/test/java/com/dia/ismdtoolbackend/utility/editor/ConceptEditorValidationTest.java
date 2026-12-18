@@ -155,7 +155,6 @@ class ConceptEditorValidationTest {
     void validEdit_isAccepted() {
         // A clean edit with no invalid inputs passes validation and applies.
         ClassConceptEditModel m = baseModel();
-        m.setInTezaurus(Boolean.TRUE);
         ConceptEditor.EditResult result = conceptEditor.editConcept(conceptIri, m, model, null);
         assertThat(result).isNotNull();
     }

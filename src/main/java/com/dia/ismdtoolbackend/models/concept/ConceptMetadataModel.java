@@ -9,7 +9,7 @@ import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 @Getter
@@ -33,8 +33,9 @@ public class ConceptMetadataModel {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private ConceptSourceTag sourceTag;
 
-    private Boolean inTezaurus;
     private List<CommentModel> comments;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
+    /** Edit revision: send it back as {@code expectedRevision} when saving the concept. */
+    private Long revision;
 }

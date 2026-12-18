@@ -1,6 +1,5 @@
 package com.dia.ismdtoolbackend.utility.exporter.json;
 
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 
 import java.util.*;
@@ -18,7 +17,7 @@ final class ConceptPrivacyJsonMapper {
      * one that {@code TurtleFormatterUtil} rewrites it to and published vocabularies carry.
      */
     void addUstanoveniProperty(Resource concept, Map<String, Object> conceptObj,
-                                       OntModel ontModel) {
+                                       Model ontModel) {
         Set<String> provisions = new LinkedHashSet<>();
         for (String localName : List.of(USTANOVENI_NEVEREJNOST, USTANOVENI_LONG)) {
             Map<String, Object> read = new HashMap<>();

@@ -60,6 +60,7 @@ public enum ErrorCode {
     UPLOAD_IRI_TRAILING_SLASH_COLLISION(HttpStatus.BAD_REQUEST,
             "Nahraný soubor obsahuje IRI, která se liší pouze koncovým lomítkem."),
     UPLOAD_IN_PROGRESS(HttpStatus.CONFLICT, "Tento slovník se právě nahrává."),
+    UPLOAD_CONVERSION_FAILED(HttpStatus.BAD_REQUEST, "Soubor se nepodařilo převést na slovník dle OFN Slovníky."),
     UPLOAD_OFN_NONCONFORMANT(HttpStatus.BAD_REQUEST, "Nahraný slovník nesplňuje standard OFN Slovníky."),
     UPLOAD_CONCEPT_TYPE_CONFLICT(HttpStatus.BAD_REQUEST,
             "Nahraný slovník obsahuje pojmy typované zároveň jako vlastnost i vztah."),
@@ -82,6 +83,10 @@ public enum ErrorCode {
     VALIDATION_REPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Validační report se nepodařilo uložit nebo načíst."),
     VALIDATION_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Validační služba není momentálně dostupná."),
 
+    // Concurrent edit
+    EDIT_CONFLICT(HttpStatus.CONFLICT,
+            "Záznam mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu."),
+
     // Diagram
     DIAGRAM_VERSION_CONFLICT(HttpStatus.CONFLICT, "Diagram mezitím uložil někdo jiný."),
     DIAGRAM_NAME_CONFLICT(HttpStatus.CONFLICT, "Diagram s tímto názvem už ve slovníku existuje."),
@@ -92,16 +97,21 @@ public enum ErrorCode {
 
     // Storage and external services
     RDF_STORE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Operace nad úložištěm RDF selhala."),
+    RDF_DATA_MISSING(HttpStatus.INTERNAL_SERVER_ERROR, "Záznam existuje, ale jeho data v úložišti RDF chybí."),
     NKD_RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Záznam nebyl v Národním katalogu dat nalezen."),
     NKD_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Národní katalog dat není momentálně dostupný."),
     SPARQL_ENDPOINT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Data nejsou momentálně dostupná."),
     EXTERNAL_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Externí služba není momentálně dostupná."),
+    SERVER_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "Server je momentálně přetížený, zkuste to prosím za chvíli znovu."),
     EXTERNAL_SERVICE_REJECTED(HttpStatus.BAD_GATEWAY, "Externí služba požadavek odmítla."),
     EXTERNAL_SERVICE_INVALID_RESPONSE(HttpStatus.BAD_GATEWAY, "Externí služba vrátila neplatnou odpověď."),
 
     // Admin
     OUTBOX_ROW_NOT_RETRYABLE(HttpStatus.CONFLICT, "Záznam neexistuje nebo není ve stavu FAILED; není co opakovat."),
-    RECONCILIATION_IN_PROGRESS(HttpStatus.CONFLICT, "Kontrola konzistence již probíhá.");
+    RECONCILIATION_IN_PROGRESS(HttpStatus.CONFLICT, "Kontrola konzistence již probíhá."),
+    PUBLICATION_IN_PROGRESS(HttpStatus.CONFLICT, "Publikace již probíhá."),
+    PUBLICATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Publikace selhala; nic nebylo uloženo."),
+    PUBLICATION_FILE_PRUNED(HttpStatus.GONE, "Obsah souboru této publikace už není uložen.");
 
     private final HttpStatus status;
     private final String defaultMessage;

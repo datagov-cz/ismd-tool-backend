@@ -15,6 +15,7 @@ import org.mockito.ArgumentMatchers;
 
 import java.net.http.HttpClient;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
 
@@ -307,6 +308,45 @@ class NkdSparqlClientTest {
         assertThat(out).isEmpty();
     }
 
+    // ─── findPublishedAmong ─────────────────────────────────────────────────────
+
+    @Test
+    void findPublishedAmong_answeredWithNothingPublished_isAnEmptySet() {
+        stubEmptyTurtle();
+        assertThat(newClient(mock(OntologyDetailExtractor.class)).findPublishedAmong(List.of(CONCEPT_IRI)))
+                .contains(Set.of());
+    }
+
+    @Test
+    void findPublishedAmong_answeredWithAPublishedIri() {
+        stubTurtle("<" + CONCEPT_IRI + "> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> "
+                + "<http://www.w3.org/2004/02/skos/core#Concept> .");
+        assertThat(newClient(mock(OntologyDetailExtractor.class))
+                .findPublishedAmong(List.of(CONCEPT_IRI, CONCEPT_IRI_2)))
+                .contains(Set.of(CONCEPT_IRI));
+    }
+
+    @Test
+    void findPublishedAmong_upstreamFailure_isNoAnswer() {
+        WM.stubFor(any(anyUrl()).willReturn(com.github.tomakehurst.wiremock.client.WireMock.serverError()));
+        assertThat(newClient(mock(OntologyDetailExtractor.class)).findPublishedAmong(List.of(CONCEPT_IRI)))
+                .isEmpty();
+    }
+
+    @Test
+    void findPublishedAmong_endpointNotConfigured_isNoAnswer() {
+        assertThat(newUnconfiguredClient(mock(OntologyDetailExtractor.class))
+                .findPublishedAmong(List.of(CONCEPT_IRI)))
+                .isEmpty();
+    }
+
+    @Test
+    void getPublishedResourcesList_upstreamFailure_returnsEmptyList() {
+        WM.stubFor(any(anyUrl()).willReturn(com.github.tomakehurst.wiremock.client.WireMock.serverError()));
+        assertThat(newClient(mock(OntologyDetailExtractor.class)).getPublishedResourcesList(List.of(CONCEPT_IRI)))
+                .isEmpty();
+    }
+
     // ─── executeSelect ──────────────────────────────────────────────────────────
 
     @Test
@@ -385,6 +425,44 @@ class NkdSparqlClientTest {
         assertThat(out.get(CONCEPT_IRI).orElseThrow().ontologyIri()).isEqualTo(ONTOLOGY_IRI);
         // One HTTP call for the whole batch — the entire point.
         WM.verify(1, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void withRaw_returnsDetailAndOwnTriples_absentAsEmpty_inOneCall() {
+        OntologyDetailExtractor extractor = mock(OntologyDetailExtractor.class);
+        when(extractor.applyOFNTransformationsForNkd(ArgumentMatchers.any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+        OntologyDetailModel.ConceptDetailModel detail = mock(OntologyDetailModel.ConceptDetailModel.class);
+        when(extractor.extractConceptDetail(ArgumentMatchers.any(), ArgumentMatchers.eq(CONCEPT_IRI),
+                ArgumentMatchers.any())).thenReturn(detail);
+        stubTurtle("<" + CONCEPT_IRI + "> <" + IN_SCHEME + "> <" + ONTOLOGY_IRI + "> .");
+
+        var out = newClient(extractor).fetchPublishedConceptsWithRaw(List.of(CONCEPT_IRI, CONCEPT_IRI_2));
+
+        var found = out.get(CONCEPT_IRI).orElseThrow();
+        assertThat(found.concept().detail()).isEqualTo(detail);
+        assertThat(found.raw().size()).isEqualTo(1);
+        assertThat(out.get(CONCEPT_IRI_2)).isEmpty();
+        WM.verify(1, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void withRaw_aConceptThatCannotBeProcessedHasNoEntry_othersStay() {
+        OntologyDetailExtractor extractor = mock(OntologyDetailExtractor.class);
+        when(extractor.applyOFNTransformationsForNkd(ArgumentMatchers.any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+        OntologyDetailModel.ConceptDetailModel detail = mock(OntologyDetailModel.ConceptDetailModel.class);
+        when(extractor.extractConceptDetail(ArgumentMatchers.any(), ArgumentMatchers.eq(CONCEPT_IRI),
+                ArgumentMatchers.any())).thenThrow(new IllegalStateException("bad data"));
+        when(extractor.extractConceptDetail(ArgumentMatchers.any(), ArgumentMatchers.eq(CONCEPT_IRI_2),
+                ArgumentMatchers.any())).thenReturn(detail);
+        stubTurtle("<" + CONCEPT_IRI + "> <" + IN_SCHEME + "> <" + ONTOLOGY_IRI + "> .\n"
+                 + "<" + CONCEPT_IRI_2 + "> <" + IN_SCHEME + "> <" + ONTOLOGY_IRI + "> .");
+
+        var out = newClient(extractor).fetchPublishedConceptsWithRaw(List.of(CONCEPT_IRI, CONCEPT_IRI_2));
+
+        assertThat(out).doesNotContainKey(CONCEPT_IRI);
+        assertThat(out.get(CONCEPT_IRI_2)).isPresent();
     }
 
     @Test

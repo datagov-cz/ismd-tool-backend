@@ -36,7 +36,7 @@ class RequestEnumParsingTest {
         void unknownValueNamesTheValidOnes() {
             assertThatThrownBy(() -> SearchType.fromString("POJEM"))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Unknown search type: POJEM. Valid values: ONTOLOGY, CONCEPT, CLASS, PROPERTY, "
+                    .hasMessage("Neznámý typ vyhledávání: POJEM. Platné hodnoty: ONTOLOGY, CONCEPT, CLASS, PROPERTY, "
                             + "RELATIONSHIP, DIAGRAM");
         }
 
@@ -92,7 +92,7 @@ class RequestEnumParsingTest {
         void unknownValueNamesTheValidOnes() {
             assertThatThrownBy(() -> SearchSource.fromString("NKOD"))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Unknown search source: NKOD. Valid values: NKD, ISMD, UNPUBLISHED, ALL");
+                    .hasMessage("Neznámý zdroj vyhledávání: NKOD. Platné hodnoty: NKD, ISMD, UNPUBLISHED, ALL");
         }
     }
 
@@ -118,7 +118,7 @@ class RequestEnumParsingTest {
         void unknownValueNamesTheValidOnes() {
             assertThatThrownBy(() -> RelationType.fromString("BROADER"))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Unknown relation type: BROADER. Valid values: SUBCLASS, SUPERCLASS, EXACT_MATCH, "
+                    .hasMessage("Neznámý typ vztahu: BROADER. Platné hodnoty: SUBCLASS, SUPERCLASS, EXACT_MATCH, "
                             + "PROPERTY_OF, RELATIONSHIP_OF");
         }
     }

@@ -30,6 +30,42 @@ import org.springframework.util.StringUtils;
 @EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    /**
+     * Served by the optional-auth chain: anonymous allowed, a token is validated when sent. The handler decides
+     * what an anonymous caller may see: NKD only, never ISMD-local data.
+     */
+    public static final String[] OPTIONAL_AUTH_PATHS = {"/api/search/**", "/api/ontology/concepts"};
+
+    /**
+     * Served by the public chain without authentication. Everything else needs a valid token. Every ISMD
+     * vocabulary is a draft or a working copy, so ISMD-local reads are never public: the published version lives
+     * in NKD.
+     */
+    public static final String[] PUBLIC_PATHS = {
+            "/actuator/health",
+            "/actuator/health/*",
+            "/actuator/info",
+            "/api/nkd/ontology/list",
+            "/api/nkd/ontology/detail",
+            "/api/nkd/ontology/all",
+            "/api/nkd/ontology/download",
+            "/api/nkd/concept/detail",
+            "/api/nkod/dataset/all",
+            "/api/nkod/dataset/detail",
+            "/api/nkod/concept/datasets",
+            "/api/rpp/agenda/search",
+            "/api/rpp/ais/search",
+            "/api/eli/law/search/grouped",
+            "/api/eli/law/versions",
+            "/api/eli/law/content",
+            "/api/eli/resolve",
+            "/api/codelist/**",
+            "/v3/api-docs/**",
+            "/swagger-ui/**",
+            "/swagger-ui.html",
+    };
+
     private final JwtAuthenticationConverter jwtAuthenticationConverter;
     private final org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource;
     private final RateLimitConfig rateLimitConfig;
@@ -75,7 +111,16 @@ public class SecurityConfig {
     }
 
     /**
-     * Search security filter chain for /api/search/** endpoints.
+     * The rate limiter, added to every chain: which requests it limits is configuration alone
+     * ({@code rate-limit.groups}). One instance per chain; not a bean, so it is not also registered as a
+     * servlet filter.
+     */
+    private RateLimitFilter rateLimitFilter() {
+        return new RateLimitFilter(rateLimitConfig, rateLimiter, clientIpResolver);
+    }
+
+    /**
+     * Optional-auth security filter chain for {@link #OPTIONAL_AUTH_PATHS} (search and vocabulary concepts by IRI).
      * Allows anonymous access but processes JWT if present (to populate SecurityUser).
      * <p>
      * Order(0) ensures this chain is evaluated before all others.
@@ -84,11 +129,6 @@ public class SecurityConfig {
      * @param http HttpSecurity configuration
      * @return configured SecurityFilterChain for search endpoints
      */
-    /** One instance per chain; not a bean, so it is not also registered as a servlet filter. */
-    private RateLimitFilter rateLimitFilter() {
-        return new RateLimitFilter(rateLimitConfig, rateLimiter, clientIpResolver);
-    }
-
     @Bean
     @Order(0)
     public SecurityFilterChain searchSecurityFilterChain(HttpSecurity http) {
@@ -96,7 +136,7 @@ public class SecurityConfig {
 
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
-                .securityMatcher("/api/search/**")
+                .securityMatcher(OPTIONAL_AUTH_PATHS)
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().permitAll()
                 )
@@ -113,7 +153,7 @@ public class SecurityConfig {
                             // return 401 instead of silently degrading to anonymous
                             String authHeader = request.getHeader("Authorization");
                             if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                                log.warn("Invalid JWT token on search endpoint: {}", authException.getMessage());
+                                log.warn("Invalid JWT token on optional-auth endpoint: {}", authException.getMessage());
                                 response.setStatus(401);
                                 response.setContentType("application/json;charset=UTF-8");
                                 response.getWriter().write(
@@ -148,37 +188,7 @@ public class SecurityConfig {
                 // CORS configuration
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 // Only apply this chain to public endpoints
-                .securityMatcher(
-                        "/actuator/health",
-                        "/actuator/health/*",
-                        "/actuator/info",
-                        "/api/ontology/*/download",
-                        "/api/ontology/*/detail",
-                        "/api/ontology/*/validation-report",
-                        "/api/ontology/concepts",
-                        "/api/ontology/concepts/resolve",
-                        "/api/ontology/list",
-                        "/api/concept/list",
-                        "/api/concept/*/detail",
-                        "/api/nkd/ontology/list",
-                        "/api/nkd/ontology/detail",
-                        "/api/nkd/ontology/all",
-                        "/api/nkd/ontology/download",
-                        "/api/nkd/concept/detail",
-                        "/api/nkod/dataset/all",
-                        "/api/nkod/dataset/detail",
-                        "/api/nkod/concept/datasets",
-                        "/api/rpp/agenda/search",
-                        "/api/rpp/ais/search",
-                        "/api/eli/law/search/grouped",
-                        "/api/eli/law/versions",
-                        "/api/eli/law/content",
-                        "/api/eli/resolve",
-                        "/api/codelist/**",
-                        "/v3/api-docs/**",
-                        "/swagger-ui/**",
-                        "/swagger-ui.html"
-                )
+                .securityMatcher(PUBLIC_PATHS)
                 // Allow all requests to these endpoints
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().permitAll()
@@ -217,6 +227,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Explicitly configured authenticated endpoints
                         .requestMatchers(HttpMethod.GET, "/api/user/me").authenticated()
+                        // ISMD-local reads: drafts and working copies, never public.
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/list").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/detail").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/download").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/validation-report").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/ontology/concepts/resolve").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/concept/*/detail").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/upload").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/create").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/check-iri").authenticated()
@@ -224,6 +241,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/ontology/*/edit").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/ontology/*/delete").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/ontology/*/validate").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/ontology/*/rename-impact").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ontology/*/renamed-references").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/create").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/create/bulk").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/concept/*/edit").authenticated()
@@ -231,6 +250,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/localcopy/*/update").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/concept/*/localcopy/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/concept/*/sync").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/concept/*/rename-impact").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/comment/post").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/comment/*/delete").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/diagram/all").authenticated()
@@ -254,6 +274,10 @@ public class SecurityConfig {
                         // is enforced by @PreAuthorize on the controller; this only lets the request
                         // reach it (otherwise denyAll() 403s first).
                         .requestMatchers("/api/admin/outbox/**").authenticated()
+                        // Admin-only on-demand publication of the open data. Same pattern.
+                        .requestMatchers("/api/admin/publikace/**").authenticated()
+                        // Admin-only delete audit trail. Same pattern as the outbox.
+                        .requestMatchers(HttpMethod.GET, "/api/admin/audit/deletes").authenticated()
                         .anyRequest().denyAll()
                 )
                 // CSRF disabled: auth is stateless Bearer-JWT only (no cookie/session
@@ -269,7 +293,9 @@ public class SecurityConfig {
                 // OAuth2 Resource Server for JWT validation
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
-                );
+                )
+                // After authorization: an unauthenticated request is refused before it costs a token.
+                .addFilterAfter(rateLimitFilter(), AuthorizationFilter.class);
 
         log.info("Authenticated security filter chain configured successfully");
         return http.build();

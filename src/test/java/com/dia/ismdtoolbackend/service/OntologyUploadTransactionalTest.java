@@ -17,8 +17,7 @@ import com.dia.ismdtoolbackend.repository.OntologyMetadataRepository;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceFixture;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceImpl;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
+import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.riot.Lang;
@@ -77,17 +76,17 @@ class OntologyUploadTransactionalTest {
         when(file.isEmpty()).thenReturn(false);
         when(file.getSize()).thenReturn((long) content.length());
         when(file.getOriginalFilename()).thenReturn("test-ontology.ttl");
-        when(file.getBytes()).thenReturn(content.getBytes(StandardCharsets.UTF_8));
+        when(file.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)));
         return file;
     }
 
     @Test
     void uploadFromFile_tdb2SaveFails_shouldThrowWithoutMetadata() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
-        when(deviationChecker.checkPublishedResourcesInNKD(any(), any())).thenReturn(Collections.emptyList());
+        when(deviationChecker.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(Collections.emptyList());
         doThrow(new RuntimeException("TDB2 connection failed"))
                 .when(jenaTDB2Repository).putOntologyModel(anyString(), any());
 
@@ -102,11 +101,11 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_metadataSaveFails_shouldCleanupTDB2() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
-        when(deviationChecker.checkPublishedResourcesInNKD(any(), any())).thenReturn(Collections.emptyList());
+        when(deviationChecker.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(Collections.emptyList());
         // TDB2 save succeeds
         doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any());
         // Metadata save fails
@@ -123,11 +122,11 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_tdb2CleanupAlsoFails_shouldStillThrowOriginalException() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
-        when(deviationChecker.checkPublishedResourcesInNKD(any(), any())).thenReturn(Collections.emptyList());
+        when(deviationChecker.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(Collections.emptyList());
         doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any());
         when(ontologyMetadataRepository.save(any())).thenThrow(new RuntimeException("DB failure"));
         // TDB2 cleanup also fails
@@ -150,7 +149,7 @@ class OntologyUploadTransactionalTest {
                 @prefix owl: <http://www.w3.org/2002/07/owl#> .
                 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
                 @prefix ofn: <https://slovník.gov.cz/generický/datový-slovník-ofn-slovníků/pojem/> .
-                <https://example.com/ontology> a owl:Ontology, skos:ConceptScheme .
+                <https://example.com/ontology> a owl:Ontology, skos:ConceptScheme ; skos:prefLabel "Slovník"@cs .
                 <https://example.com/ontology/pojem/osoba> a ofn:pojem, owl:Class ;
                     skos:inScheme <https://example.com/ontology> .
                 """;
@@ -162,7 +161,7 @@ class OntologyUploadTransactionalTest {
         savedEntity.setGraphName("https://example.com/ontology");
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.empty());
-        when(deviationChecker.checkPublishedResourcesInNKD(any(), any())).thenReturn(Collections.emptyList());
+        when(deviationChecker.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(Collections.emptyList());
         doNothing().when(jenaTDB2Repository).putOntologyModel(anyString(), any());
         when(ontologyMetadataRepository.save(any())).thenReturn(savedEntity);
         when(ontologyMetadataRepository.findById(1L)).thenReturn(Optional.of(savedEntity));
@@ -214,7 +213,7 @@ class OntologyUploadTransactionalTest {
 
     @Test
     void uploadFromFile_slugTaken_shouldThrowAlreadyExistsBeforeAnyWrite() throws IOException {
-        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology .";
+        String ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.com/ontology> a owl:Ontology ; <http://www.w3.org/2004/02/skos/core#prefLabel> \"Slovník\"@cs .";
         MultipartFile file = createTurtleFile(ttl);
 
         when(ontologyMetadataRepository.findBySlug(anyString())).thenReturn(Optional.of(new OntologyMetadataEntity()));

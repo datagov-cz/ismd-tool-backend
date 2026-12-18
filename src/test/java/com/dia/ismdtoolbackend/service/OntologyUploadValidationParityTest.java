@@ -1,5 +1,11 @@
 package com.dia.ismdtoolbackend.service;
 
+import org.junit.jupiter.params.ParameterizedTest;
+
+import org.junit.jupiter.params.provider.CsvSource;
+
+import com.dia.ismdtoolbackend.exception.OntologyValidationException;
+
 import com.dia.ismdtoolbackend.exception.OfnConformanceException;
 import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.client.ValidationClient;
@@ -20,7 +26,6 @@ import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceFixture;
 import com.dia.ismdtoolbackend.service.impl.OntologyUploadServiceImpl;
 import com.dia.ismdtoolbackend.utility.creator.ConceptCreator;
 import com.dia.ismdtoolbackend.utility.published.PublishedResourceUtil;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.RDFNode;
@@ -50,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -111,24 +117,28 @@ class OntologyUploadValidationParityTest {
         lenient().doAnswer(invocation -> {
             storedGraphName = invocation.getArgument(0);
             StringWriter out = new StringWriter();
-            invocation.<OntModel>getArgument(1).write(out, "N-TRIPLE");
+            invocation.<Model>getArgument(1).write(out, "N-TRIPLE");
             storedTurtle = out.toString();
             return null;
-        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(OntModel.class));
+        }).when(jenaTDB2Repository).putOntologyModel(anyString(), any(Model.class));
         when(file.getOriginalFilename()).thenReturn("slovnik.ttl");
         when(file.isEmpty()).thenReturn(false);
     }
 
     private OntologyUploadResultDto upload(String turtle) throws Exception {
-        when(file.getBytes()).thenReturn((PREFIXES + turtle).getBytes(StandardCharsets.UTF_8));
+        when(file.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream((PREFIXES + turtle).getBytes(StandardCharsets.UTF_8)));
         return service.uploadFromFile(file, "user", null, null);
     }
 
     private static String vocabulary() {
-        return "<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník . ";
+        return "<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Slovník\"@cs . ";
     }
 
     private static String concept(String iri, String type, String body) {
+        return unnamed(iri, type, "; skos:prefLabel \"Pojem\"@cs " + body);
+    }
+
+    private static String unnamed(String iri, String type, String body) {
         return "<" + iri + "> a ofn:pojem, skos:Concept, " + type + " ; skos:inScheme <" + VOCABULARY + "> " + body + " . ";
     }
 
@@ -145,9 +155,25 @@ class OntologyUploadValidationParityTest {
 
     // --- OFN gate -----------------------------------------------------------
 
+    // --- The vocabulary itself (OntologyInputValidator) ------------------------
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+            "no name                   | <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník .                                        | Název slovníku je povinný",
+            "English name only         | <" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Road\"@en .          | českou variantu (cs)",
+            "English description only  | <" + VOCABULARY + "> a owl:Ontology, ofn:slovník ; skos:prefLabel \"S\"@cs ; <http://purl.org/dc/terms/description> \"D\"@en . | Popis slovníku",
+            "two vocabularies          | <" + VOCABULARY + "> a owl:Ontology, ofn:slovník ; skos:prefLabel \"S\"@cs . <" + VOCABULARY + "-b> a skos:ConceptScheme . | více slovníků",
+            "http vocabulary IRI       | <http://example.org/v> a owl:Ontology, ofn:slovník ; skos:prefLabel \"S\"@cs .                         | https://"})
+    void aVocabularyBreakingARule_rejectsTheWholeUpload_storingNothing(String rule, String vocabulary, String reason) {
+        assertThatThrownBy(() -> upload(vocabulary + " " + concept(GOOD, "owl:Class", "")))
+                .isInstanceOf(OntologyValidationException.class)
+                .hasMessageContaining(reason);
+        verifyNoInteractions(jenaTDB2Repository);
+    }
+
     @Test
     void vocabularyThatIsNotOfnItself_rejectsTheWholeUpload_storingNothing() {
-        assertThatThrownBy(() -> upload("<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme . "
+        assertThatThrownBy(() -> upload("<" + VOCABULARY + "> a owl:Ontology, skos:ConceptScheme ; skos:prefLabel \"Slovník\"@cs . "
                 + concept(GOOD, "owl:Class", "")))
                 .isInstanceOfSatisfying(OfnConformanceException.class, e -> {
                     assertThat(e.getContext()).isEqualTo(OfnConformanceException.Context.UPLOAD);
@@ -182,8 +208,8 @@ class OntologyUploadValidationParityTest {
 
     @Test
     void trailingSlashIrisAreCorrectedBeforeAnythingIsStored() throws Exception {
-        OntologyUploadResultDto uploaded = upload("<" + VOCABULARY + "/> a owl:Ontology, skos:ConceptScheme, ofn:slovník . "
-                + "<" + GOOD + "/> a ofn:pojem, skos:Concept, owl:Class ; skos:inScheme <" + VOCABULARY + "/> ;"
+        OntologyUploadResultDto uploaded = upload("<" + VOCABULARY + "/> a owl:Ontology, skos:ConceptScheme, ofn:slovník ; skos:prefLabel \"Slovník\"@cs . "
+                + "<" + GOOD + "/> a ofn:pojem, skos:Concept, owl:Class ; skos:prefLabel \"Pojem\"@cs ; skos:inScheme <" + VOCABULARY + "/> ;"
                 + " ofn:definující-ustanovení <" + ELI + "/> .");
 
         assertThat(storedGraphName).isEqualTo(VOCABULARY);
@@ -202,7 +228,7 @@ class OntologyUploadValidationParityTest {
                 + concept(GOOD + "/", "owl:Class", "")))
                 .isInstanceOf(OntologyUploadIriCollisionException.class);
 
-        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(OntModel.class));
+        verify(jenaTDB2Repository, never()).putOntologyModel(anyString(), any(Model.class));
         verify(conceptMetadataRepository, never()).saveAll(anyList());
     }
 
@@ -313,10 +339,10 @@ class OntologyUploadValidationParityTest {
         Resource created = new ConceptCreator().createSingleConcept(model);
         Model graph = ModelFactory.createDefaultModel().add(created.getModel());
         graph.createResource(VOCABULARY).addProperty(RDF.type, OWL2.Ontology).addProperty(RDF.type, SKOS.ConceptScheme)
-                .addProperty(RDF.type, graph.createResource(OfnIris.SLOVNIK));
+                .addProperty(RDF.type, graph.createResource(OfnIris.SLOVNIK)).addProperty(SKOS.prefLabel, "Slovník", "cs");
         StringWriter turtle = new StringWriter();
         graph.write(turtle, "TTL");
-        when(file.getBytes()).thenReturn(turtle.toString().getBytes(StandardCharsets.UTF_8));
+        when(file.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(turtle.toString().getBytes(StandardCharsets.UTF_8)));
 
         OntologyUploadResultDto uploaded = service.uploadFromFile(file, "user", null, null);
 
@@ -324,10 +350,68 @@ class OntologyUploadValidationParityTest {
         assertThat(savedConceptIris()).isEqualTo(List.of(created.getURI()));
     }
 
+    // --- Labels -------------------------------------------------------------
+
+    /** The OFN schema requires a Czech name of every concept; Czech texts are the create/edit rule. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "''                                                                   | chybí povinné pole název",
+            "; skos:prefLabel \"N\"@en                                            | chybí povinné pole cs v /název",
+            "; skos:prefLabel \" \"@cs                                            | chybí povinné pole název",
+            "; skos:prefLabel \"N\"@cs ; <http://purl.org/dc/terms/description> \"D\"@en | Popis pojmu musí obsahovat českou variantu",
+            "; skos:prefLabel \"N\"@cs ; skos:definition \"D\"@en                 | Definice pojmu musí obsahovat českou variantu"
+    })
+    void aConceptWithoutACzechNameOrTextIsNotImportedAndIsReported(String labels, String reason) throws Exception {
+        OntologyUploadResultDto uploaded = upload(vocabulary() + concept(GOOD, "owl:Class", "")
+                + unnamed(BAD, "owl:Class", labels));
+
+        assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
+        assertThat(rejectedIris(uploaded)).isEqualTo(List.of(BAD));
+        assertThat(uploaded.rejectedConcepts().get(0).reason()).contains(reason);
+        assertThat(storedTurtle).doesNotContain("<" + BAD + ">");
+    }
+
+    @Test
+    void aConceptWithCzechAndEnglishLabelsIsImported() throws Exception {
+        OntologyUploadResultDto uploaded = upload(vocabulary() + concept(GOOD, "owl:Class", "; skos:prefLabel \"N\"@en"
+                + " ; skos:definition \"D\"@cs, \"D\"@en ; <http://purl.org/dc/terms/description> \"P\"@cs, \"P\"@en"));
+
+        assertThat(uploaded.rejectedConcepts()).as(uploaded.rejectedConcepts().toString()).isEmpty();
+        assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
+    }
+
+    // --- Datatypes ----------------------------------------------------------
+
+    /** Reported and left out like any other concept breaking a create/edit rule; the range is never repaired. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "<http://www.w3.org/2001/XMLSchema#decimal>", "<https://example.org/typ>", "<xsd:date>",
+            "\"Datum\"", "[]", "<http://www.w3.org/2001/XMLSchema#date>, <http://www.w3.org/2001/XMLSchema#decimal>"
+    })
+    void aVlastnostWithAnUnsupportedDatatypeIsNotImportedAndIsReported(String range) throws Exception {
+        OntologyUploadResultDto uploaded = upload(vocabulary() + concept(GOOD, "owl:Class", "")
+                + concept(BAD, "owl:DatatypeProperty", "; rdfs:range " + range));
+
+        assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
+        assertThat(rejectedIris(uploaded)).isEqualTo(List.of(BAD));
+        assertThat(uploaded.rejectedConcepts().get(0).reason()).contains("dataType='").contains("neznámý datový typ");
+        assertThat(storedTurtle).doesNotContain("<" + BAD + ">");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "", "; rdfs:range <http://www.w3.org/2001/XMLSchema#date>", "; rdfs:range rdfs:Literal"})
+    void aVlastnostWithASupportedDatatypeOrNoneIsImported(String range) throws Exception {
+        OntologyUploadResultDto uploaded = upload(vocabulary() + concept(GOOD, "owl:DatatypeProperty", range));
+
+        assertThat(uploaded.rejectedConcepts()).as(uploaded.rejectedConcepts().toString()).isEmpty();
+        assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
+    }
+
     // --- Domain/range pointing at a concept published in NKD ------------------
 
     private void nkdReportsPublished(String... iris) {
-        when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any())).thenReturn(List.of(iris));
+        when(publishedResourceUtil.checkPublishedResourcesInNKD(any(), any(), any())).thenReturn(List.of(iris));
     }
 
     @Test
@@ -349,9 +433,21 @@ class OntologyUploadValidationParityTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Collection<String>> extra = ArgumentCaptor.forClass(Collection.class);
-        verify(publishedResourceUtil).checkPublishedResourcesInNKD(any(), extra.capture());
+        verify(publishedResourceUtil).checkPublishedResourcesInNKD(any(), extra.capture(), any());
         assertThat(extra.getValue()).contains(NKD_CLASS);
         verify(publishedResourceUtil, never()).checkPublishedResourcesInNKD(any());
+    }
+
+    @Test
+    void conceptsWithADomainRangeTargetAreTheOnesReportedIfNkdSkips() throws Exception {
+        upload(vocabulary()
+                + concept(GOOD, "owl:Class", "")
+                + concept(BAD, "owl:DatatypeProperty", "; rdfs:domain <" + NKD_CLASS + ">"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<String>> relying = ArgumentCaptor.forClass(Collection.class);
+        verify(publishedResourceUtil).checkPublishedResourcesInNKD(any(), any(), relying.capture());
+        assertThat(relying.getValue()).containsExactly(BAD);
     }
 
     @Test
@@ -379,13 +475,30 @@ class OntologyUploadValidationParityTest {
         nkdReportsPublished(NKD_CLASS);
         ConceptMetadataEntity workingCopy = new ConceptMetadataEntity();
         workingCopy.setConceptIri(NKD_CLASS);
-        when(conceptMetadataRepository.findByConceptIriIn(anyList())).thenReturn(List.of(workingCopy));
+        when(conceptMetadataRepository.findByGraphNameAndConceptIriIn(eq(VOCABULARY), anyList()))
+                .thenReturn(List.of(workingCopy));
 
         OntologyUploadResultDto uploaded = upload(vocabulary()
                 + concept(GOOD, "owl:DatatypeProperty", "; rdfs:domain <" + NKD_CLASS + ">"));
 
         assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
         assertThat(uploaded.rejectedConcepts()).isEmpty();
+    }
+
+    /** Only the uploaded vocabulary's own concepts are exempt; one owned by another vocabulary is not. */
+    @Test
+    void domainPointingAtAPublishedConceptOfAnotherVocabularyIsRejected() throws Exception {
+        nkdReportsPublished(NKD_CLASS);
+        ConceptMetadataEntity elsewhere = new ConceptMetadataEntity();
+        elsewhere.setConceptIri(NKD_CLASS);
+        lenient().when(conceptMetadataRepository.findByConceptIriIn(anyList())).thenReturn(List.of(elsewhere));
+
+        OntologyUploadResultDto uploaded = upload(vocabulary()
+                + concept(GOOD, "owl:Class", "")
+                + concept(BAD, "owl:DatatypeProperty", "; rdfs:domain <" + NKD_CLASS + ">"));
+
+        assertThat(savedConceptIris()).isEqualTo(List.of(GOOD));
+        assertThat(uploaded.rejectedConcepts()).extracting(r -> r.iri()).containsExactly(BAD);
     }
 
     // --- Role guard -----------------------------------------------------------

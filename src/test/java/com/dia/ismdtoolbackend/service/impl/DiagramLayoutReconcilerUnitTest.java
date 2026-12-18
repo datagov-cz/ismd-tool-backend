@@ -1,5 +1,6 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.enums.ConceptType;
 import com.dia.ismdtoolbackend.controller.dto.diagram.DiagramLayoutDto;
 import com.dia.ismdtoolbackend.controller.dto.diagram.PositionDto;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
@@ -130,6 +131,23 @@ class DiagramLayoutReconcilerUnitTest {
         assertThatThrownBy(() -> reconciler.reconcileNodes(diagram, save))
                 .isInstanceOf(ConceptValidationException.class)
                 .hasMessageContaining(B);
+        verify(pendingEditRepository, never()).save(any());
+    }
+
+    /** A marker on a class would delete the class at Převzít, so it is refused at stage time. */
+    @Test
+    void anOverlayFieldTheTypeCannotHold_isRejectedAtStageTime() {
+        ConceptMetadataEntity klass = concept(REL, GRAPH);
+        klass.setConceptType(ConceptType.TRIDA);
+        when(conceptMetadataRepository.findByConceptIriIn(anyList()))
+                .thenReturn(List.of(klass, concept(B, GRAPH)));
+        when(pendingEditRepository.findByDiagramId(5L)).thenReturn(List.of());
+
+        DiagramLayoutDto save = layout(List.of(), null, List.of(convert(REL, B, A)));
+
+        assertThatThrownBy(() -> reconciler.reconcileNodes(diagram, save))
+                .isInstanceOf(ConceptValidationException.class)
+                .hasMessageContaining("convertToHierarchy");
         verify(pendingEditRepository, never()).save(any());
     }
 

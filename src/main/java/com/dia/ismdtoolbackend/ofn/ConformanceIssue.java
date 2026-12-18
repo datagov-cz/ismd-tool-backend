@@ -25,12 +25,12 @@ public record ConformanceIssue(Kind kind, String conceptIri, String location, St
         REFERENCE_REMOVED,
         /** The vocabulary itself fails the OFN JSON Schema. */
         VOCABULARY_INVALID,
-        /** A concept lacks fields the OFN JSON Schema requires (a draft); it is kept. */
+        /** A concept lacks fields the OFN JSON Schema requires of its type (a draft); it is kept. */
         CONCEPT_INCOMPLETE,
         /** The vocabulary lacks fields the OFN JSON Schema requires. */
         VOCABULARY_INCOMPLETE;
 
-        /** Completeness (T3): missing required fields only; never blocks a write. */
+        /** Completeness (T3): missing fields a draft may lack; never blocks a write. */
         public boolean isCompleteness() {
             return this == CONCEPT_INCOMPLETE || this == VOCABULARY_INCOMPLETE;
         }

@@ -12,8 +12,11 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The OFN slovníky specification the converter conforms to: the JSON-LD context and the JSON Schema
@@ -36,6 +39,7 @@ public final class OfnSpecification {
     private final JsonNode schemaDocument;
     private final JsonSchema schema;
     private final Map<String, JsonSchema> conceptSchemasByType;
+    private final Set<List<String>> requiredOfEveryConcept;
     private final String contextUrl;
     private final OfnIdValueRules idValueRules;
 
@@ -54,6 +58,7 @@ public final class OfnSpecification {
             variants.put(variant.path("title").asText(), factory.getSchema(variant, config));
         }
         this.conceptSchemasByType = Collections.unmodifiableMap(variants);
+        this.requiredOfEveryConcept = readRequiredOfEveryConcept();
         this.contextUrl = readContextUrl(schemaDocument);
         this.idValueRules = new OfnIdValueRules(contextIndex, schemaDocument, config.getRegularExpressionFactory());
     }
@@ -102,6 +107,14 @@ public final class OfnSpecification {
         return conceptSchemasByType;
     }
 
+    /**
+     * The fields every concept variant requires, as paths in a concept: its own ({@code [název]}) and those of its
+     * objects ({@code [název, cs]}). What only some variants require (e.g. {@code obor-hodnot}) is not among them.
+     */
+    public Set<List<String>> requiredOfEveryConcept() {
+        return requiredOfEveryConcept;
+    }
+
     /** The {@code @context} value the schema requires in a document. */
     public String contextUrl() {
         return contextUrl;
@@ -109,6 +122,22 @@ public final class OfnSpecification {
 
     private Iterable<JsonNode> conceptVariants() {
         return schemaDocument.path("properties").path(CONCEPTS_KEY).path("items").path("anyOf");
+    }
+
+    private Set<List<String>> readRequiredOfEveryConcept() {
+        Set<List<String>> common = null;
+        for (JsonNode variant : conceptVariants()) {
+            Set<List<String>> required = new LinkedHashSet<>();
+            variant.path("required").forEach(field -> required.add(List.of(field.asText())));
+            variant.path("properties").properties().forEach(property -> property.getValue().path("required")
+                    .forEach(field -> required.add(List.of(property.getKey(), field.asText()))));
+            if (common == null) {
+                common = required;
+            } else {
+                common.retainAll(required);
+            }
+        }
+        return common == null ? Set.of() : Set.copyOf(common);
     }
 
     /** The schema pins {@code @context} as a const (or as a const an array must contain). */

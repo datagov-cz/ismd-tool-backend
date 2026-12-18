@@ -90,7 +90,7 @@ So: on `result.type === 'DIAGRAM'`, navigate straight to the diagram using `resu
 | `POST …/materialize` | 200 | **403** | 401 |
 | `POST …/create`, `DELETE …/{id}` | 200 | **403** | 401 |
 
-**Reads are deliberately open.** `canViewResource()` lets **any authenticated user** read any ontology's diagram, matching the codebase-wide read posture where every authenticated caller sees all graphs. Only the write paths are ownership-scoped via `belongsToUserBySlug`.
+**Reads are open; staged edits are not.** **Any authenticated user** may read any ontology's diagram (`isAuthenticated()`), matching the codebase-wide read posture where every authenticated caller sees all graphs. Staged edits are the owner's draft: only the ontology's owner or an admin (`canSeePendingEdits`) gets them. Everyone else gets the live diagram: `pendingEdits` is empty, no node, row or edge carries a `pendingEdit`, and on `/usage/concept/{slug}` a placement on such a diagram shows live structure with `pending: false`. The write paths are ownership-scoped via `belongsToUserBySlug`.
 
 **Write authorization scopes the slug *and* the IRIs.** `belongsToUserBySlug` authorizes the ontology in the path, but every concept IRI travels inside the request body, so the write path additionally requires each concept the edit **writes** to belong to the diagram's own ontology graph — the overlay's `conceptIri`, its `domain`, and op 6's `addBroaderOn`. A foreign IRI there fails with **400** and persists nothing; the same check re-runs at materialize (`FOREIGN_CONCEPT`). Endpoints that are only **referenced** (`range`, `broaderConcept`, `exactMatch`, op 6's `broader`) and node placement itself may be foreign — see *Nodes — membership*. A concept row that is simply *missing* is not rejected — that is a deleted concept, reported as `skippedStale`.
 
@@ -116,6 +116,7 @@ The backend has already joined layout rows to live concept content and applied e
       "position": { "x": 240, "y": 80 },
       "parentId": null,
       "collapsed": false,           // round-trips: what you sent on PUT …/layout comes back here
+      "hiddenProperties": [],       // round-trips too: the VLASTNOST IRIs removed from this class
       "data": {
         "conceptType": "TRIDA",
         "iri": "https://…/pojem/zamestnanec",
@@ -287,11 +288,11 @@ The question sounds like one lookup but is three, because membership is recorded
 |---|---|---|
 | `NODE` | a class cell | a `diagram_nodes` row |
 | `EDGE` | a relationship line | a `diagram_edges` row keyed by the VZTAH's own IRI |
-| `PROPERTY_ROW` | a row **inside** its class's cell | that node's `visible_properties_json` |
+| `PROPERTY_ROW` | a row **inside** its class's cell | a node of its domain class (staged ⊕ RDF), minus that node's `hidden_properties_json` |
 
 For `PROPERTY_ROW`, `hostClass` names the class whose cell renders the row — without it the user is told "it is on this diagram" with no way to find it. It is absent for the other kinds.
 
-A property is reported only when its host class actually **lists** it. An uncurated class shows no rows, so a node that merely exists is not enough.
+A property is reported where the canvas draws it: in a placed node of its domain class — the domain staged on that diagram when the caller may see it, else `rdfs:domain` — that has not hidden it. A node that merely lists it is not enough.
 
 ### Structure is per diagram, `pending` says why
 
@@ -315,7 +316,8 @@ One call carries everything: layout **and** the structural overlays. Strip React
 |---|---|---|
 | `version` | **400** — always required | — |
 | `nodes` | **400** — always required | canvas emptied (staged edits are untouched — a separate table) |
-| `nodes[].visibleProperties` | that class's rendered rows **kept** | that class renders **no** property rows |
+| `nodes[].visibleProperties` | that class's stored list **kept** | that class's stored list cleared (live rows still render) |
+| `nodes[].hiddenProperties` | that class's hidden rows **kept** | every row hidden on that class shows again |
 | `edges` | **edge membership untouched** | every edge removed from the canvas |
 | `edges[].segments` | that edge's stored routing **kept** | routing cleared to default |
 | **`overlays`** | **staged edits untouched** | **staged edits untouched** |
@@ -398,11 +400,11 @@ A concept absent from `overlays` keeps whatever is staged on it. The **only** wa
 
 So a VZTAH your ontology owns may point **at** a foreign class (`range`), but a VZTAH may never hang **off** one (`domain`). Both are checked at save and re-checked at materialize.
 
-### `nodes[].visibleProperties` — the rows a class renders
+### `nodes[].visibleProperties` — the rows a class last rendered
 
 > ⚠️ **Renamed.** This key was `properties` on the write side. It is now **`visibleProperties`**, matching the column it writes and no longer colliding with the read side's `data.properties`, which is a different shape (whole `PropertyRow` objects, not IRIs). Its semantics changed in the same release — see the table below.
 
-**A flat array of VLASTNOST IRIs.** A property renders as a row inside a class only while that class lists it. Membership is **curated, not derived**: a class with `"visibleProperties": []` shows no rows even when its VLASTNOSTi exist in RDF, and the backend never falls back to "show all".
+**A flat array of VLASTNOST IRIs.** Property rows are **derived, not curated**: on read, every VLASTNOST of this ontology whose domain (staged overlay, else `rdfs:domain`) is a class on the canvas renders as a row inside that class — including one created in the concept form after the diagram was saved. The list does not decide which rows render. Its one job is to keep a **deleted** property visible: an IRI on the list whose concept is gone renders as a `stale` row in that class, so the loss is shown rather than silent.
 
 **The key is three-way, like `overlays` and edge `segments` — it is NOT a plain full replace:**
 
@@ -412,11 +414,17 @@ So a VZTAH your ontology owns may point **at** a foreign class (`range`), but a 
 | `[]` | the class renders **no** rows |
 | `["iri-a", "iri-b"]` | exactly those rows, replacing whatever was stored |
 
-Omitting the key and sending `[]` are **different**. A client that does not manage property visibility can leave the key out of every node and never disturb the curated rows; only an explicit `[]` clears them. (This changed — omitting the key previously cleared the rows, so a Save built from a partial node shape silently blanked them.)
+Omitting the key and sending `[]` are **different**. A client that does not manage the list can leave the key out of every node and never disturb what is stored; only an explicit `[]` clears it. (This changed — omitting the key previously cleared the rows, so a Save built from a partial node shape silently blanked them.)
 
 Note the read and write shapes differ, which is why they no longer share a name: the read returns rich `PropertyRow` objects under `data.properties`, the write takes bare IRIs under `visibleProperties`, so a Save maps `node.data.properties.map(p => p.iri)`.
 
-**Adding** a row = include its IRI; **removing** = omit it and resend the rest. **Moving a property to another class needs both**: list it under the new host *and* stage `{"domain": "<new class>"}` on its overlay. The overlay alone renders nothing — placement and structure are separate instructions.
+Omitting a live property from this list changes nothing on the canvas — hiding is `hiddenProperties`, below. **Moving a property to another class** is staging `{"domain": "<new class>"}` on its overlay; the row follows the staged domain on the next read. Send the rows you render, so a property deleted later still leaves its stale row behind.
+
+### `nodes[].hiddenProperties` — rows removed from a class
+
+**A flat array of VLASTNOST IRIs the user removed from this class's cell.** A property listed here renders no row in this class, stale or live. It is layout only: nothing is staged and RDF is untouched. Hiding is **per class** — once the property's domain is staged onto another class, the row renders there. Properties created later are not affected; they appear as usual.
+
+Three-way like `visibleProperties`: omitted or `null` keeps what is stored, `[]` shows every hidden row again, a list replaces it. A client that does not manage hiding leaves the key out.
 
 ### Edges — explicit canvas membership
 
@@ -589,6 +597,13 @@ A concept IRI from another ontology — in a node id, an overlay `conceptIri`, o
   "message": "Pojem https://…/a3791---registr-vysokých-škol/pojem/elektronická-adresa nepatří do slovníku tohoto diagramu." }
 ```
 
+An overlay field the concept's type cannot hold is also a 400, since materializing it would drop the field while reporting success — or, for `convertToHierarchy`, delete a concept that is not a VZTAH. A TRIDA holds `broaderConcept` and `exactMatch`; a VLASTNOST `domain` and `exactMatch`; a VZTAH `domain`, `range`, `exactMatch` and `convertToHierarchy`. The same check re-runs at materialize (`VALIDATION`, overlay retained):
+
+```jsonc
+{ "success": false, "data": null,
+  "message": "Pojem https://…/pojem/má-adresu typu VZTAH nemůže v diagramu nést broaderConcept." }
+```
+
 ### `DIAGRAM_CONTENT_UNAVAILABLE` (HTTP 502) — the read could not reach the ontology's graph
 
 `GET …/detail` could not read the diagram's **own** graph, so there is no content to assemble. Nothing was written and nothing is lost — **retry**, unlike the read-back failure below.
@@ -646,13 +661,13 @@ Applies every staged change. One entry per staged **change** (a change may span 
 
 **Every entry is keyed by `conceptIri`** — the same identity `pendingEdits[]` uses, so a result row maps straight onto the staged edit it came from. There is no `nodeId`: a staged edit need not have a canvas node at all.
 
-`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CONVERT_TO_HIERARCHY`. (Setting a domainless property's domain and repointing an existing one both report as `CHANGE_PROPERTY_PARENT` — indistinguishable from the overlay.)
+`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CHANGE_RELATIONSHIP_END` · `CONVERT_TO_HIERARCHY`. `CHANGE_RELATIONSHIP_END` is one end (`domain` or `range`) of a VZTAH repointed; `CHANGE_PROPERTY_PARENT` is a VLASTNOST's `domain`. (Setting a domainless property's domain and repointing an existing one both report as `CHANGE_PROPERTY_PARENT` — indistinguishable from the overlay.)
 
 **Flip (op 2) materializes as two independent edits.** Reversing a hierarchy (B⊐A → A⊐B) is staged as a `broaderConcept` overlay on *both* concepts; each materializes independently as a `CHANGE_HIERARCHY_TYPE`. There is no atomic two-node flip unit — neither half corrupts RDF on its own, and a half-applied flip is reported per-concept in `failed` for the user to re-run. Only `CONVERT_TO_HIERARCHY` (op 6) is a genuinely gated two-call unit.
 
 **Error cases the FE handles.** `error` is a closed enum (`DiagramFailureCode`), so a generated client gets a union type rather than a bare `String`; `status` is derived from it and the two can never disagree. The wire values are unchanged:
 
-- `error: "VALIDATION"` (HTTP 400) — the concept edit failed validation; overlay retained, fix and retry.
+- `error: "VALIDATION"` (HTTP 400) — the concept edit failed validation, or the overlay sets a field the concept's type cannot hold; overlay retained, fix and retry.
 - `error: "STALE_BASE"` (HTTP 409) — the underlying concept was edited (via normal `/api/concept`) since the overlay was staged. Overlay retained. **See the recovery rule below.**
 - `error: "CASCADE_CONFLICT"` — op 6 (rel→hierarchy) blocked because another concept's domain/range points at the VZTAH (deleting it would cascade); surface and let the user resolve.
 - `error: "FOREIGN_CONCEPT"` (HTTP 400) — a concept IRI in the change belongs to a different ontology than the diagram's own (either the concept itself, or op 6's `addBroaderOn` / `broader`). The diagram may only write its own ontology's concepts; a legitimate client never produces this.

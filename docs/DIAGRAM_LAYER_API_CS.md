@@ -90,7 +90,7 @@ Tedy: při `result.type === 'DIAGRAM'` navigujte rovnou na diagram pomocí `resu
 | `POST …/materialize` | 200 | **403** | 401 |
 | `POST …/create`, `DELETE …/{id}` | 200 | **403** | 401 |
 
-**Čtení je záměrně otevřené.** `canViewResource()` dovoluje **libovolnému přihlášenému uživateli** číst diagram kteréhokoli slovníku, v souladu s celokódovým přístupem ke čtení, kde každý přihlášený volající vidí všechny grafy. Pouze zápisové cesty jsou omezené na vlastnictví přes `belongsToUserBySlug`.
+**Čtení je otevřené, rozpracované změny ne.** **Libovolný přihlášený uživatel** smí číst diagram kteréhokoli slovníku (`isAuthenticated()`), v souladu s celokódovým přístupem ke čtení, kde každý přihlášený volající vidí všechny grafy. Rozpracované změny jsou koncept vlastníka: dostane je jen vlastník slovníku nebo administrátor (`canSeePendingEdits`). Ostatní dostanou živý diagram: `pendingEdits` je prázdné, žádný uzel, řádek ani hrana nenese `pendingEdit` a na `/usage/concept/{slug}` ukazuje umístění na takovém diagramu živou strukturu s `pending: false`. Zápisové cesty jsou omezené na vlastnictví přes `belongsToUserBySlug`.
 
 **Autorizace zápisu omezuje slug *i* IRI.** `belongsToUserBySlug` autorizuje slovník v cestě, ale každé IRI pojmu cestuje uvnitř těla požadavku, takže zápisová cesta navíc vyžaduje, aby každý pojem, který úprava **zapisuje**, patřil do vlastního grafu slovníku daného diagramu — `conceptIri` overlaye, jeho `domain` a `addBroaderOn` v op 6. Cizí IRI na těchto místech selže s **400** a nic neuloží; táž kontrola běží znovu při materializaci (`FOREIGN_CONCEPT`). Konce, které jsou pouze **odkazované** (`range`, `broaderConcept`, `exactMatch`, `broader` v op 6), i samotné umístění uzlu cizí být smějí — viz *Uzly — členství*. Pojem, jehož řádek prostě *chybí*, odmítnut není — to je smazaný pojem, hlášený jako `skippedStale`.
 
@@ -116,6 +116,7 @@ Backend už spojil řádky rozvržení s živým obsahem pojmů a aplikoval over
       "position": { "x": 240, "y": 80 },
       "parentId": null,
       "collapsed": false,           // jde tam a zpět: co pošlete v PUT …/layout, dostanete sem zpátky
+      "hiddenProperties": [],       // také tam a zpět: IRI VLASTNOSTí odebraných z této třídy
       "data": {
         "conceptType": "TRIDA",
         "iri": "https://…/pojem/zamestnanec",
@@ -276,11 +277,11 @@ Otázka zní jako jedno vyhledání, ale jsou to tři, protože členství se ev
 |---|---|---|
 | `NODE` | buňka třídy | řádku `diagram_nodes` |
 | `EDGE` | čára vztahu | řádku `diagram_edges` klíčovaném vlastním IRI vztahu |
-| `PROPERTY_ROW` | řádek **uvnitř** buňky své třídy | `visible_properties_json` daného uzlu |
+| `PROPERTY_ROW` | řádek **uvnitř** buňky své třídy | uzel třídy její domény (nasazená ⊕ RDF) bez `hidden_properties_json` daného uzlu |
 
 U `PROPERTY_ROW` pojmenovává `hostClass` třídu, v jejíž buňce se řádek vykresluje — bez toho se uživatel dozví „je na tomto diagramu", ale nemá jak ho najít. U ostatních tvarů chybí.
 
-Vlastnost je hlášena jen tehdy, když ji její hostitelská třída skutečně **uvádí**. Nekurátorovaná třída nezobrazuje žádné řádky, takže pouhá existence uzlu nestačí.
+Vlastnost je hlášena tam, kde ji plátno kreslí: v umístěném uzlu třídy její domény — doména nasazená na daném diagramu, pokud ji volající smí vidět, jinak `rdfs:domain` — který ji neskryl. Pouhé uvedení v seznamu uzlu nestačí.
 
 ### Struktura je per diagram, `pending` říká proč
 
@@ -304,7 +305,8 @@ Jedno volání nese vše: rozvržení **i** strukturální overlays. Odstraňte 
 |---|---|---|
 | `version` | **400** — vždy povinné | — |
 | `nodes` | **400** — vždy povinné | plátno vyprázdněno (nasazené úpravy nedotčeny — jsou v jiné tabulce) |
-| `nodes[].visibleProperties` | vykreslené řádky dané třídy **zůstávají** | daná třída nevykreslí **žádné** řádky vlastností |
+| `nodes[].visibleProperties` | uložený seznam dané třídy **zůstává** | uložený seznam se vyprázdní (živé řádky se vykreslují dál) |
+| `nodes[].hiddenProperties` | skryté řádky dané třídy **zůstávají** | všechny řádky skryté v dané třídě se znovu zobrazí |
 | `edges` | **členství hran nedotčeno** | všechny hrany odebrány z plátna |
 | `edges[].segments` | uložené vedení dané hrany **zachováno** | vedení vyčištěno na výchozí |
 | **`overlays`** | **nasazené úpravy nedotčeny** | **nasazené úpravy nedotčeny** |
@@ -387,11 +389,11 @@ Pojem chybějící v `overlays` si ponechá, co je na něm nasazeno. **Jediný**
 
 VZTAH vlastněný vaším slovníkem tedy smí mířit **na** cizí třídu (`range`), ale nikdy nesmí viset **na** ní (`domain`). Obojí se kontroluje při uložení i znovu při materializaci.
 
-### `nodes[].visibleProperties` — řádky, které třída vykresluje
+### `nodes[].visibleProperties` — řádky, které třída naposledy vykreslila
 
 > ⚠️ **Přejmenováno.** Na straně zápisu se tento klíč jmenoval `properties`. Nyní je to **`visibleProperties`** — podle sloupce, který zapisuje, a bez kolize s `data.properties` na straně čtení, což je jiný tvar (celé objekty `PropertyRow`, ne IRI). Ve stejném vydání se změnila i jeho sémantika — viz tabulku níže.
 
-**Ploché pole IRI vlastností.** Vlastnost se vykreslí jako řádek uvnitř třídy jen tehdy, dokud ji ta třída uvádí. Členství je **kurátorované, ne odvozené**: třída s `"visibleProperties": []` nezobrazí žádné řádky, i když její VLASTNOSTi v RDF existují, a backend se nikdy nevrací k „zobraz všechny".
+**Ploché pole IRI vlastností.** Řádky vlastností jsou **odvozené, ne kurátorované**: při čtení se každá VLASTNOST tohoto slovníku, jejíž doména (nasazený overlay, jinak `rdfs:domain`) je třída na plátně, vykreslí jako řádek uvnitř té třídy — včetně vlastnosti vytvořené ve formuláři pojmu až po uložení diagramu. Seznam o vykreslených řádcích nerozhoduje. Jeho jediným úkolem je udržet viditelnou **smazanou** vlastnost: IRI ze seznamu, jehož pojem zmizel, se v té třídě vykreslí jako řádek `stale`, takže ztráta je vidět a není tichá.
 
 **Klíč je trojstavový, stejně jako `overlays` a `segments` u hran — NEJDE o prostou úplnou náhradu:**
 
@@ -401,11 +403,17 @@ VZTAH vlastněný vaším slovníkem tedy smí mířit **na** cizí třídu (`ra
 | `[]` | třída nevykreslí **žádné** řádky |
 | `["iri-a", "iri-b"]` | právě tyto řádky, nahradí uložené |
 
-Vynechat klíč a poslat `[]` jsou **dvě různé věci**. Klient, který viditelnost vlastností neřídí, může klíč u všech uzlů vynechávat a kurátorované řádky tím nikdy nenaruší; smaže je jen explicitní `[]`. (Toto se změnilo — dříve vynechání klíče řádky smazalo, takže uložení sestavené z částečného tvaru uzlu je tiše vyprázdnilo.)
+Vynechat klíč a poslat `[]` jsou **dvě různé věci**. Klient, který seznam neřídí, může klíč u všech uzlů vynechávat a uložený stav tím nikdy nenaruší; smaže ho jen explicitní `[]`. (Toto se změnilo — dříve vynechání klíče řádky smazalo, takže uložení sestavené z částečného tvaru uzlu je tiše vyprázdnilo.)
 
 Tvar pro čtení a zápis se liší — proto už nesdílejí název: čtení vrací bohaté objekty `PropertyRow` pod `data.properties`, zápis bere holá IRI pod `visibleProperties`, takže uložení mapuje `node.data.properties.map(p => p.iri)`.
 
-**Přidání** řádku = zahrnout jeho IRI; **odebrání** = vynechat ho a zbytek poslat znovu. **Přesun vlastnosti k jiné třídě vyžaduje obojí**: uvést ji u nové hostitelské třídy *a* nasadit `{"domain": "<nová třída>"}` na její overlay. Samotný overlay nevykreslí nic — umístění a struktura jsou oddělené pokyny.
+Vynechání živé vlastnosti z tohoto seznamu na plátně nic nezmění — skrytí je `hiddenProperties`, níže. **Přesun vlastnosti k jiné třídě** je nasazení `{"domain": "<nová třída>"}` na její overlay; řádek při dalším čtení následuje nasazenou doménu. Posílejte řádky, které vykreslujete, aby po později smazané vlastnosti zůstal řádek `stale`.
+
+### `nodes[].hiddenProperties` — řádky odebrané z třídy
+
+**Ploché pole IRI vlastností, které uživatel z buňky této třídy odebral.** Vlastnost zde uvedená se v této třídě nevykreslí, ať živá, nebo `stale`. Jde jen o rozvržení: nic se nenasazuje a RDF zůstává beze změny. Skrytí platí **pro třídu** — jakmile je doména vlastnosti nasazena na jinou třídu, řádek se vykreslí tam. Na později vytvořené vlastnosti nemá vliv; objeví se jako obvykle.
+
+Trojstavové jako `visibleProperties`: vynechání nebo `null` uložený stav zachová, `[]` znovu zobrazí všechny skryté řádky, seznam ho nahradí. Klient, který skrývání neřídí, klíč vynechává.
 
 ### Hrany — explicitní členství na plátně
 
@@ -505,6 +513,13 @@ IRI pojmu z jiného slovníku — v id uzlu, v `conceptIri` overlaye nebo v kter
   "message": "Pojem https://…/a3791---registr-vysokých-škol/pojem/elektronická-adresa nepatří do slovníku tohoto diagramu." }
 ```
 
+Pole overlaye, které typ pojmu nemůže nést, je také 400: převzetí by pole zahodilo a přesto hlásilo úspěch, u `convertToHierarchy` dokonce smazalo pojem, který není VZTAH. TŘÍDA nese `broaderConcept` a `exactMatch`, VLASTNOST `domain` a `exactMatch`, VZTAH `domain`, `range`, `exactMatch` a `convertToHierarchy`. Stejná kontrola proběhne znovu při převzetí (`VALIDATION`, overlay zůstává):
+
+```jsonc
+{ "success": false, "data": null,
+  "message": "Pojem https://…/pojem/má-adresu typu VZTAH nemůže v diagramu nést broaderConcept." }
+```
+
 Chybou 400 je i id hrany, kterým nelze naklíčovat řádek příslušnosti — viz *Hrany — explicitní příslušnost na plátně*:
 
 ```jsonc
@@ -574,7 +589,7 @@ Aplikuje každou nasazenou změnu. Jeden záznam na nasazenou **změnu** (změna
 
 **Každý záznam je klíčovaný přes `conceptIri`** — stejnou identitou, jakou používá `pendingEdits[]`, takže řádek výsledku přímo odpovídá nasazené úpravě, ze které vznikl. Žádné `nodeId` není: nasazená úprava nemusí mít uzel na plátně vůbec.
 
-`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CONVERT_TO_HIERARCHY`. (Nastavení domény vlastnosti bez domény i přesměrování existující se obojí hlásí jako `CHANGE_PROPERTY_PARENT` — z overlaye je nelze rozlišit.)
+`op` ∈ `SWAP_DIRECTION` · `CHANGE_HIERARCHY_TYPE` · `CHANGE_PROPERTY_PARENT` · `CHANGE_RELATIONSHIP_END` · `CONVERT_TO_HIERARCHY`. `CHANGE_RELATIONSHIP_END` je přesměrování jednoho konce (`domain` nebo `range`) VZTAHu; `CHANGE_PROPERTY_PARENT` je `domain` VLASTNOSTI. (Nastavení domény vlastnosti bez domény i přesměrování existující se obojí hlásí jako `CHANGE_PROPERTY_PARENT` — z overlaye je nelze rozlišit.)
 
 **Otočení (op 2) se materializuje jako dvě nezávislé editace.** Obrácení hierarchie (B⊐A → A⊐B) se nasazuje jako overlay `broaderConcept` na *obou* pojmech; každý se materializuje samostatně jako `CHANGE_HIERARCHY_TYPE`. Neexistuje atomická dvouuzlová jednotka otočení — ani jedna polovina sama o sobě RDF nepoškodí a napůl aplikované otočení se hlásí po pojmech v `failed`, aby ho uživatel spustil znovu. Jedinou skutečně hlídanou dvouvolánovou jednotkou je `CONVERT_TO_HIERARCHY` (op 6).
 
@@ -582,7 +597,7 @@ Aplikuje každou nasazenou změnu. Jeden záznam na nasazenou **změnu** (změna
 
 `error` je uzavřený výčet (`DiagramFailureCode`), takže generovaný klient dostane union typ místo holého `String`; `status` se z něj odvozuje, takže si ty dva nemohou odporovat. Hodnoty na drátě zůstávají beze změny:
 
-- `error: "VALIDATION"` (HTTP 400) — editace pojmu neprošla validací; overlay zůstává, opravit a zkusit znovu.
+- `error: "VALIDATION"` (HTTP 400) — editace pojmu neprošla validací, nebo overlay nese pole, které typ pojmu nemůže nést; overlay zůstává, opravit a zkusit znovu.
 - `error: "STALE_BASE"` (HTTP 409) — podkladový pojem byl od nasazení overlaye editován (běžným `/api/concept`). Overlay zůstává. **Viz pravidlo nápravy níže.**
 - `error: "CASCADE_CONFLICT"` — op 6 (vztah→hierarchie) zablokována, protože domain/range jiného pojmu ukazuje na daný VZTAH (jeho smazání by kaskádovalo); zobrazit a nechat uživatele vyřešit.
 - `error: "FOREIGN_CONCEPT"` (HTTP 400) — IRI pojmu ve změně patří do jiného slovníku než vlastního (buď samotný pojem, nebo `addBroaderOn` / `broader` v op 6). Diagram smí zapisovat jen pojmy vlastního slovníku; legitimní klient tohle nikdy nevyprodukuje.

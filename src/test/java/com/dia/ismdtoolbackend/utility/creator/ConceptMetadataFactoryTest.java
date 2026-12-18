@@ -19,7 +19,6 @@ class ConceptMetadataFactoryTest {
         ontology.setSlug("old-slug-before-rename");
         var concept = new ClassConceptModel();
         concept.setConceptType("třída");
-        concept.setInTezaurus(true);
         var names = new NameModel();
         names.setName(Map.of("en", "Vehicle", "cs", "Vozidlo"));
         concept.setNameModel(names);
@@ -36,7 +35,6 @@ class ConceptMetadataFactoryTest {
         assertThat(first.getGraphName()).isEqualTo(ontology.getGraphName());
         assertThat(first.getUserId()).isEqualTo("creator");
         assertThat(first.getIsPublished()).isFalse();
-        assertThat(first.getInTezaurus()).isTrue();
         assertThat(first.getOntologyMetadata()).isSameAs(ontology);
     }
 

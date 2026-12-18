@@ -59,6 +59,7 @@ public class OutboxRelay {
     private final OutboxEntryRepository repository;
     private final JenaTDB2Repository jenaTDB2Repository;
     private final OutboxConfig config;
+    private final List<OutboxAppliedListener> appliedListeners;
 
     /**
      * Runs one drain pass. Returns the number of rows successfully applied (marked DONE) this pass.
@@ -139,7 +140,21 @@ public class OutboxRelay {
             repository.flush();
         }
         log.info("Outbox drain: claimed {}, applied {}", batch.size(), applied);
+        if (applied > 0) {
+            notifyApplied();
+        }
         return applied;
+    }
+
+    /** Fuseki holds the change already, so a listener's next read sees it. A failing listener only logs. */
+    private void notifyApplied() {
+        for (OutboxAppliedListener listener : appliedListeners) {
+            try {
+                listener.outboxApplied();
+            } catch (RuntimeException e) {
+                log.warn("Outbox applied listener {} failed", listener.getClass().getSimpleName(), e);
+            }
+        }
     }
 
     private void apply(OutboxEntry row) {

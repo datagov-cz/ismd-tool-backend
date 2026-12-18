@@ -1,10 +1,13 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.audit.DeleteAuditWriter;
 import com.dia.ismdtoolbackend.entity.CommentEntity;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.OntologyMetadataEntity;
 import com.dia.ismdtoolbackend.exception.CommentException;
 import com.dia.ismdtoolbackend.exception.CommentNotFoundException;
+import com.dia.ismdtoolbackend.exception.ConceptNotFoundException;
+import com.dia.ismdtoolbackend.exception.OntologyNotFoundException;
 import com.dia.ismdtoolbackend.mapper.CommentMapper;
 import com.dia.ismdtoolbackend.models.CommentCreateModel;
 import com.dia.ismdtoolbackend.models.CommentModel;
@@ -32,29 +35,29 @@ public class CommentServiceImpl implements CommentService {
     private final CommentRepository commentRepository;
     private final OntologyMetadataRepository ontologyMetadataRepository;
     private final ConceptMetadataRepository conceptMetadataRepository;
+    private final DeleteAuditWriter deleteAuditWriter;
 
     @Override
     @Transactional
     public CommentModel postComment(CommentCreateModel commentCreateModel, String userId) {
-        log.info("Creating commentEntity for: ontology: {}, concept: {}, comment: {}",
-                commentCreateModel.getOntologyIRI(), commentCreateModel.getConceptIRI(), commentCreateModel.getComment());
+        log.info("Creating comment for ontology: {}, concept: {}",
+                commentCreateModel.getOntologyIRI(), commentCreateModel.getConceptIRI());
 
         validateInput(commentCreateModel, userId);
 
         var commentEntity = commentMapper.toEntity(commentCreateModel, userId, LocalDateTime.now());
 
-        // Link by the metadata row's stable id, not the IRI string. Reject an IRI that doesn't
-        // resolve to an owned ontology/concept — a comment with no owner cannot be cascade-cleaned
-        // and would be the same orphan we're fixing (e.g. a referenced NKD concept has no PG row).
+        // Linked by the metadata row's id, so the comment goes with its vocabulary or concept. An IRI with
+        // no row (an NKD concept has none) is not found: such a comment would have nothing to go with.
         boolean hasOntologyIRI = commentCreateModel.getOntologyIRI() != null && !commentCreateModel.getOntologyIRI().isEmpty();
         if (hasOntologyIRI) {
             OntologyMetadataEntity ontology = ontologyMetadataRepository.findByGraphName(commentCreateModel.getOntologyIRI())
-                    .orElseThrow(() -> new CommentException(
+                    .orElseThrow(() -> new OntologyNotFoundException(
                             "Slovník s IRI " + commentCreateModel.getOntologyIRI() + " nebyl nalezen."));
             commentEntity.setOntologyMetadata(ontology);
         } else {
             ConceptMetadataEntity concept = conceptMetadataRepository.findByConceptIri(commentCreateModel.getConceptIRI())
-                    .orElseThrow(() -> new CommentException(
+                    .orElseThrow(() -> new ConceptNotFoundException(
                             "Pojem s IRI " + commentCreateModel.getConceptIRI() + " nebyl nalezen."));
             commentEntity.setConceptMetadata(concept);
         }
@@ -67,8 +70,12 @@ public class CommentServiceImpl implements CommentService {
     public void deleteComment(Long commentId) {
         log.info("Deleting comment with ID: {}", commentId);
 
-        commentRepository.findById(commentId)
+        CommentEntity comment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new CommentNotFoundException("Komentář s ID " + commentId + " nebyl nalezen"));
+        ConceptMetadataEntity concept = comment.getConceptMetadata();
+        OntologyMetadataEntity ontology = comment.getOntologyMetadata();
+        String graphName = concept != null ? concept.getGraphName() : ontology != null ? ontology.getGraphName() : null;
+        deleteAuditWriter.comment(commentId, graphName, concept != null ? concept.getConceptIri() : null);
 
         commentRepository.deleteById(commentId);
         log.info("Successfully deleted comment {}", commentId);

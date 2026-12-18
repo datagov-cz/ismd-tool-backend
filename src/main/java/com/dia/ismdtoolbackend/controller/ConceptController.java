@@ -44,10 +44,11 @@ public class ConceptController {
             @PathVariable String slug,
             @AuthenticationPrincipal SecurityUser securityUser
     ) {
-        log.info("Concept create requested, namespace: {}, name: {}, description: {}, userId: {}", conceptCreateModel.getNamespace(), conceptCreateModel.getNameModel(), conceptCreateModel.getDescriptionModel(), securityUser.getUserId());
+        log.info("Concept create requested, ontology: {}, namespace: {}, userId: {}",
+                slug, conceptCreateModel.getNamespace(), securityUser.getUserId());
 
         ConceptMetadataModel createdConcept = conceptService.createConcept(conceptCreateModel, securityUser.getUserId());
-        log.info("Concept create successful: {}", createdConcept);
+        log.info("Concept create successful, conceptId: {}, slug: {}", createdConcept.getId(), createdConcept.getSlug());
 
         return ResponseEntity.ok().body(ApiResponseDto.success(createdConcept, "Pojem úspěšně vytvořen: "));
     }
@@ -107,29 +108,14 @@ public class ConceptController {
         log.info("Concept edit requested, conceptId: {}, userId: {}", conceptId, securityUser.getUserId());
 
         ConceptMetadataModel editedConceptModel = conceptService.editConcept(conceptId, conceptEditModel);
-        log.info("Concept edit successful: {}", editedConceptModel);
+        log.info("Concept edit successful, conceptId: {}, slug: {}", editedConceptModel.getId(), editedConceptModel.getSlug());
 
         return ResponseEntity.ok().body(ApiResponseDto.success(editedConceptModel, "Pojem úspěšně upraven: "));
     }
 
     @Operation(
-            summary = "Seznam pojmů",
-            description = "Vrací seznam pojmů s možností filtrování podle uživatele nebo stavu publikace. Veřejný endpoint."
-    )
-    @GetMapping("/list")
-    public ResponseEntity<ApiResponseDto<List<ConceptMetadataModel>>> getConceptList(
-            @RequestParam(required = false) String userId,
-            @RequestParam(required = false) Boolean isPublished
-    ) {
-        log.info("Concept list requested, userId: {}, isPublished: {}", userId, isPublished);
-
-        List<ConceptMetadataModel> concepts = conceptService.getAll(userId, isPublished);
-        return ResponseEntity.ok().body(ApiResponseDto.success(concepts, "Žádost o seznam pojmů proběhla úspěšně."));
-    }
-
-    @Operation(
             summary = "Detail pojmu",
-            description = "Vrací kompletní detail pojmu včetně všech vlastností, vztahů, definic a dalších metadat. Obsahuje také informace o odchylkách od publikované verze. Veřejný endpoint."
+            description = "Vrací kompletní detail pojmu včetně všech vlastností, vztahů, definic a dalších metadat. Obsahuje také informace o odchylkách od publikované verze. Vyžaduje přihlášení."
     )
     @GetMapping("/{slug}/detail")
     public ResponseEntity<ApiResponseDto<GetConceptDto>> getConceptDetail(@PathVariable String slug) {

@@ -5,7 +5,6 @@ import com.dia.ismdtoolbackend.ofn.OfnIris;
 import com.dia.ismdtoolbackend.utility.URIGenerator;
 import com.dia.ismdtoolbackend.utility.UtilityMethods;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.OWL2;
 import org.apache.jena.vocabulary.RDF;
@@ -17,7 +16,7 @@ import static com.dia.ismdtoolbackend.constants.VocabularyConstants.*;
 @Slf4j
 final class ClassConceptWriter {
 
-    private final OntModel ontModel;
+    private final Model ontModel;
     private final URIGenerator uriGenerator;
     private final ConceptCharacteristicWriters writers;
 

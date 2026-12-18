@@ -1,9 +1,9 @@
 package com.dia.ismdtoolbackend.service;
 
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.entity.NkdConceptSnapshotEntity;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import org.apache.jena.rdf.model.Statement;
 
 import java.util.List;
@@ -13,28 +13,27 @@ import java.util.Set;
  * Tracks "local copies" of published NKD concepts that local concepts link to. Centralizes
  * snapshot create/refresh, deviation evaluation, and removal.
  * <p>
- * The write methods never call the outbox themselves; they contribute the materialized
- * triples to an {@link OwnerChangeSet} the caller passes in. The caller (edit hook / local-copy endpoints)
- * flushes that change set as a single {@code OutboxWriter.enqueueUpsert} keyed on the owner concept's IRI
- * so the link triple and the copy triples land in one aggregate, atomically and in order. The PG snapshot-row
- * write happens inside the same transaction as that enqueue.
+ * A copy lives only in PostgreSQL; the graph holds just the owner's link to the NKD concept. The only RDF
+ * change is removing that link, which {@link #removeSnapshotAndLink} returns for the caller to queue with
+ * the owner's other changes.
  */
 public interface NkdSnapshotService {
 
     /**
-     * Creates or refreshes the snapshot for an (owner, NKD IRI) link, contributing the resulting
-     * triple delta to {@code ownerChangeSet}.
+     * Creates or refreshes the snapshot for an (owner, NKD IRI) link. Reads NKD only through {@code nkd},
+     * which callers fetch before their transaction. A concept NKD no longer has keeps its snapshot, marked
+     * {@code CONCEPT_NOT_FOUND_IN_NKD}.
      * @param linkType the logical link type token (see {@code SnapshotLinkType.value()})
-     * @return the upserted snapshot, or {@code null} if NKD had no such concept (removal path taken)
+     * @return the snapshot, or {@code null} when there is none: NKD has no such concept and none existed
      */
     NkdConceptSnapshotEntity createOrRefreshSnapshot(ConceptMetadataEntity owner, String nkdIri,
-                                                     String linkType, OwnerChangeSet ownerChangeSet);
+                                                     String linkType, NkdLookup nkd);
 
     /**
-     * Compares the stored snapshot against live NKD and caches the result on the row
+     * Compares the stored snapshot against NKD's copy in {@code nkd} and caches the result on the row
      * ({@code lastDeviationStatus} / {@code lastCheckedAt}).
      */
-    PublishedConceptDeviationModel evaluateDeviation(NkdConceptSnapshotEntity snapshot);
+    PublishedConceptDeviationModel evaluateDeviation(NkdConceptSnapshotEntity snapshot, NkdLookup nkd);
 
     /**
      * The read-path warmer's per-target operation. A snapshot is a frozen copy, so a passive read must
@@ -44,21 +43,17 @@ public interface NkdSnapshotService {
      * first-time link (no row yet) materializes the copy. Overwriting an existing copy is reserved for
      * the explicit command paths ({@code updateLocalCopy} / edit reconcile).
      */
-    void refreshOrSeedForWarming(ConceptMetadataEntity owner, String nkdIri, String linkType,
-                                 OwnerChangeSet ownerChangeSet);
+    void refreshOrSeedForWarming(ConceptMetadataEntity owner, String nkdIri, String linkType, NkdLookup nkd);
 
     /**
-     * Removes the link + snapshot, contributing the removal to {@code ownerChangeSet}.
-     * <p>
-     * {@code ownerOutgoingStatements} are the owner concept's current outgoing triples (from the
-     * owner's graph model); every triple among them whose object is {@code snapshot.nkdIri} is added
-     * to {@code toRemove} — this drops all link predicates to the target (broaderClass writes
-     * both {@code rdfs:subClassOf} and a namespaced hierarchy prop), without reconstructing predicate
-     * IRIs. Only link triples are contributed; the copy itself lives in Postgres and never reaches
-     * the graph.
+     * Deletes the snapshot row and returns the owner's link it tracks, for the caller to remove: the triples
+     * among {@code ownerOutgoingStatements} with the snapshot's link predicate and the NKD IRI as object.
+     * Any other triple of the owner, including another link to the same NKD concept, stays.
      */
-    void removeSnapshotAndLink(NkdConceptSnapshotEntity snapshot, Set<Statement> ownerOutgoingStatements,
-                               OwnerChangeSet ownerChangeSet);
+    Set<Statement> removeSnapshotAndLink(NkdConceptSnapshotEntity snapshot, Set<Statement> ownerOutgoingStatements);
+
+    /** Deletes the snapshot row only; the owner's triples stay as they are. */
+    void removeSnapshot(NkdConceptSnapshotEntity snapshot);
 
     List<NkdConceptSnapshotEntity> findForConcept(Long conceptId);
 

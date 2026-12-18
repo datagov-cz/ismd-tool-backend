@@ -35,7 +35,7 @@ public enum RelationType {
             }
         }
         throw new IllegalArgumentException(
-                "Unknown relation type: " + value + ". Valid values: SUBCLASS, SUPERCLASS, EXACT_MATCH, PROPERTY_OF, RELATIONSHIP_OF"
+                "Neznámý typ vztahu: " + value + ". Platné hodnoty: SUBCLASS, SUPERCLASS, EXACT_MATCH, PROPERTY_OF, RELATIONSHIP_OF"
         );
     }
 

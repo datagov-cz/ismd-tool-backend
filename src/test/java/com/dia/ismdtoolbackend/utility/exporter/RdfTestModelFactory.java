@@ -1,7 +1,5 @@
 package com.dia.ismdtoolbackend.utility.exporter;
 
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.vocabulary.OWL2;
 import org.apache.jena.vocabulary.RDF;
@@ -27,8 +25,8 @@ public final class RdfTestModelFactory {
 
     private RdfTestModelFactory() {}
 
-    public static OntModel createOntModelWithVocabulary(String namespace) {
-        OntModel model = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM);
+    public static Model createModelWithVocabulary(String namespace) {
+        Model model = ModelFactory.createDefaultModel();
         model.setNsPrefix("skos", SKOS_NS);
         model.setNsPrefix("dct", DCT_NS);
         model.setNsPrefix("slovníky", OFN_NAMESPACE);
@@ -41,16 +39,16 @@ public final class RdfTestModelFactory {
         return model;
     }
 
-    public static OntModel createDefaultModel() {
-        return createOntModelWithVocabulary(TEST_NS);
+    public static Model createDefaultModel() {
+        return createModelWithVocabulary(TEST_NS);
     }
 
-    public static ModelStructure createModelStructure(OntModel model) {
+    public static ModelStructure createModelStructure(Model model) {
         ModelAnalyzer analyzer = new ModelAnalyzer();
         return analyzer.analyzeModel(model);
     }
 
-    public static Resource addSkosConcept(OntModel model, String localName, String csLabel) {
+    public static Resource addSkosConcept(Model model, String localName, String csLabel) {
         Resource concept = model.createResource(TEST_POJEM_NS + localName);
         concept.addProperty(RDF.type, model.createResource(SKOS_NS + "Concept"));
         concept.addProperty(RDF.type, model.createResource(OFN_NAMESPACE + POJEM));
@@ -58,14 +56,14 @@ public final class RdfTestModelFactory {
         return concept;
     }
 
-    public static Resource addOwlClass(OntModel model, String localName, String csLabel) {
+    public static Resource addOwlClass(Model model, String localName, String csLabel) {
         Resource concept = addSkosConcept(model, localName, csLabel);
         concept.addProperty(RDF.type, OWL2.Class);
         concept.addProperty(RDF.type, OWL2.Class);
         return concept;
     }
 
-    public static Resource addObjectProperty(OntModel model, String localName, String csLabel,
+    public static Resource addObjectProperty(Model model, String localName, String csLabel,
                                               Resource domain, Resource range) {
         Resource concept = addSkosConcept(model, localName, csLabel);
         concept.addProperty(RDF.type, OWL2.ObjectProperty);
@@ -79,7 +77,7 @@ public final class RdfTestModelFactory {
         return concept;
     }
 
-    public static Resource addDatatypeProperty(OntModel model, String localName, String csLabel,
+    public static Resource addDatatypeProperty(Model model, String localName, String csLabel,
                                                 Resource domain, String xsdRange) {
         Resource concept = addSkosConcept(model, localName, csLabel);
         concept.addProperty(RDF.type, OWL2.DatatypeProperty);
@@ -94,7 +92,7 @@ public final class RdfTestModelFactory {
     }
 
     public static void addMultilingualLabel(Resource resource, Property property,
-                                             Map<String, String> langValues, OntModel model) {
+                                             Map<String, String> langValues, Model model) {
         for (Map.Entry<String, String> entry : langValues.entrySet()) {
             resource.addProperty(property, model.createLiteral(entry.getValue(), entry.getKey()));
         }
@@ -112,7 +110,7 @@ public final class RdfTestModelFactory {
         child.addProperty(RDFS.subPropertyOf, parent);
     }
 
-    public static void addGovernanceProperties(Resource concept, OntModel model,
+    public static void addGovernanceProperties(Resource concept, Model model,
                                                 String sharingMethod, String acquisitionMethod,
                                                 String contentType) {
         if (sharingMethod != null) {
@@ -129,7 +127,7 @@ public final class RdfTestModelFactory {
         }
     }
 
-    public static void addMetadataProperties(Resource concept, OntModel model,
+    public static void addMetadataProperties(Resource concept, Model model,
                                               Boolean isPpdf, String agenda, String ais) {
         if (isPpdf != null) {
             Property ppdfProp = model.createProperty(A104_NS + JE_PPDF_LONG);
@@ -145,11 +143,11 @@ public final class RdfTestModelFactory {
         }
     }
 
-    public static Resource addDigitalDocument(OntModel model, String iri, String titleCs, String url) {
+    public static Resource addDigitalDocument(Model model, String iri, String titleCs, String url) {
         return addDigitalDocument(model, iri, titleCs, null, url);
     }
 
-    public static Resource addDigitalDocument(OntModel model, String iri, String titleCs, String descriptionCs, String url) {
+    public static Resource addDigitalDocument(Model model, String iri, String titleCs, String descriptionCs, String url) {
         Resource doc = model.createResource(iri);
         doc.addProperty(RDF.type, model.createResource(DIGITALNI_OBJEKT));
         if (titleCs != null) {
@@ -167,41 +165,41 @@ public final class RdfTestModelFactory {
         return doc;
     }
 
-    public static void addExactMatch(Resource concept, OntModel model, String targetIri) {
+    public static void addExactMatch(Resource concept, Model model, String targetIri) {
         Property exactMatch = model.createProperty(SKOS_NS + "exactMatch");
         concept.addProperty(exactMatch, model.createResource(targetIri));
     }
 
-    public static void addDefinition(Resource concept, OntModel model, String value, String lang) {
+    public static void addDefinition(Resource concept, Model model, String value, String lang) {
         Property definition = model.createProperty(SKOS_NS + "definition");
         concept.addProperty(definition, model.createLiteral(value, lang));
     }
 
-    public static void addDescription(Resource concept, OntModel model, String value, String lang) {
+    public static void addDescription(Resource concept, Model model, String value, String lang) {
         Property description = model.createProperty(DCT_NS + "description");
         concept.addProperty(description, model.createLiteral(value, lang));
     }
 
-    public static void addSourceProperty(Resource concept, OntModel model,
+    public static void addSourceProperty(Resource concept, Model model,
                                           String propertyLocalName, Resource target) {
         Property prop = model.createProperty(OFN_NAMESPACE + propertyLocalName);
         concept.addProperty(prop, target);
     }
 
-    public static void addUstanoveniNeverejnost(Resource concept, OntModel model, String targetIri) {
+    public static void addUstanoveniNeverejnost(Resource concept, Model model, String targetIri) {
         // Mirror the production writers (ConceptCreator / ConceptFieldUpdaters), which
         // store this provision under OFN_NAMESPACE_LEGAL + USTANOVENI_NEVEREJNOST.
         Property prop = model.createProperty(L111_NS + USTANOVENI_NEVEREJNOST);
         concept.addProperty(prop, model.createResource(targetIri));
     }
 
-    public static Resource addConceptWithType(OntModel model, String localName, String csLabel, String ofnType) {
+    public static Resource addConceptWithType(Model model, String localName, String csLabel, String ofnType) {
         Resource concept = addSkosConcept(model, localName, csLabel);
         concept.addProperty(RDF.type, model.createResource(OFN_NAMESPACE + ofnType));
         return concept;
     }
 
-    public static Resource addConceptWithLegalType(OntModel model, String localName, String csLabel, String legalType) {
+    public static Resource addConceptWithLegalType(Model model, String localName, String csLabel, String legalType) {
         Resource concept = addSkosConcept(model, localName, csLabel);
         concept.addProperty(RDF.type, model.createResource(OFN_NAMESPACE_LEGAL + legalType));
         return concept;

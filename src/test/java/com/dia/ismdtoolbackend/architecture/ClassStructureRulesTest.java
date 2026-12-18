@@ -134,6 +134,19 @@ class ClassStructureRulesTest {
         assertThat(selfInjecting).isEqualTo(SELF_INJECTING_BEANS);
     }
 
+    /** Jena's ontology API is deprecated for removal and its OWL_MEM models follow owl:imports over HTTP. */
+    @Test
+    void noClassUsesJenasOntologyApi() {
+        Set<String> using = MAIN_CLASSES.stream()
+                .filter(javaClass -> javaClass.getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> dependency.getTargetClass().getPackageName()
+                                .equals("org.apache.jena.ontology")))
+                .map(JavaClass::getName)
+                .collect(Collectors.toSet());
+
+        assertThat(using).isEmpty();
+    }
+
     private static boolean isOwnBean(JavaClass owner, JavaField field) {
         JavaClass type = field.getRawType();
         return !type.isEquivalentTo(Object.class) && owner.isAssignableTo(type.getName());

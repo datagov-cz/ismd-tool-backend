@@ -1,5 +1,11 @@
 package com.dia.ismdtoolbackend.service.impl;
 
+import com.dia.ismdtoolbackend.exception.EditConflictException;
+import com.dia.ismdtoolbackend.exception.OntologyInputException;
+import com.dia.ismdtoolbackend.exception.OntologyProcessingException;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputView;
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
+import com.dia.ismdtoolbackend.exception.RdfDataMissingException;
 import com.dia.ismdtoolbackend.entity.ConceptMetadataEntity;
 import com.dia.ismdtoolbackend.exception.ConceptValidationException;
 import com.dia.ismdtoolbackend.models.concept.ConceptEditModel;
@@ -8,24 +14,28 @@ import com.dia.ismdtoolbackend.ofn.OfnWriteGate;
 import com.dia.ismdtoolbackend.mapper.ConceptMetadataMapper;
 import com.dia.ismdtoolbackend.repository.ConceptMetadataRepository;
 import com.dia.ismdtoolbackend.repository.JenaTDB2Repository;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
 import com.dia.ismdtoolbackend.utility.creator.ConceptMetadataFactory;
 import com.dia.ismdtoolbackend.outbox.OutboxRelayTrigger;
 import com.dia.ismdtoolbackend.outbox.OutboxWriter;
 import com.dia.ismdtoolbackend.utility.validation.ConceptIriNormalizer;
 import com.dia.ismdtoolbackend.utility.editor.ConceptEditor;
 import com.dia.ismdtoolbackend.utility.validation.ConceptNamespaceRule;
+import com.dia.ismdtoolbackend.utility.validation.StoredLengthRule;
+import com.dia.ismdtoolbackend.rename.RenameCause;
+import com.dia.ismdtoolbackend.rename.RenameEventWriter;
+import com.dia.ismdtoolbackend.rename.RenamedEntityType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntologyException;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.Statement;
-import org.apache.jena.vocabulary.RDF;
-import java.util.HashSet;
+import org.apache.jena.vocabulary.SKOS;
+import com.dia.ismdtoolbackend.utility.validation.ConceptInputValidator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -46,19 +56,62 @@ class ConceptEditOperation {
     private final InitialGraphGuard initialGraphGuard;
     private final NkdLinkReconciler nkdLinkReconciler;
     private final OfnWriteGate ofnWriteGate;
+    private final DiagramIriMover diagramIriMover;
+    private final RenamedIriReferences renamedIriReferences;
+
+    static final String CONFLICT_MESSAGE =
+            "Pojem mezitím uložil někdo jiný (nebo jiná karta). Načtěte jej znovu a změny proveďte znovu.";
 
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel) {
-        accessGuard.assertCanModify(conceptId);
-        // A rename relocates the conceptIri, which for a working copy IS its NKD twin's IRI — so a rename
-        // orphans it from the twin. The generic edit path treats that as chosen divergence and severs the
-        // working copy to a draft. The sync path passes false: it owns its own sever decision (a name sync
-        // relocates the IRI too, but "accept ALL" must stay a working copy).
-        return editConcept(conceptId, conceptEditModel, true);
+        return editConcept(conceptId, conceptEditModel, nkdLinkReconciler.live());
     }
 
-    // The sync path calls this with severWorkingCopyOnRename=false.
+    /**
+     * The NKD answers this edit's link reconcile will need, fetched now. Runs before the edit's transaction,
+     * so NKD latency or an outage never holds the row lock or a database connection; a failure here only
+     * makes the reconcile skip what it could not learn.
+     *
+     * <p>Covers the IRIs the edit names and the concept's current link targets: a field the edit leaves null
+     * keeps its stored value (sync and diagram edits carry only some fields), and the reconcile checks it too.
+     */
+    NkdLookup prefetchNkd(Long conceptId, ConceptEditModel conceptEditModel) {
+        accessGuard.assertCanModify(conceptId);
+        ConceptIriNormalizer.normalize(conceptEditModel);
+        Optional<ConceptMetadataEntity> metadata = conceptMetadataRepository.findById(conceptId);
+        if (metadata.isEmpty()) {
+            return NkdLookup.none();   // the edit itself reports the missing row
+        }
+        ConceptInputView view = ConceptInputView.of(conceptEditModel);
+        List<String> referenced = new java.util.ArrayList<>(
+                jenaTDB2Repository.fetchLinkTargets(metadata.get().getConceptIri(), metadata.get().getGraphName()));
+        if (view != null) {
+            view.references().values().forEach(referenced::addAll);
+            if (view.exactMatch() != null) {
+                referenced.addAll(view.exactMatch());
+            }
+        }
+        if (conceptEditModel instanceof com.dia.ismdtoolbackend.models.concept.PropertyConceptEditModel property) {
+            referenced.add(property.getDataType());
+        }
+        return nkdLinkReconciler.prefetch(metadata.get().getGraphName(), referenced);
+    }
+
+    /** The edit, reading NKD only through {@code nkd}. */
+    ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel, NkdLookup nkd) {
+        accessGuard.assertCanModify(conceptId);
+        // A rename relocates the conceptIri, which for a working copy IS its NKD twin's IRI, so it severs the
+        // working copy to a draft. The sync path passes false: it keeps the IRI and owns its sever decision.
+        return editConcept(conceptId, conceptEditModel, true, nkd);
+    }
+
+    // The sync path calls this with severWorkingCopyOnRename=false, which also keeps the IRI.
     ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel,
                                      boolean severWorkingCopyOnRename) {
+        return editConcept(conceptId, conceptEditModel, severWorkingCopyOnRename, nkdLinkReconciler.live());
+    }
+
+    ConceptMetadataModel editConcept(Long conceptId, ConceptEditModel conceptEditModel,
+                                     boolean severWorkingCopyOnRename, NkdLookup nkd) {
         log.info("Editing concept: ID={}, type={}",
                 conceptId, conceptEditModel.getConceptType());
 
@@ -69,11 +122,15 @@ class ConceptEditOperation {
         // read of the critical section (read graph → compute delta → enqueue), so it spans the whole
         // window in which a concurrent edit could enqueue an out-of-order same-aggregate outbox row.
         ConceptMetadataEntity metadata = accessGuard.fetchAndValidateMetadata(conceptId, true);
+        EditConflictException.requireRevision(conceptEditModel.getExpectedRevision(),
+                () -> conceptMetadataRepository.findRevisionById(conceptId), CONFLICT_MESSAGE);
         String graphName = metadata.getGraphName();
         initialGraphGuard.requireInitialGraphApplied(graphName);
 
         Model model = fetchAndValidateGraph(graphName);
         validateConceptInGraph(metadata.getConceptIri(), graphName, model);
+        // Read before the editor applies its delta to the model.
+        Set<String> alreadyReferenced = ConceptInputValidator.referencedBy(model.getResource(metadata.getConceptIri()));
 
         // Aggregate key = the PRE-EDIT IRI (metadata.getConceptIri() before the reconcile mutates it),
         // NOT the new IRI. A createConcept keys on the concept's IRI; this concept's pre-edit IRI equals
@@ -82,33 +139,55 @@ class ConceptEditOperation {
         // create's INSERT of them). Keying on the NEW IRI would make them different aggregates and reopen
         // the create→rename inversion (review #4 / M1).
         String aggregateIri = metadata.getConceptIri();
+        String nameBefore = metadata.getConceptName();
 
-        ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model, graphName);
+        // The sync path keeps the IRI: it is the twin's.
+        ConceptEditor.EditResult editResult = performConceptEdit(conceptId, aggregateIri, conceptEditModel, model,
+                graphName, !severWorkingCopyOnRename);
         ConceptNamespaceRule.requireInVocabulary(editResult.newConceptIRI, graphName);
+        ConceptInputValidator.requireKnownReferences(List.of(ConceptInputView.of(conceptEditModel)), alreadyReferenced,
+                graphName, VocabularyConceptLookup.of(conceptMetadataRepository, graphName));
+        Optional<String> czechName = czechName(model, editResult.newConceptIRI);
+        StoredLengthRule.requireConceptFits(editResult.newConceptIRI,
+                czechName.orElseGet(() -> ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel())));
 
-        // Reconcile NKD links and union the resulting link delta with the editor's, so a dropped link's
-        // edge removal rides the same owner-keyed aggregate as the edit. The snapshot service reads
-        // owner.getConceptIri(), so the metadata IRI is set to its post-edit value first. reconcileNkdLinks
-        // returns its own mutable set (EditResult's are immutable copies), which we merge — re-using
-        // EditResult's sets would throw. (Snapshot copies live only in PG; nothing copy-related is in the delta.)
+        // Reconcile the NKD snapshot rows; it changes no triple. The snapshot service reads
+        // owner.getConceptIri(), so the metadata IRI is set to its post-edit value first.
         if (editResult.iriChanged) {
             metadata.setConceptIri(editResult.newConceptIRI);
         }
-        OwnerChangeSet snapshotDelta = nkdLinkReconciler.reconcileNkdLinks(metadata, model);
-        Set<Statement> toRemove = new HashSet<>(editResult.statementsToRemove);
-        toRemove.addAll(snapshotDelta.toRemove);
-        Set<Statement> toAdd = new HashSet<>(editResult.statementsToAdd);
-        toAdd.addAll(snapshotDelta.toAdd);
+        nkdLinkReconciler.reconcileNkdLinks(metadata, model, nkd);
+        Set<Statement> toRemove = editResult.statementsToRemove;
+        Set<Statement> toAdd = editResult.statementsToAdd;
 
         requireWritable(model, graphName, editResult.newConceptIRI, toRemove, toAdd);
 
-        // Enqueue the merged change set (editor delta ∪ NKD copy delta), NOT a whole-graph PUT,
+        // Enqueue the editor's delta, NOT a whole-graph PUT,
         // committed atomically with the metadata update below.
         outboxWriter.enqueueUpsert(graphName, aggregateIri, toRemove, toAdd);
         updateMetadataFromEditResult(metadata, conceptEditModel, editResult, severWorkingCopyOnRename);
+        czechName.ifPresent(metadata::setConceptName);
+        if (!editResult.newConceptIRI.equals(aggregateIri)) {
+            // No updatedAt to carry over: the concept changed, so an edit staged on it is out of date.
+            diagramIriMover.move(Map.of(aggregateIri, editResult.newConceptIRI), aggregateIri,
+                    editResult.newConceptIRI, Map.of());
+            renamedIriReferences.renamed(RenameCause.CONCEPT_RENAME, metadata.getOntologyMetadata().getId(), graphName,
+                    List.of(new RenameEventWriter.Renamed(RenamedEntityType.CONCEPT, aggregateIri,
+                            editResult.newConceptIRI, nameBefore, metadata.getConceptName())),
+                    Set.of(graphName));
+        }
         outboxRelayTrigger.nudgeAfterCommit();
         return saveAndReturnMetadata(metadata, editResult.newConceptIRI,
                 contentChanged(toRemove, toAdd));
+    }
+
+    /** The concept's Czech name once edited: what its row stores as the name. */
+    static Optional<String> czechName(Model model, String conceptIri) {
+        return model.getResource(conceptIri).listProperties(SKOS.prefLabel, "cs").toList().stream()
+                .map(label -> label.getString().trim())
+                .filter(name -> !name.isEmpty())
+                .sorted()
+                .findFirst();
     }
 
     /**
@@ -135,7 +214,8 @@ class ConceptEditOperation {
         Model model = jenaTDB2Repository.fetchGraph(graphName);
         if (model.isEmpty()) {
             log.error("Graph {} is empty or not found", graphName);
-            throw new OntologyException("Slovník " + graphName + " je prázdný nebo nebyl nalezen.");
+            throw new RdfDataMissingException("Slovník " + graphName
+                    + " je evidován, ale jeho data v úložišti RDF chybí.");
         }
         return model;
     }
@@ -144,27 +224,27 @@ class ConceptEditOperation {
         Resource conceptResource = model.getResource(conceptIRI);
         if (conceptResource == null || !model.containsResource(conceptResource)) {
             log.error("Concept {} not found in graph {}", conceptIRI, graphName);
-            throw new OntologyException("Pojem s IRI " + conceptIRI + " nebyl nalezen ve slovníku.");
+            throw new RdfDataMissingException("Pojem " + conceptIRI
+                    + " je evidován, ale ve slovníku " + graphName + " chybí.");
         }
     }
 
-    ConceptEditor.EditResult performConceptEdit(Long conceptId, String conceptIri, ConceptEditModel conceptEditModel, Model model, String graphName) {
+    ConceptEditor.EditResult performConceptEdit(Long conceptId, String conceptIri, ConceptEditModel conceptEditModel,
+                                                Model model, String graphName, boolean keepIri) {
         try {
             ConceptEditor.EditResult editResult = conceptEditor.editConcept(conceptIri, conceptEditModel, model, graphName,
                     candidateIri -> isConceptIriTakenByOther(candidateIri, conceptId)
-                            || graphHoldsSubject(model, candidateIri));
+                            || graphHoldsSubject(model, candidateIri), keepIri);
             log.info("Edit completed: {} changes, IRI changed: {}, new IRI: {}",
                     editResult.changesCount, editResult.iriChanged, editResult.newConceptIRI);
             return editResult;
-        } catch (ConceptValidationException e) {
-            // Invalid user input → propagate unwrapped so it surfaces as HTTP 400
-            // (GlobalExceptionHandler maps ConceptValidationException to BAD_REQUEST).
-            // Wrapping in OntologyException here would turn it into a 500.
+        } catch (ConceptValidationException | OntologyInputException e) {
+            // Invalid user input stays unwrapped, so it answers 400.
             log.warn("Concept edit rejected — invalid input: {}", e.getMessage());
             throw e;
         } catch (Exception e) {
             log.error("Failed to edit concept", e);
-            throw new OntologyException("Nepodařilo se upravit pojem: " + e.getMessage());
+            throw new OntologyProcessingException("Nepodařilo se upravit pojem.", e);
         }
     }
 
@@ -187,10 +267,6 @@ class ConceptEditOperation {
         if (conceptEditModel.getNameModel() != null && conceptEditModel.getNameModel().getName() != null) {
             metadata.setConceptName(ConceptMetadataFactory.nameForMetadata(conceptEditModel.getNameModel()));
         }
-
-        if (conceptEditModel.getInTezaurus() != null) {
-            metadata.setInTezaurus(conceptEditModel.getInTezaurus());
-        }
     }
 
     /**
@@ -205,13 +281,17 @@ class ConceptEditOperation {
                 // Explicit touch: an RDF-only edit dirties no mapped column, so a plain save() would be a
                 // no-op and updatedAt would never move. Also propagates to the parent ontology.
                 metadataTouchService.touchConceptAndOntology(metadata);
+                conceptMetadataRepository.incrementRevision(metadata.getId());
             }
             ConceptMetadataEntity savedMetadata = conceptMetadataRepository.save(metadata);
             log.info("Metadata updated successfully for concept: {}", conceptIRI);
-            return conceptMetadataMapper.toDto(savedMetadata);
+            ConceptMetadataModel result = conceptMetadataMapper.toDto(savedMetadata);
+            // The loaded entity still holds the revision read before the increment.
+            result.setRevision(conceptMetadataRepository.findRevisionById(metadata.getId()).orElse(null));
+            return result;
         } catch (Exception e) {
             log.error("Failed to update concept metadata", e);
-            throw new OntologyException("Nepodařilo se aktualizovat metadata pojmu: " + e.getMessage());
+            throw new OntologyProcessingException("Nepodařilo se aktualizovat metadata pojmu.", e);
         }
     }
 

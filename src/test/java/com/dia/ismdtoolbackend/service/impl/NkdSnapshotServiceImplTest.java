@@ -10,7 +10,7 @@ import com.dia.ismdtoolbackend.models.OntologyDetailModel.ConceptDetailModel;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel;
 import com.dia.ismdtoolbackend.models.concept.PublishedConceptDeviationModel.DeviationStatus;
 import com.dia.ismdtoolbackend.repository.NkdConceptSnapshotRepository;
-import com.dia.ismdtoolbackend.service.snapshot.OwnerChangeSet;
+import com.dia.ismdtoolbackend.service.snapshot.NkdLookup;
 import com.dia.ismdtoolbackend.utility.published.NkdSnapshotMaterializer;
 import com.dia.ismdtoolbackend.exception.OntologyValidationException;
 import org.apache.jena.rdf.model.Model;
@@ -47,7 +47,6 @@ class NkdSnapshotServiceImplTest {
 
     @Mock private NkdConceptSnapshotRepository snapshotRepository;
     @Mock private NkdSparqlClient nkdSparqlClient;
-    @Mock private DeviationResolutionEnricher deviationEnricher;
     private final NkdSnapshotMaterializer materializer = new NkdSnapshotMaterializer();
 
     private NkdSnapshotServiceImpl service;
@@ -56,12 +55,21 @@ class NkdSnapshotServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new NkdSnapshotServiceImpl(snapshotRepository, nkdSparqlClient, materializer,
-                new ConceptDeviationComparator(), deviationEnricher);
+        service = new NkdSnapshotServiceImpl(snapshotRepository, materializer, new ConceptDeviationComparator());
         owner = new ConceptMetadataEntity();
         owner.setId(17L);
         owner.setConceptIri(OWNER_IRI);
         owner.setGraphName(OWNER_GRAPH);
+    }
+
+    /** NKD asked as the call goes, through the mocked client. */
+    private NkdLookup live() {
+        return NkdLookup.live(nkdSparqlClient);
+    }
+
+    private void nkdPublishes(ConceptDetailModel published) {
+        when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI))
+                .thenReturn(Optional.of(new PublishedConcept(published, NKD_SCHEME)));
     }
 
     private Model rawNkd(String label) {
@@ -90,14 +98,11 @@ class NkdSnapshotServiceImplTest {
 
     @Test
     void createOrRefresh_rejectsDisallowedLinkPredicate() {
-        OwnerChangeSet cs = new OwnerChangeSet();
-        assertThatThrownBy(() -> service.createOrRefreshSnapshot(owner, NKD_IRI, "domain", cs))
+        assertThatThrownBy(() -> service.createOrRefreshSnapshot(owner, NKD_IRI, "domain", live()))
                 .isInstanceOf(OntologyValidationException.class)   // → HTTP 400, not 500
                 .hasMessageContaining("domain");
 
-        // Nothing fetched, nothing enqueued.
-        assertThat(cs.toAdd).isEmpty();
-        assertThat(cs.toRemove).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(nkdSparqlClient);
     }
 
     @Test
@@ -109,8 +114,7 @@ class NkdSnapshotServiceImplTest {
         when(nkdSparqlClient.fetchPublishedConceptRaw(NKD_IRI)).thenReturn(Optional.of(rawNkd("Adresní místo")));
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        NkdConceptSnapshotEntity saved = service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), cs);
+        NkdConceptSnapshotEntity saved = service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), live());
 
         assertThat(saved.getOwningConcept()).isSameAs(owner);
         assertThat(saved.getNkdIri()).isEqualTo(NKD_IRI);
@@ -129,8 +133,6 @@ class NkdSnapshotServiceImplTest {
         assertThat(stored.contains(stored.getResource(NKD_IRI),
                 stored.createProperty("http://www.w3.org/2004/02/skos/core#prefLabel"), "Adresní místo")).isTrue();
         // ... and NOTHING copy-related is contributed to the TDB2 change set.
-        assertThat(cs.toRemove).isEmpty();
-        assertThat(cs.toAdd).isEmpty();
     }
 
     @Test
@@ -151,38 +153,60 @@ class NkdSnapshotServiceImplTest {
         when(nkdSparqlClient.fetchPublishedConceptRaw(NKD_IRI)).thenReturn(Optional.of(rawNkd("New")));
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), cs);
+        service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), live());
 
         // The PG copy is refreshed to the NEW payload; the old label is gone from it.
         assertThat(existing.getMaterializedTriples()).contains("New").doesNotContain("Old");
         // No copy triples flow to TDB2.
-        assertThat(cs.toRemove).isEmpty();
-        assertThat(cs.toAdd).isEmpty();
+    }
+
+    /** A concept edit's prefetched lookup with no answer for the IRI: keep the copy, ask NKD nothing. */
+    @Test
+    void createOrRefresh_prefetchedWithoutAnswer_keepsTheExistingSnapshot_andCallsNoNkd() {
+        NkdConceptSnapshotEntity existing = new NkdConceptSnapshotEntity();
+        existing.setOwningConcept(owner);
+        existing.setNkdIri(NKD_IRI);
+        when(snapshotRepository.findByOwningConceptIdAndNkdIri(17L, NKD_IRI)).thenReturn(Optional.of(existing));
+
+        NkdConceptSnapshotEntity result = service.createOrRefreshSnapshot(owner, NKD_IRI,
+                SnapshotLinkType.BROADER_CLASS.value(),
+                com.dia.ismdtoolbackend.service.snapshot.NkdLookup.none());
+
+        assertThat(result).isSameAs(existing);
+        org.mockito.Mockito.verifyNoInteractions(nkdSparqlClient);
+        verify(snapshotRepository, org.mockito.Mockito.never()).delete(any());
     }
 
     @Test
-    void createOrRefresh_nkdEmpty_existingSnapshot_deletesRow_noTdb2Delta() {
+    void createOrRefresh_nkdEmpty_existingSnapshot_keepsRow_reportsNotFound() {
         NkdConceptSnapshotEntity existing = new NkdConceptSnapshotEntity();
         existing.setOwningConcept(owner);
         existing.setNkdIri(NKD_IRI);
         existing.setGraphName(OWNER_GRAPH);
         existing.setLinkPredicate(SnapshotLinkType.BROADER_CLASS.value());
-        existing.setMaterializedTriples(materializer.toNTriples(
-                materializer.materialize(rawNkd("Gone"), NKD_IRI, OWNER_IRI)));
+        existing.setLastDeviationStatus(DeviationStatus.NO_DEVIATION);
 
         when(snapshotRepository.findByOwningConceptIdAndNkdIri(17L, NKD_IRI)).thenReturn(Optional.of(existing));
         when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI)).thenReturn(Optional.empty());
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        NkdConceptSnapshotEntity result = service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), cs);
+        NkdConceptSnapshotEntity result = service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), live());
 
-        assertThat(result).isNull();
-        verify(snapshotRepository).delete(existing);
-        // The copy lived only in PG (row deleted); no TDB2 copy triple to remove. The dangling owner link
-        // triple is the edit's own change-set concern, not create/refresh (no owner-graph view here).
-        assertThat(cs.toRemove).isEmpty();
-        assertThat(cs.toAdd).isEmpty();
+        // Reported only: the row stays, marked, for the user to remove.
+        assertThat(result).isSameAs(existing);
+        assertThat(existing.getLastDeviationStatus()).isEqualTo(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
+        assertThat(existing.getLastCheckedAt()).isNotNull();
+        verify(snapshotRepository).save(existing);
+        verify(snapshotRepository, org.mockito.Mockito.never()).delete(any());
+    }
+
+    @Test
+    void createOrRefresh_nkdEmpty_noSnapshot_createsNothing() {
+        when(snapshotRepository.findByOwningConceptIdAndNkdIri(17L, NKD_IRI)).thenReturn(Optional.empty());
+        when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI)).thenReturn(Optional.empty());
+
+        assertThat(service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), live()))
+                .isNull();
+        verify(snapshotRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test
@@ -201,14 +225,11 @@ class NkdSnapshotServiceImplTest {
                 .thenThrow(new com.dia.ismdtoolbackend.exception.SparqlEndpointUnavailableException(
                         "NKD", "down", null));
 
-        OwnerChangeSet cs = new OwnerChangeSet();
         NkdConceptSnapshotEntity result =
-                service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), cs);
+                service.createOrRefreshSnapshot(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), live());
 
         assertThat(result).isSameAs(existing);       // returns the untouched existing snapshot
         verify(snapshotRepository, never()).delete(any());
-        assertThat(cs.toRemove).isEmpty();
-        assertThat(cs.toAdd).isEmpty();
     }
 
     @Test
@@ -228,12 +249,13 @@ class NkdSnapshotServiceImplTest {
         existing.setSnapshot(storedDetail);
 
         when(snapshotRepository.findByOwningConceptIdAndNkdIri(17L, NKD_IRI)).thenReturn(Optional.of(existing));
-        // Live NKD now deviates from the stored copy → evaluateDeviation reports HAS_DEVIATIONS.
-        when(nkdSparqlClient.fetchPublishedConcept(NKD_IRI)).thenReturn(Optional.of(detail("Nová definice")));
+        // NKD now deviates from the stored copy → evaluateDeviation reports HAS_DEVIATIONS. The warmer
+        // fetches no raw triples for a link that already has a copy.
+        nkdPublishes(detail("Nová definice"));
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        NkdLookup nkd = NkdLookup.prefetchConcepts(nkdSparqlClient, List.of(NKD_IRI), iri -> false);
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        service.refreshOrSeedForWarming(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), cs);
+        service.refreshOrSeedForWarming(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), nkd);
 
         // The stored copy is UNTOUCHED — a read never adopts upstream drift.
         assertThat(existing.getMaterializedTriples()).isEqualTo(frozenTriples).contains("Old");
@@ -243,8 +265,6 @@ class NkdSnapshotServiceImplTest {
         assertThat(existing.getLastCheckedAt()).isNotNull();
         // A read produced no live NKD re-materialization and no TDB2 delta.
         verify(nkdSparqlClient, never()).fetchPublishedConceptRaw(any());
-        assertThat(cs.toAdd).isEmpty();
-        assertThat(cs.toRemove).isEmpty();
     }
 
     @Test
@@ -257,8 +277,7 @@ class NkdSnapshotServiceImplTest {
         when(nkdSparqlClient.fetchPublishedConceptRaw(NKD_IRI)).thenReturn(Optional.of(rawNkd("First")));
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        service.refreshOrSeedForWarming(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), cs);
+        service.refreshOrSeedForWarming(owner, NKD_IRI, SnapshotLinkType.BROADER_CLASS.value(), live());
 
         // The copy is materialized and stamped NO_DEVIATION by construction (nothing to deviate from yet).
         ArgumentCaptor<NkdConceptSnapshotEntity> saved = ArgumentCaptor.forClass(NkdConceptSnapshotEntity.class);
@@ -266,40 +285,43 @@ class NkdSnapshotServiceImplTest {
         assertThat(saved.getValue().getSnapshot()).isEqualTo(published);
         assertThat(saved.getValue().getMaterializedTriples()).contains("First");
         assertThat(saved.getValue().getLastDeviationStatus()).isEqualTo(DeviationStatus.NO_DEVIATION);
-        // No re-evaluation path was taken.
-        verify(nkdSparqlClient, never()).fetchPublishedConcept(any());
-        verify(deviationEnricher, never()).enrich(any());
+        // No re-evaluation path was taken: the one concept fetch is the materialization's.
+        verify(nkdSparqlClient).fetchPublishedConceptWithScheme(NKD_IRI);
     }
 
-    /** Owner's outgoing triples: a subClassOf link + the namespaced hierarchy prop, both → nkdIri. */
+    private static final String SKOS_EXACT_MATCH = "http://www.w3.org/2004/02/skos/core#exactMatch";
+
+    /** Owner's outgoing triples: the tracked subClassOf link, an exactMatch to the same NKD concept, and an unrelated edge. */
     private Set<Statement> ownerOutgoingToNkd() {
         Model m = ModelFactory.createDefaultModel();
         Resource owner = m.getResource(OWNER_IRI);
         Resource nkd = m.getResource(NKD_IRI);
         m.add(owner, m.createProperty("http://www.w3.org/2000/01/rdf-schema#subClassOf"), nkd);
-        m.add(owner, m.createProperty(OWNER_GRAPH + "/nadřazená-třída"), nkd);
+        m.add(owner, m.createProperty(SKOS_EXACT_MATCH), nkd);
         m.add(owner, m.createProperty("http://example.org/unrelated"), m.getResource("http://other/x"));
         return m.listStatements().toSet();
     }
 
     @Test
-    void removeSnapshotAndLink_dropsAllLinkPredicates_andDeletesRow() {
+    void removeSnapshotAndLink_returnsOnlyTheTrackedLink_andDeletesRow() {
         NkdConceptSnapshotEntity snap = snapshotRow();
 
-        OwnerChangeSet cs = new OwnerChangeSet();
-        service.removeSnapshotAndLink(snap, ownerOutgoingToNkd(), cs);
+        Set<Statement> removed = service.removeSnapshotAndLink(snap, ownerOutgoingToNkd());
 
-        // BOTH link predicates to nkdIri removed (subClassOf + hierarchy prop); unrelated edge kept.
-        long ownerLinksRemoved = cs.toRemove.stream()
-                .filter(s -> s.getSubject().getURI().equals(OWNER_IRI)
-                        && s.getObject().isURIResource()
-                        && s.getObject().asResource().getURI().equals(NKD_IRI))
-                .count();
-        assertThat(ownerLinksRemoved).isEqualTo(2);
-        assertThat(cs.toRemove).noneMatch(s -> s.getObject().isURIResource()
-                && s.getObject().asResource().getURI().equals("http://other/x"));
-        // The copy lives only in PG (row deleted) — no copy triple (subject = nkdIri) in the TDB2 delta.
-        assertThat(cs.toRemove).noneMatch(s -> s.getSubject().getURI().equals(NKD_IRI));
+        // Only the snapshot's own link (broaderClass = subClassOf); the exactMatch to the same concept stays.
+        assertThat(removed).singleElement().satisfies(s -> {
+            assertThat(s.getPredicate().getURI()).isEqualTo("http://www.w3.org/2000/01/rdf-schema#subClassOf");
+            assertThat(s.getObject().asResource().getURI()).isEqualTo(NKD_IRI);
+        });
+        verify(snapshotRepository).delete(snap);
+    }
+
+    @Test
+    void removeSnapshotAndLink_unknownLinkType_removesRowOnly() {
+        NkdConceptSnapshotEntity snap = snapshotRow();
+        snap.setLinkPredicate("legacy");
+
+        assertThat(service.removeSnapshotAndLink(snap, ownerOutgoingToNkd())).isEmpty();
         verify(snapshotRepository).delete(snap);
     }
 
@@ -317,10 +339,10 @@ class NkdSnapshotServiceImplTest {
     @Test
     void evaluateDeviation_storedCopyOnLocalSide_cachesStatusAndTimestamp() {
         NkdConceptSnapshotEntity snap = storedSnapshot("Uložená definice");
-        when(nkdSparqlClient.fetchPublishedConcept(NKD_IRI)).thenReturn(Optional.of(detail("Definice z NKD")));
+        nkdPublishes(detail("Definice z NKD"));
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        PublishedConceptDeviationModel result = service.evaluateDeviation(snap);
+        PublishedConceptDeviationModel result = service.evaluateDeviation(snap, live());
 
         assertThat(result.getStatus()).isEqualTo(DeviationStatus.HAS_DEVIATIONS);
         // The stored copy is the local side, live NKD the published side, stamped with the snapshot's origin.
@@ -328,7 +350,6 @@ class NkdSnapshotServiceImplTest {
         assertThat(result.getDefinition().getPublishedValue()).isEqualTo(Map.of("cs", "Definice z NKD"));
         assertThat(result.getOrigin()).isEqualTo(SnapshotOrigin.LINK_TARGET);
         assertThat(result.getSource().getIri()).isEqualTo(NKD_IRI);
-        verify(deviationEnricher).enrich(result);
         assertThat(snap.getLastDeviationStatus()).isEqualTo(DeviationStatus.HAS_DEVIATIONS);
         assertThat(snap.getLastCheckedAt()).isNotNull();
         verify(snapshotRepository).save(snap);
@@ -337,10 +358,10 @@ class NkdSnapshotServiceImplTest {
     @Test
     void evaluateDeviation_unchangedUpstream_noDeviation() {
         NkdConceptSnapshotEntity snap = storedSnapshot("Stejná definice");
-        when(nkdSparqlClient.fetchPublishedConcept(NKD_IRI)).thenReturn(Optional.of(detail("Stejná definice")));
+        nkdPublishes(detail("Stejná definice"));
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        PublishedConceptDeviationModel result = service.evaluateDeviation(snap);
+        PublishedConceptDeviationModel result = service.evaluateDeviation(snap, live());
 
         assertThat(result.getStatus()).isEqualTo(DeviationStatus.NO_DEVIATION);
         assertThat(result.getDefinition()).isNull();
@@ -353,14 +374,39 @@ class NkdSnapshotServiceImplTest {
         snap.setNkdIri(NKD_IRI);
         snap.setSnapshot(detail());
 
-        when(nkdSparqlClient.fetchPublishedConcept(NKD_IRI)).thenReturn(Optional.empty());
+        when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI)).thenReturn(Optional.empty());
         when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        PublishedConceptDeviationModel result = service.evaluateDeviation(snap);
+        PublishedConceptDeviationModel result = service.evaluateDeviation(snap, live());
 
         assertThat(result.getStatus()).isEqualTo(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
         assertThat(snap.getLastDeviationStatus()).isEqualTo(DeviationStatus.CONCEPT_NOT_FOUND_IN_NKD);
-        verify(deviationEnricher, never()).enrich(any());
+    }
+
+    /** NKD did not answer: the comparison is untrusted, and the cached status says why. */
+    @Test
+    void evaluateDeviation_nkdUnavailable_returnsEndpointUnavailable() {
+        NkdConceptSnapshotEntity snap = storedSnapshot("Uložená definice");
+        when(nkdSparqlClient.fetchPublishedConceptWithScheme(NKD_IRI)).thenThrow(new RuntimeException("NKD down"));
+        when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PublishedConceptDeviationModel result = service.evaluateDeviation(snap, live());
+
+        assertThat(result.getStatus()).isEqualTo(DeviationStatus.ENDPOINT_UNAVAILABLE);
+        assertThat(snap.getLastDeviationStatus()).isEqualTo(DeviationStatus.ENDPOINT_UNAVAILABLE);
+    }
+
+    /** A prefetched lookup answers alone: the deviation asks NKD nothing more. */
+    @Test
+    void evaluateDeviation_readsOnlyThePrefetchedCopy() {
+        NkdConceptSnapshotEntity snap = storedSnapshot("Uložená definice");
+        nkdPublishes(detail("Definice z NKD"));
+        when(snapshotRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        NkdLookup nkd = NkdLookup.prefetchConcepts(nkdSparqlClient, List.of(NKD_IRI), iri -> false);
+        org.mockito.Mockito.clearInvocations(nkdSparqlClient);
+
+        assertThat(service.evaluateDeviation(snap, nkd).getStatus()).isEqualTo(DeviationStatus.HAS_DEVIATIONS);
+        org.mockito.Mockito.verifyNoInteractions(nkdSparqlClient);
     }
 
     @Test
@@ -416,32 +462,23 @@ class NkdSnapshotServiceImplTest {
         verify(snapshotRepository, never()).deleteAll(any());
     }
 
+    /** A row whose graph_name lags a rename: found by its owner, and never through a graph name it shares. */
     @Test
-    void cascadeGraphDeletion_deletesOwnerAndGraphRows_dedup() {
-        NkdConceptSnapshotEntity byOwner = rowFor(NKD_IRI);
-        NkdConceptSnapshotEntity byGraph = rowFor("https://slovník.gov.cz/agendový/104/pojem/jine");
-        when(snapshotRepository.findByOwningConceptIdIn(List.of(17L, 18L)))
-                .thenReturn(List.of(byOwner));
-        // byOwner is also returned by the graph sweep — it must be deleted once, not twice.
-        when(snapshotRepository.findByGraphName(OWNER_GRAPH)).thenReturn(List.of(byOwner, byGraph));
-
-        service.cascadeGraphDeletion(List.of(17L, 18L), OWNER_GRAPH);
-
-        // No refcount / copy-triple bookkeeping — the copy lives only in PG.
-        verify(snapshotRepository).deleteAll(List.of(byOwner, byGraph));
-    }
-
-    @Test
-    void cascadeGraphDeletion_deletesDriftedOwnerRowNotInGraphSweep() {
-        // Drifted snapshot: owned by a graph concept but tagged with the old graph, so the graph_name
-        // sweep alone would miss it and the cascaded concept DELETE would fail.
+    void cascadeGraphDeletion_deletesByOwnerOnly() {
         NkdConceptSnapshotEntity drifted = rowFor(NKD_IRI);
         drifted.setGraphName("https://example.org/slovnik/stary-nazev");
         when(snapshotRepository.findByOwningConceptIdIn(List.of(17L))).thenReturn(List.of(drifted));
-        when(snapshotRepository.findByGraphName(OWNER_GRAPH)).thenReturn(List.of());
 
         service.cascadeGraphDeletion(List.of(17L), OWNER_GRAPH);
 
         verify(snapshotRepository).deleteAll(List.of(drifted));
+        verify(snapshotRepository, never()).findByGraphName(any());
+    }
+
+    @Test
+    void cascadeGraphDeletion_withoutConceptsDeletesNothing() {
+        service.cascadeGraphDeletion(List.of(), OWNER_GRAPH);
+
+        verify(snapshotRepository, never()).deleteAll(any());
     }
 }

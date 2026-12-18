@@ -94,6 +94,10 @@ When a destructive change genuinely cannot wait, mark the changelog with a waive
 The CI gate then passes but prints a **ROLLBACK FLOOR** notice. DevOps must know that rolling back
 past that release is a restore-from-backup operation, not an image swap.
 
+Accepted floors: `029-ontologies-graph-name-unique`. The previous version does not check whether a
+vocabulary IRI is taken before a rename, so a rename onto a taken one would overwrite that graph, delete
+its own and only then fail on the constraint.
+
 ## Enforcement
 
 Enforced mechanically by `.github/scripts/check-migration-compat.sh`, wired into the PR workflow —
@@ -118,7 +122,13 @@ Verified against real history:
 | `008d160` | `007`/`008` outbox createTable | ✅ exit 0 |
 | `efb2796` + waiver | same, with `ROLLBACK-UNSAFE` | ✅ exit 0, flagged as rollback floor |
 
-Run locally against the base branch:
+`rollback:` blocks are skipped as well: the gate judges what a migration does going forward.
+
+The gate runs on every local `mvn test` / `install` through `MigrationCompatGateTest`, against the last
+fetched `origin/dev`, and counts uncommitted and untracked changelogs. The test is skipped where there is
+no git history to compare with (the shallow checkout of the CI test job, where the gate has its own job).
+
+Run it alone, from any directory:
 
 ```bash
 .github/scripts/check-migration-compat.sh origin/dev

@@ -2,7 +2,7 @@ package com.dia.ismdtoolbackend.utility.exporter.json;
 
 import com.dia.ismdtoolbackend.exception.ModelProcessingException;
 import com.dia.ismdtoolbackend.testsupport.rdf.Ttl;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,7 @@ class ConceptJsonMapperValueShapesTest {
 
     /** Maps {@code pojem:x}, a skos:Concept carrying {@code properties}, plus any extra Turtle. */
     private Map<String, Object> map(String properties, String extraTurtle) {
-        OntModel model = Ttl.parseOnt(HEADER + "pojem:x a skos:Concept ; " + properties + " .\n" + extraTurtle);
+        Model model = Ttl.parseOnt(HEADER + "pojem:x a skos:Concept ; " + properties + " .\n" + extraTurtle);
         return mapper.processConceptByIri(model, new ModelAnalyzer().analyzeModel(model), CONCEPT);
     }
 
@@ -78,7 +78,7 @@ class ConceptJsonMapperValueShapesTest {
         @Test
         @DisplayName("an IRI-valued label fails the concept, and only that concept is left out of the export")
         void iriLabelFailsConcept() {
-            OntModel model = Ttl.parseOnt(HEADER + """
+            Model model = Ttl.parseOnt(HEADER + """
                     pojem:x a skos:Concept ; skos:prefLabel ex:jiný .
                     pojem:y a skos:Concept ; skos:prefLabel "Y"@cs .
                     """);
@@ -230,7 +230,7 @@ class ConceptJsonMapperValueShapesTest {
         @Test
         @DisplayName("rdfs:subPropertyOf maps by role: vlastnost to nadřazená-vlastnost, other concepts nowhere")
         void subPropertyByRole() {
-            OntModel model = Ttl.parseOnt(HEADER + """
+            Model model = Ttl.parseOnt(HEADER + """
                     pojem:jméno a owl:DatatypeProperty ; rdfs:subPropertyOf pojem:označení .
                     pojem:x a skos:Concept ; rdfs:subPropertyOf pojem:označení .
                     """);
@@ -245,7 +245,7 @@ class ConceptJsonMapperValueShapesTest {
         @Test
         @DisplayName("the parent key follows the OWL kind")
         void subPropertyByOwlKind() {
-            OntModel model = Ttl.parseOnt(HEADER + """
+            Model model = Ttl.parseOnt(HEADER + """
                     pojem:jméno a skos:Concept, owl:DatatypeProperty ; rdfs:subPropertyOf pojem:označení .
                     pojem:bydlí-v a skos:Concept, owl:ObjectProperty ; rdfs:subPropertyOf pojem:souvisí .
                     """);
@@ -339,7 +339,7 @@ class ConceptJsonMapperValueShapesTest {
     @Test
     @DisplayName("rejects a resource that is not a concept")
     void nonConceptRejected() {
-        OntModel model = Ttl.parseOnt(HEADER + "pojem:x a rdfs:Class .");
+        Model model = Ttl.parseOnt(HEADER + "pojem:x a rdfs:Class .");
 
         assertThatThrownBy(() -> mapper.processConceptByIri(model, new ModelAnalyzer().analyzeModel(model), CONCEPT))
                 .isInstanceOf(ModelProcessingException.class)
