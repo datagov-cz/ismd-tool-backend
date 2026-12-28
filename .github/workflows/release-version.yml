@@ -125,55 +125,39 @@ jobs:
       - name: Create Pull Request
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.new-version.outputs.version }}
+          BRANCH_NAME: ${{ steps.create-branch.outputs.branch_name }}
+          COMPARE_URL: ${{ github.server_url }}/${{ github.repository }}/compare/main...${{ steps.create-branch.outputs.branch_name }}?expand=1
         run: |
-          # Check if PR already exists
-          BRANCH_NAME="${{ steps.create-branch.outputs.branch_name }}"
-          PR_EXISTS=$(gh pr list --head $BRANCH_NAME --base main --json number --jq 'length')
-          
-          if [ "$PR_EXISTS" = "0" ]; then
-            # Create new PR
-            if ! gh pr create \
-              --title "Release v${{ steps.new-version.outputs.version }}" \
-              --body "# Release v${{ steps.new-version.outputs.version }}
+          TITLE="Release v${VERSION}"
+          BODY_FILE="$RUNNER_TEMP/release-pr.md"
+          {
+            echo "## Changes"
+            echo
+            git log origin/main..HEAD --no-merges --pretty='tformat:- %s (%h)'
+            echo
+            echo "## What happens after merge"
+            echo
+            echo "1. Git tag \`v${VERSION}\` is created and the Docker image is built"
+            echo "2. The image is deployed to TEST"
+            echo "3. A sync PR to dev is opened if main has changes that dev lacks"
+          } > "$BODY_FILE"
 
-          This PR merges changes from dev into main for release v${{ steps.new-version.outputs.version }}.
+          PR_NUMBER=$(gh pr list --head "$BRANCH_NAME" --base main --json number --jq '.[0].number // empty')
 
-          ## What happens after merge:
-          1. Git tag \`v${{ steps.new-version.outputs.version }}\` will be created automatically
-          2. Docker images will be built with version \`${{ steps.new-version.outputs.version }}\`
-          3. Dev branch will be synced with main
-
-          **Note:** Version is managed via Git tags, no pom.xml changes needed." \
-              --base main \
-              --head $BRANCH_NAME; then
-              echo "::warning::Could not open the release PR (GitHub Actions is not allowed to create PRs here). Open it by hand with the title exactly 'Release v${{ steps.new-version.outputs.version }}': ${{ github.server_url }}/${{ github.repository }}/compare/main...${BRANCH_NAME}?expand=1"
-              {
-                echo "### Release PR not created"
-                echo "GitHub Actions could not open the PR. Open it by hand: [main...${BRANCH_NAME}](${{ github.server_url }}/${{ github.repository }}/compare/main...${BRANCH_NAME}?expand=1)"
-                echo ""
-                echo "The title must be exactly \`Release v${{ steps.new-version.outputs.version }}\` - the push-to-main release gate matches it."
-              } >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "Created new PR from $BRANCH_NAME to main"
-            fi
-          else
-            # PR already exists, just update the description
-            PR_NUMBER=$(gh pr list --head $BRANCH_NAME --base main --json number --jq '.[0].number')
-          
-            gh pr edit $PR_NUMBER \
-              --title "Release v${{ steps.new-version.outputs.version }}" \
-              --body "# Release v${{ steps.new-version.outputs.version }}
-
-          This PR merges changes from dev into main for release v${{ steps.new-version.outputs.version }}.
-
-          ## What happens after merge:
-          1. Git tag \`v${{ steps.new-version.outputs.version }}\` will be created automatically
-          2. Docker images will be built with version \`${{ steps.new-version.outputs.version }}\`
-          3. Dev branch will be synced with main
-
-          **Note:** Version is managed via Git tags, no pom.xml changes needed.
-
-          *Updated on $(date)*"
-          
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr edit "$PR_NUMBER" --title "$TITLE" --body-file "$BODY_FILE"
             echo "Updated existing PR #$PR_NUMBER"
+          elif gh pr create --title "$TITLE" --body-file "$BODY_FILE" --base main --head "$BRANCH_NAME"; then
+            echo "Created new PR from $BRANCH_NAME to main"
+          else
+            echo "::warning::Could not open the release PR (GitHub Actions is not allowed to create PRs here). Open it by hand with the title exactly '$TITLE': $COMPARE_URL"
+            {
+              echo "### Release PR not created"
+              echo "GitHub Actions could not open the PR. Open it by hand: [main...${BRANCH_NAME}]($COMPARE_URL)"
+              echo ""
+              echo "The title must be exactly \`$TITLE\` - the push-to-main release gate matches it."
+              echo ""
+              cat "$BODY_FILE"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
