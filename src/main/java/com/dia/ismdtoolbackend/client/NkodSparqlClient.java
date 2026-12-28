@@ -54,7 +54,11 @@ public class NkodSparqlClient {
                 config.getSparql().getEndpoint(),
                 config.getSparql().getTimeout(),
                 externalSparqlHttpClient,
-                config.getSparql().getMaxConcurrentRequests());
+                config.getSparql().getMaxConcurrentRequests(),
+                HttpSparqlExecutor.outageBreaker(
+                        NKOD_LABEL,
+                        config.getSparql().getCircuitBreaker().getFailureThreshold(),
+                        config.getSparql().getCircuitBreaker().getCooldownMs()));
     }
 
     @PostConstruct

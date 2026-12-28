@@ -3,16 +3,25 @@ package com.dia.ismdtoolbackend.utility.sparql;
 import com.dia.ismdtoolbackend.exception.SparqlEndpointUnavailableException;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.jena.atlas.web.HttpException;
+import org.apache.jena.query.QueryCancelledException;
 import org.apache.jena.query.QueryExecution;
 import org.apache.jena.query.ResultSet;
 import org.apache.jena.rdf.model.Model;
+import org.apache.jena.sparql.engine.http.QueryExceptionHTTP;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
 
+import javax.net.ssl.SSLException;
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Executes SPARQL queries against an external HTTP endpoint, applying:
@@ -21,7 +30,9 @@ import java.util.function.Function;
  *       {@link SparqlEndpointUnavailableException} so misconfiguration surfaces
  *       as a clear 503 instead of a downstream NPE,</li>
  *   <li>configured timeout on every call,</li>
- *   <li>uniform exception wrapping via {@link SparqlExceptionMapper#strict}.</li>
+ *   <li>uniform exception wrapping via {@link SparqlExceptionMapper#strict},</li>
+ *   <li>an optional {@link SparqlCircuitBreaker} that fails calls fast while the endpoint is
+ *       down, so an outage costs one timeout per cooldown instead of one per request.</li>
  * </ul>
  *
  * <p>Instantiated per-endpoint by each SPARQL client (Esbirka, RPP, NKD). Plain
@@ -49,6 +60,12 @@ public final class HttpSparqlExecutor {
     private final Semaphore concurrencyLimiter;
 
     /**
+     * Fails calls fast while the endpoint is down, or {@code null} for none. Sits outside the
+     * concurrency limit, so a call it rejects never waits for a permit.
+     */
+    private final SparqlCircuitBreaker breaker;
+
+    /**
      * @param endpointLabel  short human-readable name (e.g. {@code "e-Sbírka"}).
      *                       Surfaced in exception messages and the global handler's
      *                       Czech response, so spell it the way you want a user to
@@ -73,6 +90,16 @@ public final class HttpSparqlExecutor {
      */
     public HttpSparqlExecutor(String endpointLabel, String endpointUrl, int timeoutMs,
                               HttpClient httpClient, int maxConcurrentRequests) {
+        this(endpointLabel, endpointUrl, timeoutMs, httpClient, maxConcurrentRequests, null);
+    }
+
+    /**
+     * @param breaker shared by every executor of this endpoint, so the outage state outlives one
+     *                executor; {@code null} for none. Build it with {@link #outageBreaker}.
+     */
+    public HttpSparqlExecutor(String endpointLabel, String endpointUrl, int timeoutMs,
+                              HttpClient httpClient, int maxConcurrentRequests,
+                              SparqlCircuitBreaker breaker) {
         this.endpointLabel = endpointLabel;
         this.endpointUrl = endpointUrl;
         this.timeoutMs = timeoutMs;
@@ -80,6 +107,66 @@ public final class HttpSparqlExecutor {
         this.concurrencyLimiter = maxConcurrentRequests > 0
                 ? new Semaphore(maxConcurrentRequests, true)
                 : null;
+        this.breaker = breaker;
+    }
+
+    /**
+     * A breaker that opens on an outage only (see {@link #isOutage}), or {@code null} when
+     * {@code failureThreshold <= 0}, which turns it off.
+     */
+    public static SparqlCircuitBreaker outageBreaker(String endpointLabel, int failureThreshold, long cooldownMs) {
+        if (failureThreshold <= 0) {
+            return null;
+        }
+        return new SparqlCircuitBreaker(endpointLabel, failureThreshold, cooldownMs, HttpSparqlExecutor::isOutage);
+    }
+
+    /**
+     * True when the endpoint gave no answer (timeout, refused connection, DNS or TLS failure) or
+     * a gateway in front of it reported it down (502, 503, 504). Any other response, a 400 for a
+     * bad query or a 500 for one heavy query, shows the endpoint is up: it must not open the
+     * breaker for every other query. A busy local concurrency limit carries no cause and is not
+     * an outage either.
+     */
+    static boolean isOutage(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof QueryExceptionHTTP e) {
+                if (isOutageStatus(e.getStatusCode())) {
+                    return true;
+                }
+                if (e.getStatusCode() > 0) {
+                    return false;
+                }
+            } else if (t instanceof HttpException e) {
+                if (isOutageStatus(e.getStatusCode())) {
+                    return true;
+                }
+                if (e.getStatusCode() > 0) {
+                    return false;
+                }
+            } else if (t instanceof HttpTimeoutException || t instanceof HttpConnectTimeoutException
+                    || t instanceof ConnectException || t instanceof UnknownHostException
+                    || t instanceof SSLException || t instanceof QueryCancelledException) {
+                return true;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    /** No HTTP status at all (Jena uses negative codes), or a gateway reporting the upstream down. */
+    private static boolean isOutageStatus(int status) {
+        return status < 0 || status == 502 || status == 503 || status == 504;
+    }
+
+    /** Runs {@code action} under the breaker, if any, and then the concurrency limit. */
+    private <T> T guarded(String operationLabel, Supplier<T> action) {
+        if (breaker == null) {
+            return withPermit(operationLabel, action);
+        }
+        return breaker.call(() -> withPermit(operationLabel, action));
     }
 
     /**
@@ -96,7 +183,7 @@ public final class HttpSparqlExecutor {
      * The acquire budget is the query timeout: waiting longer than a query may take is pointless,
      * and reporting unavailable is better than an unbounded queue behind a stalled endpoint.
      */
-    private <T> T withPermit(String operationLabel, java.util.function.Supplier<T> action) {
+    private <T> T withPermit(String operationLabel, Supplier<T> action) {
         if (concurrencyLimiter == null) {
             return action.get();
         }
@@ -136,7 +223,7 @@ public final class HttpSparqlExecutor {
      */
     public <T> T select(String operationLabel, String query, Function<ResultSet, T> mapper) {
         requireConfigured();
-        return withPermit(operationLabel, () -> SparqlExceptionMapper.strict(
+        return guarded(operationLabel, () -> SparqlExceptionMapper.strict(
                 operationLabel,
                 SparqlEndpointUnavailableException.class,
                 () -> {
@@ -158,7 +245,7 @@ public final class HttpSparqlExecutor {
      */
     public boolean ask(String operationLabel, String query) {
         requireConfigured();
-        return withPermit(operationLabel, () -> SparqlExceptionMapper.strict(
+        return guarded(operationLabel, () -> SparqlExceptionMapper.strict(
                 operationLabel,
                 SparqlEndpointUnavailableException.class,
                 () -> {
@@ -178,7 +265,7 @@ public final class HttpSparqlExecutor {
      */
     public Optional<Model> construct(String operationLabel, String query) {
         requireConfigured();
-        return withPermit(operationLabel, () -> SparqlExceptionMapper.strict(
+        return guarded(operationLabel, () -> SparqlExceptionMapper.strict(
                 operationLabel,
                 SparqlEndpointUnavailableException.class,
                 () -> {
@@ -201,18 +288,10 @@ public final class HttpSparqlExecutor {
             log.warn("{} endpoint not configured, skipping {}", endpointLabel, operationLabel);
             return Optional.empty();
         }
-        // Lenient by contract: a busy endpoint degrades to empty like any other failure here,
-        // rather than throwing into a best-effort caller.
-        return SparqlExceptionMapper.lenient(
-                operationLabel,
-                () -> withPermit(operationLabel, () -> {
-                    Model model = service()
-                            .query(query)
-                            .timeout(timeoutMs, TimeUnit.MILLISECONDS)
-                            .construct();
-                    return (model == null || model.isEmpty()) ? Optional.<Model>empty() : Optional.of(model);
-                }),
-                Optional.empty());
+        // Lenient by contract: a busy or down endpoint degrades to empty like any other failure
+        // here, rather than throwing into a best-effort caller. Going through the strict path
+        // lets the breaker both see this call's outage and skip it while open.
+        return SparqlExceptionMapper.lenient(operationLabel, () -> construct(operationLabel, query), Optional.empty());
     }
 
     public boolean isConfigured() {

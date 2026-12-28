@@ -27,6 +27,7 @@ import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlJson.literal;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlJson.uri;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.serverError;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.sparqlJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
@@ -56,6 +57,22 @@ class NkodSparqlClientHttpTest {
         config.getSparql().setEndpoint(WM.baseUrl() + "/sparql");
         config.getSparql().setTimeout(2000);
         client = new NkodSparqlClient(config, HTTP);
+    }
+
+    @Test
+    void outageOpensTheBreakerSoLaterCallsSkipNkod() {
+        WM.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(503)));
+        int threshold = new NkodConfig().getSparql().getCircuitBreaker().getFailureThreshold();
+
+        for (int i = 0; i < threshold + 3; i++) {
+            assertThatThrownBy(() -> client.fetchDatasetsByConcept(CONCEPT))
+                    .isInstanceOf(SparqlEndpointUnavailableException.class);
+        }
+        assertThatThrownBy(client::harvestDatasets)
+                .isInstanceOf(SparqlEndpointUnavailableException.class)
+                .hasMessageContaining("circuit breaker open");
+
+        WM.verify(threshold, anyRequestedFor(anyUrl()));
     }
 
     /** The SPARQL text of a request, whether Jena sent it as a GET parameter or a form body. */

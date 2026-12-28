@@ -36,7 +36,7 @@ public class ExternalSparqlConfig {
                 .build();
     }
 
-    /** The one NKD executor, shared so its concurrency limit covers every NKD caller. */
+    /** The one NKD executor, shared so its concurrency limit and breaker cover every NKD caller. */
     @Bean(NKD_SPARQL_EXECUTOR)
     public HttpSparqlExecutor nkdSparqlExecutor(NkdConfig config,
                                                 @Qualifier("externalSparqlHttpClient") HttpClient httpClient) {
@@ -45,6 +45,10 @@ public class ExternalSparqlConfig {
                 config.getSparql().getEndpoint(),
                 config.getSparql().getTimeout(),
                 httpClient,
-                config.getSparql().getMaxConcurrentRequests());
+                config.getSparql().getMaxConcurrentRequests(),
+                HttpSparqlExecutor.outageBreaker(
+                        NkdSparqlClient.NKD_LABEL,
+                        config.getSparql().getCircuitBreaker().getFailureThreshold(),
+                        config.getSparql().getCircuitBreaker().getCooldownMs()));
     }
 }

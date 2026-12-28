@@ -20,6 +20,7 @@ import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlJson.literal;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.serverError;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.sparqlJson;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.turtle;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
@@ -191,6 +192,95 @@ class HttpSparqlExecutorTest {
                 Thread.interrupted();
             }
             WM.verify(0, anyRequestedFor(anyUrl()));
+        }
+    }
+
+    @Nested
+    class OutageBreaker {
+
+        private static final int THRESHOLD = 2;
+
+        private HttpSparqlExecutor guarded(int timeoutMs) {
+            return new HttpSparqlExecutor("NKOD", WM.baseUrl() + "/sparql", timeoutMs, HTTP, 0,
+                    HttpSparqlExecutor.outageBreaker("NKOD", THRESHOLD, 60_000));
+        }
+
+        private void failTimes(HttpSparqlExecutor executor, int times) {
+            for (int i = 0; i < times; i++) {
+                assertThatThrownBy(() -> executor.select("q", SELECT, rs -> 1))
+                        .isInstanceOf(SparqlEndpointUnavailableException.class);
+            }
+        }
+
+        @Test
+        void timeoutsOpenItAndLaterCallsSkipTheEndpoint() {
+            answer(sparqlJson(SparqlJson.select("x")).withFixedDelay(1500));
+            HttpSparqlExecutor executor = guarded(200);
+
+            failTimes(executor, THRESHOLD);
+
+            assertThatThrownBy(() -> executor.ask("q", ASK))
+                    .isInstanceOf(SparqlEndpointUnavailableException.class)
+                    .hasMessageContaining("circuit breaker open");
+            WM.verify(THRESHOLD, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
+        void gatewayReportingTheEndpointDownOpensIt() {
+            answer(aResponse().withStatus(503));
+            HttpSparqlExecutor executor = guarded(2000);
+
+            failTimes(executor, THRESHOLD + 3);
+
+            WM.verify(THRESHOLD, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
+        void queryErrorsLeaveItClosed() {
+            HttpSparqlExecutor executor = guarded(2000);
+
+            answer(aResponse().withStatus(400));
+            failTimes(executor, THRESHOLD + 1);
+            answer(serverError());
+            failTimes(executor, THRESHOLD + 1);
+            answer(sparqlJson(SparqlJson.select("x")));
+            assertThatThrownBy(() -> executor.select("q", SELECT, rs -> {
+                throw new IllegalStateException("bad row");
+            })).isInstanceOf(SparqlEndpointUnavailableException.class);
+
+            WM.verify(2 * (THRESHOLD + 1) + 1, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
+        void lenientConstructIsEmptyWithoutACallWhileOpen() {
+            answer(aResponse().withStatus(503));
+            HttpSparqlExecutor executor = guarded(2000);
+            failTimes(executor, THRESHOLD);
+
+            assertThat(executor.constructLenient("q", CONSTRUCT)).isEmpty();
+            WM.verify(THRESHOLD, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
+        void lenientConstructOutagesCount() {
+            answer(aResponse().withStatus(503));
+            HttpSparqlExecutor executor = guarded(2000);
+
+            for (int i = 0; i < THRESHOLD + 2; i++) {
+                assertThat(executor.constructLenient("q", CONSTRUCT)).isEmpty();
+            }
+            WM.verify(THRESHOLD, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
+        void thresholdOfZeroTurnsItOff() {
+            assertThat(HttpSparqlExecutor.outageBreaker("NKOD", 0, 60_000)).isNull();
+        }
+
+        @Test
+        void busyLimitIsNotAnOutage() {
+            assertThat(HttpSparqlExecutor.isOutage(
+                    new SparqlEndpointUnavailableException("NKOD", "NKOD is busy, try again later"))).isFalse();
         }
     }
 
