@@ -55,6 +55,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
     groups:
       docker-images:
         patterns:
