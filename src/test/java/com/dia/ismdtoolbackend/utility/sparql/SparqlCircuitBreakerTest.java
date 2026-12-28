@@ -189,4 +189,21 @@ class SparqlCircuitBreakerTest {
                     .isInstanceOf(SparqlEndpointUnavailableException.class);
         }
     }
+
+    @Test
+    void failureTheBreakerDoesNotCountLeavesItClosed() {
+        SparqlCircuitBreaker selective = new SparqlCircuitBreaker("test", 1, COOLDOWN_MS,
+                e -> e.getMessage().contains("down"), clock);
+
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> selective.call(() -> { throw new SparqlEndpointUnavailableException("test", "bad query"); }))
+                    .isInstanceOf(SparqlEndpointUnavailableException.class)
+                    .hasMessage("bad query");
+        }
+        assertThat(selective.isOpen()).isFalse();
+
+        assertThatThrownBy(() -> selective.call(() -> { throw new SparqlEndpointUnavailableException("test", "down"); }))
+                .isInstanceOf(SparqlEndpointUnavailableException.class);
+        assertThat(selective.isOpen()).isTrue();
+    }
 }

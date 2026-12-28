@@ -22,6 +22,7 @@ public class NkodConfig {
         private String endpoint = "";
         private int timeout = 30000;
         private int maxConcurrentRequests = 4;
+        private SparqlCircuitBreakerProperties circuitBreaker = new SparqlCircuitBreakerProperties();
     }
 
     @Data

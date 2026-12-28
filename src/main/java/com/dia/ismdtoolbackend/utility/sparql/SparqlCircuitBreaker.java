@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -23,8 +24,9 @@ import java.util.function.Supplier;
  *       breaker; failure re-opens it for another cooldown window.</li>
  * </ul>
  *
- * <p>Only {@link SparqlEndpointUnavailableException} counts as a failure — domain
- * exceptions (e.g. invalid IRI) propagate untouched and don't trip the breaker.
+ * <p>Only a {@link SparqlEndpointUnavailableException} accepted by {@code countsAsFailure} counts
+ * as a failure. Other ones propagate without changing the state, and domain exceptions (e.g.
+ * invalid IRI) propagate untouched.
  *
  * <p>Stateful, thread-safe, plain Java. Construct one per endpoint.
  */
@@ -35,20 +37,32 @@ public final class SparqlCircuitBreaker {
     private final int failureThreshold;
     private final long cooldownMillis;
     private final Clock clock;
+    private final Predicate<SparqlEndpointUnavailableException> countsAsFailure;
 
     private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
     private final AtomicLong openedAt = new AtomicLong(0);
     private final AtomicBoolean trialInFlight = new AtomicBoolean(false);
 
     public SparqlCircuitBreaker(String endpointLabel, int failureThreshold, long cooldownMillis) {
-        this(endpointLabel, failureThreshold, cooldownMillis, Clock.systemUTC());
+        this(endpointLabel, failureThreshold, cooldownMillis, e -> true);
+    }
+
+    public SparqlCircuitBreaker(String endpointLabel, int failureThreshold, long cooldownMillis,
+                                Predicate<SparqlEndpointUnavailableException> countsAsFailure) {
+        this(endpointLabel, failureThreshold, cooldownMillis, countsAsFailure, Clock.systemUTC());
     }
 
     /** {@code clock} must never read epoch millisecond 0, which marks the breaker closed. */
     SparqlCircuitBreaker(String endpointLabel, int failureThreshold, long cooldownMillis, Clock clock) {
+        this(endpointLabel, failureThreshold, cooldownMillis, e -> true, clock);
+    }
+
+    SparqlCircuitBreaker(String endpointLabel, int failureThreshold, long cooldownMillis,
+                         Predicate<SparqlEndpointUnavailableException> countsAsFailure, Clock clock) {
         this.endpointLabel = endpointLabel;
         this.failureThreshold = failureThreshold;
         this.cooldownMillis = cooldownMillis;
+        this.countsAsFailure = countsAsFailure;
         this.clock = clock;
     }
 
@@ -84,7 +98,9 @@ public final class SparqlCircuitBreaker {
             onSuccess();
             return result;
         } catch (SparqlEndpointUnavailableException e) {
-            onFailure();
+            if (countsAsFailure.test(e)) {
+                onFailure();
+            }
             throw e;
         }
     }

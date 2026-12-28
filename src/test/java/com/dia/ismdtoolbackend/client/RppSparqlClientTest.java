@@ -17,7 +17,9 @@ import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlJson.literal;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlJson.uri;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.serverError;
 import static com.dia.ismdtoolbackend.testsupport.sparql.SparqlStubs.sparqlJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +39,7 @@ class RppSparqlClientTest {
 
     @BeforeEach
     void setUp() {
-        client = new RppSparqlClient(HTTP);
+        client = new RppSparqlClient(HTTP, 0, 0);
         ReflectionTestUtils.setField(client, "rppEndpoint", WM.baseUrl() + "/sparql");
         ReflectionTestUtils.setField(client, "rppSparqlTimeout", 2000);
     }
@@ -118,6 +120,20 @@ class RppSparqlClientTest {
         return new SparqlJson.Binding[] {
                 uri("isvs", "http://example.org/i/1"), literal("code", "100"), literal("nazev", "Alfa"),
                 uri("agenda", agendaIri)};
+    }
+
+    @Test
+    void outageOpensTheBreakerAcrossPerCallExecutors() {
+        RppSparqlClient client = new RppSparqlClient(HTTP, 2, 60_000);
+        ReflectionTestUtils.setField(client, "rppEndpoint", WM.baseUrl() + "/sparql");
+        ReflectionTestUtils.setField(client, "rppSparqlTimeout", 2000);
+        WM.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(503)));
+
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(client::fetchAllIsvs).isInstanceOf(SparqlEndpointUnavailableException.class);
+        }
+
+        WM.verify(2, anyRequestedFor(anyUrl()));
     }
 
     private static void stubSparql(String body) {
