@@ -72,6 +72,11 @@ public class NkodSparqlClient {
         return executor.isConfigured();
     }
 
+    /** See {@link HttpSparqlExecutor#probeIfDown()}. */
+    public void probeIfDown() {
+        executor.probeIfDown();
+    }
+
     /**
      * Harvests every dataset's IRI, titles and descriptions in one round-trip.
      *

@@ -24,6 +24,10 @@ import java.util.function.Supplier;
  *       breaker; failure re-opens it for another cooldown window.</li>
  * </ul>
  *
+ * <p>{@link #probe} asks the endpoint in the background while the breaker is open. Run more often
+ * than the cooldown, it keeps every caller failing fast until the endpoint answers; without it the
+ * half-open trial above still recovers the breaker.
+ *
  * <p>Only a {@link SparqlEndpointUnavailableException} accepted by {@code countsAsFailure} counts
  * as a failure. Other ones propagate without changing the state, and domain exceptions (e.g.
  * invalid IRI) propagate untouched.
@@ -90,6 +94,29 @@ public final class SparqlCircuitBreaker {
             }
         }
         return attempt(action);
+    }
+
+    /**
+     * Runs {@code check} only when the breaker has opened and not closed since. Success closes it;
+     * a counted failure restarts the cooldown. Never throws the endpoint's own unavailability.
+     */
+    public void probe(Runnable check) {
+        long openSince = openedAt.get();
+        if (openSince == 0 || !trialInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            check.run();
+            onSuccess();
+        } catch (SparqlEndpointUnavailableException e) {
+            // Not extended when a call closed or re-opened the breaker meanwhile.
+            if (countsAsFailure.test(e)) {
+                openedAt.compareAndSet(openSince, clock.millis());
+            }
+            log.debug("{} is still down: {}", endpointLabel, e.getMessage());
+        } finally {
+            trialInFlight.set(false);
+        }
     }
 
     private <T> T attempt(Supplier<T> action) {
