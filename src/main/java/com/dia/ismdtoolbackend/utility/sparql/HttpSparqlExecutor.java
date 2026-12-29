@@ -208,6 +208,11 @@ public final class HttpSparqlExecutor {
         }
     }
 
+    /** Upper bound of one probe, so probing stays well inside the breaker's cooldown. */
+    static final int MAX_PROBE_TIMEOUT_MS = 10_000;
+
+    private static final String PROBE_QUERY = "ASK { ?s ?p ?o }";
+
     private static final String ACCEPT_ENCODING = "gzip, deflate";
 
     private QueryExecutionHTTPBuilder service() {
@@ -245,18 +250,34 @@ public final class HttpSparqlExecutor {
      */
     public boolean ask(String operationLabel, String query) {
         requireConfigured();
-        return guarded(operationLabel, () -> SparqlExceptionMapper.strict(
+        return guarded(operationLabel, () -> executeAsk(operationLabel, query, timeoutMs));
+    }
+
+    /**
+     * Asks the endpoint a trivial question when its breaker is open, so that a background thread and
+     * not a user's request finds out that it is back. No call when the breaker is closed or off.
+     */
+    public void probeIfDown() {
+        if (breaker == null || !isConfigured()) {
+            return;
+        }
+        breaker.probe(() -> executeAsk(endpointLabel + " probe", PROBE_QUERY,
+                Math.min(timeoutMs, MAX_PROBE_TIMEOUT_MS)));
+    }
+
+    private boolean executeAsk(String operationLabel, String query, int askTimeoutMs) {
+        return SparqlExceptionMapper.strict(
                 operationLabel,
                 SparqlEndpointUnavailableException.class,
                 () -> {
                     try (QueryExecution qe = service()
                             .query(query)
-                            .timeout(timeoutMs, TimeUnit.MILLISECONDS)
+                            .timeout(askTimeoutMs, TimeUnit.MILLISECONDS)
                             .build()) {
                         return qe.execAsk();
                     }
                 },
-                (msg, cause) -> new SparqlEndpointUnavailableException(endpointLabel, msg, cause)));
+                (msg, cause) -> new SparqlEndpointUnavailableException(endpointLabel, msg, cause));
     }
 
     /**

@@ -5,6 +5,10 @@ import com.dia.ismdtoolbackend.testsupport.time.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -181,6 +185,81 @@ class SparqlCircuitBreakerTest {
                     .isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(breaker.isOpen()).as("non-SPARQL exceptions are user/domain errors and must not count").isFalse();
+    }
+
+    @Test
+    void probeDoesNotRunWhileClosed() {
+        AtomicInteger probes = new AtomicInteger();
+        breaker.probe(probes::incrementAndGet);
+        assertThat(probes.get()).isZero();
+    }
+
+    @Test
+    void failedProbesKeepCallersOutPastTheCooldown() {
+        tripBreaker();
+        AtomicInteger calls = new AtomicInteger();
+        for (int i = 0; i < 5; i++) {
+            clock.advance(Duration.ofMillis(COOLDOWN_MS - 1));
+            breaker.probe(() -> { throw new SparqlEndpointUnavailableException("test", "still down"); });
+            assertThatThrownBy(() -> breaker.call(calls::incrementAndGet))
+                    .hasMessageContaining("circuit breaker open");
+        }
+        assertThat(calls.get()).isZero();
+    }
+
+    @Test
+    void successfulProbeClosesTheBreakerBeforeTheCooldownEnds() {
+        tripBreaker();
+        breaker.probe(() -> { });
+        assertThat(breaker.isOpen()).isFalse();
+        assertThat(breaker.call(() -> "ok")).isEqualTo("ok");
+    }
+
+    @Test
+    void withoutProbesACallStillRecoversTheBreaker() {
+        tripBreaker();
+        breaker.probe(() -> { throw new SparqlEndpointUnavailableException("test", "still down"); });
+        clock.advance(Duration.ofMillis(COOLDOWN_MS));
+        assertThat(breaker.call(() -> "ok")).isEqualTo("ok");
+        assertThat(breaker.isOpen()).isFalse();
+    }
+
+    @Test
+    void onlyOneProbeRunsAtATime() {
+        tripBreaker();
+        AtomicInteger nested = new AtomicInteger();
+        breaker.probe(() -> breaker.probe(nested::incrementAndGet));
+        assertThat(nested.get()).isZero();
+    }
+
+    @Test
+    void failingProbeDoesNotReopenABreakerClosedMeanwhile() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch answer = new CountDownLatch(1);
+        CompletableFuture<String> slowCall = CompletableFuture.supplyAsync(() -> breaker.call(() -> {
+            started.countDown();
+            awaitUninterruptibly(answer);
+            return "slow but fine";
+        }));
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        tripBreaker();
+
+        breaker.probe(() -> {
+            answer.countDown();
+            slowCall.join();
+            throw new SparqlEndpointUnavailableException("test", "still down");
+        });
+
+        assertThat(breaker.isOpen()).isFalse();
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     private void tripBreaker() {

@@ -273,6 +273,31 @@ class HttpSparqlExecutorTest {
         }
 
         @Test
+        void probeAsksOnlyWhileOpenAndLetsCallsBackIn() {
+            HttpSparqlExecutor executor = guarded(2000);
+            executor.probeIfDown();
+            WM.verify(0, anyRequestedFor(anyUrl()));
+
+            answer(aResponse().withStatus(503));
+            failTimes(executor, THRESHOLD);
+            executor.probeIfDown();
+            WM.verify(THRESHOLD + 1, anyRequestedFor(anyUrl()));
+            assertThatThrownBy(() -> executor.ask("q", ASK)).hasMessageContaining("circuit breaker open");
+
+            answer(sparqlJson("{\"head\":{},\"boolean\":true}"));
+            executor.probeIfDown();
+            assertThat(executor.ask("q", ASK)).isTrue();
+        }
+
+        @Test
+        void probeWithoutABreakerOrEndpointDoesNothing() {
+            new HttpSparqlExecutor("NKOD", WM.baseUrl() + "/sparql", 1000, HTTP).probeIfDown();
+            new HttpSparqlExecutor("NKOD", " ", 1000, HTTP, 0,
+                    HttpSparqlExecutor.outageBreaker("NKOD", THRESHOLD, 60_000)).probeIfDown();
+            WM.verify(0, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
         void thresholdOfZeroTurnsItOff() {
             assertThat(HttpSparqlExecutor.outageBreaker("NKOD", 0, 60_000)).isNull();
         }
