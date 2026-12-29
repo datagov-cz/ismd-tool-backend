@@ -5,6 +5,7 @@ import com.dia.ismdtoolbackend.models.rpp.RppAgenda;
 import com.dia.ismdtoolbackend.models.rpp.RppIsvs;
 import com.dia.ismdtoolbackend.query.RppSPARQLQuery;
 import com.dia.ismdtoolbackend.utility.sparql.HttpSparqlExecutor;
+import com.dia.ismdtoolbackend.utility.sparql.SparqlCircuitBreaker;
 import com.dia.ismdtoolbackend.utility.sparql.SparqlSolutions;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -38,8 +39,14 @@ public class RppSparqlClient {
 
     private final HttpClient httpClient;
 
-    public RppSparqlClient(@Qualifier("externalSparqlHttpClient") HttpClient httpClient) {
+    /** One for the client: the executor is per call, the outage state must not be. */
+    private final SparqlCircuitBreaker breaker;
+
+    public RppSparqlClient(@Qualifier("externalSparqlHttpClient") HttpClient httpClient,
+                           @Value("${rpp.sparql.circuit-breaker.failure-threshold:3}") int breakerFailureThreshold,
+                           @Value("${rpp.sparql.circuit-breaker.cooldown-ms:60000}") long breakerCooldownMs) {
         this.httpClient = httpClient;
+        this.breaker = HttpSparqlExecutor.outageBreaker(RPP_LABEL, breakerFailureThreshold, breakerCooldownMs);
     }
 
     @PostConstruct
@@ -64,7 +71,7 @@ public class RppSparqlClient {
     private HttpSparqlExecutor executor() {
         // Built per call so test reflection (`setField(client, "rppEndpoint", ...)`) flows through.
         // The shared, pooled HttpClient is reused across these lightweight wrappers.
-        return new HttpSparqlExecutor(RPP_LABEL, rppEndpoint, rppSparqlTimeout, httpClient);
+        return new HttpSparqlExecutor(RPP_LABEL, rppEndpoint, rppSparqlTimeout, httpClient, 0, breaker);
     }
 
     private List<RppAgenda> mapAgendaRows(ResultSet rs) {
