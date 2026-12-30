@@ -466,4 +466,9 @@ public class NkdSparqlClient {
     public boolean isEndpointConfigured() {
         return executor.isConfigured();
     }
+
+    /** See {@link HttpSparqlExecutor#probeIfDown()}. */
+    public void probeIfDown() {
+        executor.probeIfDown();
+    }
 }

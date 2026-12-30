@@ -27,10 +27,11 @@ public class ValidationServiceConfig {
     private Duration connectTimeout = Duration.ofSeconds(5);
 
     /**
-     * Read timeout for validator calls. Deliberately above the validator's own 10s SHACL cap
-     * so a legitimately slow-but-working validation completes; only a true hang trips it.
+     * Read timeout for validator calls. Deliberately above the validator's own 10s SHACL cap plus its
+     * wait for an NKD that does not answer (two 10s timeouts until its breaker opens), so a
+     * slow-but-working validation completes; only a true hang trips it.
      */
-    private Duration readTimeout = Duration.ofSeconds(15);
+    private Duration readTimeout = Duration.ofSeconds(30);
 
     /**
      * Read timeout for converting an uploaded XLSX/XML file to OFN. Conversion runs no SHACL or NKD check; the
